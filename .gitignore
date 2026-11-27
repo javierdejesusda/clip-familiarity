@@ -9,8 +9,8 @@ build/
 *.egg-info/
 
 # Downloaded data, model weights and embedding caches.
-data/
-cache/
+/data/
+/cache/
 
 .env*
 *.key
