@@ -1,0 +1,19 @@
+__pycache__/
+*.py[cod]
+.venv/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+dist/
+build/
+*.egg-info/
+
+# Downloaded data, model weights and embedding caches.
+data/
+cache/
+
+.env*
+*.key
+*.pem
+.DS_Store
+Thumbs.db
