@@ -244,6 +244,26 @@ def _package_versions() -> dict[str, str]:
     return versions
 
 
+def _source_pathspec(results_dir: Path, repo_dir: Path | None) -> list[str]:
+    """Return the Git pathspec that leaves generated results out.
+
+    Result files written by the current run would otherwise mark the tree as
+    dirty, so the flag would only ever describe the outputs, not the code.
+
+    Args:
+        results_dir: Root directory for results.
+        repo_dir: Checkout directory; defaults to cwd.
+
+    Returns:
+        The pathspec for the source files of the checkout.
+    """
+    root = (repo_dir or Path.cwd()).resolve()
+    target = results_dir.resolve()
+    if not target.is_relative_to(root) or target == root:
+        return ["."]
+    return [".", f":(exclude){target.relative_to(root).as_posix()}"]
+
+
 def write_step(
     results_dir: Path,
     run: str,
@@ -279,7 +299,15 @@ def write_step(
     ).strip()
     git_dirty = bool(
         subprocess.check_output(
-            ["git", "status", "--porcelain"], cwd=repo_dir, text=True
+            [
+                "git",
+                "status",
+                "--porcelain",
+                "--",
+                *_source_pathspec(results_dir, repo_dir),
+            ],
+            cwd=repo_dir,
+            text=True,
         ).strip()
     )
     payload = {

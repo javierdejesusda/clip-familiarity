@@ -238,3 +238,42 @@ def test_undefined_partial_cannot_produce_continue():
     )
     result = report.decide_pilot(_text_result(None), image, norm_key="norm")
     assert result.decision == "unclear"
+
+
+def _git(repo: Path, *args: str) -> None:
+    subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@t", *args],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+    )
+
+
+def test_git_dirty_ignores_result_files_but_not_source_edits(
+    tmp_path: Path,
+) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    (repo / "code.py").write_text("x = 1\n", encoding="utf-8")
+    _git(repo, "add", "code.py")
+    _git(repo, "commit", "-q", "-m", "init")
+
+    def dirty() -> object:
+        path = report.write_step(
+            repo / "results",
+            "run",
+            "step",
+            {"rho": 0.5},
+            inputs={},
+            model_spec=None,
+            count_kind=None,
+            seeds={},
+            repo_dir=repo,
+        )
+        return json.loads(path.read_text(encoding="utf-8"))["git_dirty"]
+
+    assert dirty() is False
+    assert dirty() is False
+    (repo / "code.py").write_text("x = 2\n", encoding="utf-8")
+    assert dirty() is True
