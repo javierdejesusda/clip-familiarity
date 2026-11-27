@@ -73,14 +73,30 @@ full-pilot timings. The full run's fits and permutation tests are on the CPU.
   sidecar records the checkpoint, prompt template, package version and
   creation time. The small smoke selection never overwrites a full-data cache.
 - `results/<run>/summary.md` links to the step reports. The JSON records the
-  inputs, seeds, versions, and Git SHA. Set `CLIPFAM_RESULTS_DIR` to write
+  inputs, seeds, versions, Git SHA, and whether the working tree was dirty
+  when the step was written. Set `CLIPFAM_RESULTS_DIR` to write
   reports elsewhere without moving the data or embedding caches.
 - In `seen.json`, start with `integrated_tlemmatized_i0.7` / `photo` /
   `ridge` / `logo`. Compare within-group Spearman with the raw norm control
-  and the random band. WordNet terms with no noun sense use depth zero and
-  are grouped under `unknown` when using supersenses.
-- In `known.json`, compare `mcm+norm+seen_text` with `mcm+norm`, and
-  compare `known_vs_seen_text` with its random and permutation bands.
+  and the random band. `has_synset` marks full-name WordNet noun matches.
+  Missing depth and polysemy use the last token's noun senses, or zero when
+  it also has no noun senses. Unmatched full names remain in the `unknown`
+  supersense group. `partial_spearman_n` records the complete rows used and
+  an undefined partial correlation is `null`.
+- Text caches store raw single-template projections as `raw`. Ensembles
+  store `normalized` weights: normalize each prompt, average by concept or
+  class, then normalize again. The text ensemble uses the raw photo-template
+  norm as its norm control.
+- In `known.json`, MCM is the maximum softmax over cosines at temperature 1.
+  MSP is the maximum softmax over CLIP-scaled logits. The AUROC table includes
+  each alone, norm alone, and each confidence plus norm with and without the
+  seen-image, seen-text, or known score. Each outer fold refits the text
+  direction without the test classes' concepts.
+- Compare `known_vs_seen_text` with the two fitted cosine bands: the
+  class-level permutation null shuffles class accuracies and resamples
+  correctness per image; the covariance-matched null refits on the same
+  embeddings using Gaussian concept or class targets (Gaussian log-odds for
+  correctness). The uniform-vector band is diagnostic only.
   Accuracy includes all sampled images and all class prompts. If any class
   has no count match, the report lists its label and excludes its images only
   from the fitted directions and AUROC table.
@@ -90,9 +106,12 @@ full-pilot timings. The full run's fits and permutation tests are on the CPU.
 
 The combined pilot summary uses primary text results and Let It Wag for the
 decision; CIFAR-100 is reported separately. **Kill** if within-group Spearman
-is below 0.30 or no higher than either the absolute norm control or the
-random band, or if the text projection adds less than 0.01 AUROC and its
-known cosine is within the random band. **Continue** requires within-group Spearman of at least 0.50 and
-either alignment beyond the nulls or clear dissociation with a known score
-that improves on the label-free baselines. An **unclear** decision means the
-run did not establish either case.
+is below 0.30, does not exceed the absolute norm control, or does not exceed
+the text random-direction band. A nonpositive partial Spearman also kills.
+On the image side, kill if the best seen-text stack adds less than 0.01 AUROC
+over the better of MCM+norm and MSP+norm and its absolute known cosine does
+not clear both fitted null bands. **Continue** requires within-group Spearman
+of at least 0.50, positive partial Spearman, and either positive alignment
+beyond both fitted nulls or dissociation with a known score that improves on
+all label-free baselines. An **unclear** decision means the run did not
+establish either case.

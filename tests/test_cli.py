@@ -33,7 +33,11 @@ def cli() -> Any:
 @pytest.fixture
 def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(subprocess, "check_output", lambda *a, **kw: "deadbeef")
+    monkeypatch.setattr(
+        subprocess,
+        "check_output",
+        lambda args, **_: "deadbeef" if args[1] == "rev-parse" else "",
+    )
     class_names = tuple(f"class {i}" for i in range(14))
     names = [*class_names, *(f"item {i}" for i in range(46))]
     table = pd.DataFrame(
@@ -108,9 +112,10 @@ def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
         return pd.DataFrame(
             {
                 "depth": [
-                    None if i % 3 == 0 else i % 7 for i in range(len(texts))
+                    0 if i % 3 == 0 else i % 7 for i in range(len(texts))
                 ],
                 "polysemy": np.arange(len(texts)) % 5,
+                "has_synset": np.arange(len(texts)) % 3 != 0,
                 "supersense": ["noun.food"] * 30 + ["noun.animal"] * 30,
             }
         )
@@ -142,6 +147,7 @@ def _artifact(run: str, step: str) -> dict[str, Any]:
     assert set(body) == {
         "count_kind",
         "git_sha",
+        "git_dirty",
         "inputs",
         "metrics",
         "model_spec",
@@ -149,6 +155,7 @@ def _artifact(run: str, step: str) -> dict[str, Any]:
         "seeds",
     }
     assert body["git_sha"] == "deadbeef"
+    assert body["git_dirty"] is False
     assert body["package_versions"]["clipfam"]
     return body
 
@@ -274,6 +281,7 @@ def test_text_embedding_cache_is_reused_by_seen(
         "token_count",
         "wordnet_depth",
         "polysemy",
+        "has_synset",
         "centroid_proximity",
     }
     assert sum(call[0] == "text" for call in workspace) == 1
@@ -297,6 +305,8 @@ def test_image_embeddings_feed_class_held_out_known(
     result = body["metrics"]["cifar100"]
     assert result["zero_shot_accuracy"] == 0.5
     assert result["zero_shot"]["correct"] == [True] * 12 + [False] * 12
+    assert len(result["zero_shot"]["msp"]) == 24
+    assert body["inputs"]["class_text_representation"] == "normalized_ensemble"
     assert result["norm"] == [1.0] * 12 + [2.0] * 12
     assert set(result["auroc"]) == {
         "mcm",
@@ -305,6 +315,11 @@ def test_image_embeddings_feed_class_held_out_known(
         "mcm+norm+seen_image",
         "mcm+norm+seen_text",
         "mcm+norm+known",
+        "msp",
+        "msp+norm",
+        "msp+norm+seen_image",
+        "msp+norm+seen_text",
+        "msp+norm+known",
     }
     assert set(result["cosines"]) == {
         "known_vs_seen_image",
@@ -375,6 +390,16 @@ def test_pipeline_writes_steps_and_decision(
                 ]["overall_samples"]
             )
             == 10
+        )
+        ensemble = body["metrics"]["integrated_tlemmatized_i0.7"]["ensemble"]
+        assert (
+            ensemble["control_spearman"]["norm"]
+            == (primary["control_spearman"]["norm"])
+        )
+        assert "has_synset" in primary["control_spearman"]
+        assert (
+            primary["methods"]["ridge"]["schemes"]["logo"]["partial_spearman_n"]
+            == 60
         )
         assert ("shards", "let-it-wag", (0,)) in workspace
         assert ("rows", "let-it-wag", 20) in workspace

@@ -12,7 +12,7 @@ def test_wordnet_features_use_first_noun_depth_and_all_noun_senses(
 
     def synsets(name, pos):
         calls.append((name, pos))
-        if name == "sea_lion":
+        if name in {"sea_lion", "lion"}:
             return [
                 SimpleNamespace(
                     min_depth=lambda: 8, lexname=lambda: "noun.animal"
@@ -26,14 +26,20 @@ def test_wordnet_features_use_first_noun_depth_and_all_noun_senses(
     monkeypatch.setattr(
         features, "_load_wordnet", lambda _: SimpleNamespace(synsets=synsets)
     )
-    table = features.wordnet_features(["sea lion", "unknown"], tmp_path)
-    assert calls == [("sea_lion", "n"), ("unknown", "n")]
-    assert table.columns.tolist() == ["depth", "polysemy", "supersense"]
-    assert table["polysemy"].tolist() == [2, 0]
-    assert table.loc[0, "depth"] == 8
+    table = features.wordnet_features(
+        ["sea lion", "blue lion", "unknown"], tmp_path
+    )
+    assert calls == [
+        ("sea_lion", "n"),
+        ("blue_lion", "n"),
+        ("lion", "n"),
+        ("unknown", "n"),
+    ]
+    assert table["depth"].tolist() == [8, 8, 0]
+    assert table["polysemy"].tolist() == [2, 2, 0]
+    assert table["has_synset"].tolist() == [True, False, False]
     assert table.loc[0, "supersense"] == "noun.animal"
-    assert pd.isna(table.loc[1, "depth"])
-    assert pd.isna(table.loc[1, "supersense"])
+    assert pd.isna(table.loc[2, "supersense"])
 
 
 def test_wordnet_downloads_to_configured_directory_on_first_use(

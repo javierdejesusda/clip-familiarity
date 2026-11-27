@@ -89,7 +89,7 @@ def test_partial_spearman_does_not_measure_roundoff_when_control_explains_y():
     rng = np.random.default_rng(8)
     y = rng.normal(size=200)
     scores = y + rng.normal(size=200)
-    assert seen.partial_spearman(scores, y, y[:, None]) == pytest.approx(0)
+    assert seen.partial_spearman(scores, y, y[:, None]) is None
     np.testing.assert_allclose(
         seen.partial_spearman(scores, y, np.empty((200, 0))),
         seen.spearman(scores, y),
@@ -110,7 +110,8 @@ def test_seen_result_serializes_both_methods_schemes_and_controls():
         assert set(method["schemes"]) == {"kfold", "logo"}
         for scheme in method["schemes"].values():
             assert scheme["overall"] > 0.95
-            assert scheme["partial_spearman"] == pytest.approx(0)
+            assert scheme["partial_spearman"] is None
+            assert scheme["partial_spearman_n"] == len(y)
             assert len(scheme["permutation_null"]["overall_samples"]) == 4
     assert len(data["random_band"]["overall_samples"]) == 5
     with pytest.raises(FrozenInstanceError):
@@ -126,3 +127,41 @@ def test_single_control_correlation_uses_complete_pairs():
     assert result.per_group == pytest.approx({"a": 1, "b": 1})
     result = seen.within_group_spearman(scores, y, groups, min_size=3)
     assert result.per_group == pytest.approx({"b": 1})
+
+
+def test_difference_of_means_uses_all_ties_at_tercile_boundaries():
+    x = np.array([[1, 0], [0, 1], [1, 1], [2, 2], [3, 4], [5, 6]])
+    y = np.array([0, 0, 0, 1, 2, 3])
+    order = [2, 1, 0, 3, 5, 4]
+    expected = x[4:].mean(axis=0) - x[:3].mean(axis=0)
+    expected /= np.linalg.norm(expected)
+    for index in (np.arange(len(x)), order):
+        np.testing.assert_allclose(
+            seen.fit_direction(x[index], y[index], "difference_of_means"),
+            expected,
+        )
+
+
+def test_seen_partial_reports_complete_case_count():
+    x, y, groups, _ = _planted()
+    covariate = x[:, 2].copy()
+    covariate[:11] = np.nan
+    result = seen.run_seen(
+        x,
+        y,
+        groups,
+        covariate[:, None],
+        ["test"],
+        n_directions=2,
+        n_permutations=2,
+    )
+    logo = result.to_dict()["methods"]["ridge"]["schemes"]["logo"]
+    assert logo["partial_spearman_n"] == len(y) - 11
+    assert logo["partial_spearman"] is not None
+
+
+def test_constant_partial_rank_is_undefined_with_multiple_controls():
+    rng = np.random.default_rng(10)
+    y = rng.normal(size=20)
+    covariates = rng.normal(size=(20, 3))
+    assert seen.partial_spearman(np.ones(20), y, covariates) is None

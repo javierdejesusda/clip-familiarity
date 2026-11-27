@@ -21,7 +21,7 @@ KILL_WITHIN_GROUP_RHO = 0.30
 CONTINUE_WITHIN_GROUP_RHO = 0.50
 MIN_SEEN_AUROC_GAIN = 0.01
 
-_NORM_KEYS = ("norm", "embedding_norm", "pre_normalization_norm")
+MIN_PARTIAL_SPEARMAN = 0.0
 _PACKAGES = (
     "clipfam",
     "huggingface-hub",
@@ -59,31 +59,33 @@ class PilotDecision:
 def decide_pilot(
     seen_result: seen.SeenResult | None,
     known_result: known.KnownResult | None,
+    *,
+    norm_key: str,
 ) -> PilotDecision:
     """Apply the kill and continue rules to the primary text direction.
 
     Args:
         seen_result: Primary text exposure run. Use ridge with groups held out.
-        known_result: Primary image run including the fixed text projection.
+        known_result: Primary image run including class-held-out text scores.
+        norm_key: Key of the pre-normalization norm in the text controls.
+
+    Raises:
+        ValueError: The requested norm control is missing from a text result.
 
     Returns:
         A verdict with evidence from valid metrics only. The image-side
         exposure variant is reported but does not replace the primary one.
     """
-    rho = norm = random_rho = None
+    rho = norm = random_rho = partial = None
     if seen_result is not None:
         ridge = seen_result.methods.get("ridge")
         logo = ridge.schemes.get("logo") if ridge is not None else None
         if logo is not None:
             rho = logo.within_group.mean
-        norm = next(
-            (
-                seen_result.control_within_group[key].mean
-                for key in _NORM_KEYS
-                if key in seen_result.control_within_group
-            ),
-            None,
-        )
+            partial = logo.partial_spearman
+        if norm_key not in seen_result.control_within_group:
+            raise ValueError(f"Norm control {norm_key!r} is missing")
+        norm = seen_result.control_within_group[norm_key].mean
         random_rho = seen_result.random_band.within_group.mean
 
     reasons = []
@@ -93,40 +95,55 @@ def decide_pilot(
                 f"Held-out within-group rho {rho:.3f} is below "
                 f"{KILL_WITHIN_GROUP_RHO:.2f}."
             )
-        if (
-            norm is not None
-            and random_rho is not None
-            and rho <= min(abs(norm), random_rho)
-        ):
+        if norm is not None and rho <= abs(norm):
             reasons.append(
-                f"Within-group rho {rho:.3f} is no stronger than the norm "
-                f"control ({norm:.3f}) or random band ({random_rho:.3f})."
+                f"Within-group rho {rho:.3f} does not exceed the absolute "
+                f"norm-control rho ({abs(norm):.3f})."
             )
+        if random_rho is not None and rho <= random_rho:
+            reasons.append(
+                f"Within-group rho {rho:.3f} does not exceed the "
+                f"random band ({random_rho:.3f})."
+            )
+    if partial is not None and partial <= MIN_PARTIAL_SPEARMAN:
+        reasons.append(f"Partial Spearman {partial:.3f} is not positive.")
 
     comparison = None
     auc: dict[str, float | None] = {}
     if known_result is not None:
         comparison = known_result.cosines.get("known_vs_seen_text")
         auc = known_result.auroc
-    baseline = auc.get("mcm+norm")
-    text_auc = auc.get("mcm+norm+seen_text")
-    known_auc = auc.get("mcm+norm+known")
+    baseline_keys = ("mcm+norm", "msp+norm")
+    baselines = [
+        (key, value)
+        for key in baseline_keys
+        if (value := auc.get(key)) is not None
+    ]
+    baseline_key, baseline = max(
+        baselines, key=lambda item: item[1], default=("", None)
+    )
+    text_auc = _best_auc(
+        auc, tuple(f"{key}+seen_text" for key in baseline_keys)
+    )
+    known_auc = _best_auc(auc, tuple(f"{key}+known" for key in baseline_keys))
     cosine = comparison.cosine if comparison is not None else None
-    inside_random = (
-        comparison is not None
-        and cosine is not None
-        and abs(cosine) <= comparison.random_abs_q95
+    cosine_threshold = comparison.decision_abs_q95 if comparison else None
+    inside_null = (
+        cosine is not None
+        and cosine_threshold is not None
+        and abs(cosine) <= cosine_threshold
     )
     if (
         baseline is not None
         and text_auc is not None
-        and inside_random
+        and inside_null
         and text_auc < baseline + MIN_SEEN_AUROC_GAIN
     ):
         reasons.append(
-            f"Text projection adds {text_auc - baseline:+.3f} AUROC "
-            f"(less than {MIN_SEEN_AUROC_GAIN:.2f}) and its known cosine "
-            "is inside the random band."
+            f"Best text stack adds {text_auc - baseline:+.3f} AUROC over "
+            f"{baseline_key.upper().replace('+NORM', '+norm')} (less than "
+            f"{MIN_SEEN_AUROC_GAIN:.2f}); its cosine with known does not "
+            "exceed both the covariance-matched and class-level null bands."
         )
     if reasons:
         return PilotDecision("kill", tuple(reasons))
@@ -136,7 +153,8 @@ def decide_pilot(
         or rho < CONTINUE_WITHIN_GROUP_RHO
         or norm is None
         or random_rho is None
-        or comparison is None
+        or partial is None
+        or cosine_threshold is None
         or cosine is None
     ):
         return PilotDecision(
@@ -148,20 +166,19 @@ def decide_pilot(
         )
 
     text_reason = f"Held-out within-group rho is {rho:.3f}."
-    cosine_threshold = max(
-        comparison.random_abs_q95, comparison.permutation_abs_q95 or 0.0
-    )
     if cosine > cosine_threshold:
         return PilotDecision(
             "continue",
             (text_reason, f"Known and seen-text align (cosine {cosine:.3f})."),
         )
 
-    baselines = [auc.get(name) for name in ("mcm", "norm", "mcm+norm")]
+    label_free = [
+        auc.get(name) for name in ("mcm", "msp", "norm", *baseline_keys)
+    ]
     if (
-        (cosine < -cosine_threshold or (inside_random and text_auc is not None))
+        (cosine < -cosine_threshold or (inside_null and text_auc is not None))
         and known_auc is not None
-        and all(value is not None and known_auc > value for value in baselines)
+        and all(value is not None and known_auc > value for value in label_free)
     ):
         return PilotDecision(
             "continue",
@@ -179,6 +196,15 @@ def decide_pilot(
             "The cosine and AUROC evidence establishes neither "
             "alignment nor a dissociation with improved known AUROC.",
         ),
+    )
+
+
+def _best_auc(
+    auc: Mapping[str, float | None], keys: tuple[str, ...]
+) -> float | None:
+    return max(
+        (value for key in keys if (value := auc.get(key)) is not None),
+        default=None,
     )
 
 
@@ -251,6 +277,11 @@ def write_step(
     git_sha = subprocess.check_output(
         ["git", "rev-parse", "HEAD"], cwd=repo_dir, text=True
     ).strip()
+    git_dirty = bool(
+        subprocess.check_output(
+            ["git", "status", "--porcelain"], cwd=repo_dir, text=True
+        ).strip()
+    )
     payload = {
         "metrics": result if isinstance(result, Mapping) else result.to_dict(),
         "inputs": inputs,
@@ -259,6 +290,7 @@ def write_step(
         "seeds": seeds,
         "package_versions": _package_versions(),
         "git_sha": git_sha,
+        "git_dirty": git_dirty,
     }
     text = json.dumps(
         _json_value(payload), indent=2, sort_keys=True, allow_nan=False

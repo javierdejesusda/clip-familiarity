@@ -1,4 +1,4 @@
-"""Extracts raw CLIP projections and stores embedding caches."""
+"""Extracts CLIP projections and zero-shot weights and stores caches."""
 
 from collections.abc import Callable
 from collections.abc import Iterable
@@ -19,6 +19,7 @@ from PIL import Image
 import torch
 
 from clipfam import models
+from clipfam.analysis import _arrays
 
 PHOTO_TEMPLATE = "a photo of a {}."
 RAW_TEMPLATE = "{}"
@@ -56,14 +57,15 @@ def embed_texts(
     templates: str | Sequence[Prompt] = PHOTO_TEMPLATE,
     batch_size: int = 256,
 ) -> FloatArray:
-    """Batches text prompts and returns projected, unnormalized embeddings.
+    """Embeds single prompts or builds unit weights from prompt ensembles.
 
     Args:
         handle: Loaded model or compatible inference stub.
         texts: Concept strings in desired row order.
         templates: 'photo', 'raw', 'ensemble' (80 prompts), or custom formats
-            or callables. The ensemble averages raw embeddings before any
-            optional downstream L2 normalization.
+            or callables. A single template returns raw projections for norm
+            controls. Multiple templates follow the zero-shot classifier:
+            normalize each projection, average by concept, then normalize.
         batch_size: Maximum number of prompts per forward pass.
 
     Returns:
@@ -84,15 +86,19 @@ def embed_texts(
     with torch.inference_mode():
         for batch in itertools.batched(prompts, batch_size):
             tokens = handle.tokenizer(list(batch)).to(handle.device)
-            batches.append(
-                _raw_array(handle.model.encode_text(tokens, normalize=False))
-            )
+            projections = handle.model.encode_text(tokens, normalize=False)
+            if len(prompt_set) > 1:
+                projections = torch.nn.functional.normalize(projections, dim=-1)
+            batches.append(_raw_array(projections))
     if not batches:
         return np.empty((0, handle.embedding_dim), dtype=np.float32)
     raw = np.concatenate(batches)
     if len(prompt_set) == 1:
         return raw
-    return raw.reshape(-1, len(prompt_set), raw.shape[-1]).mean(axis=1)
+    average = raw.reshape(-1, len(prompt_set), raw.shape[-1]).mean(axis=1)
+    return np.asarray(
+        _arrays.unit_rows(average.astype(np.float64)), dtype=np.float32
+    )
 
 
 def embed_images(

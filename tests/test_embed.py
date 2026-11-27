@@ -53,9 +53,11 @@ def test_text_embeddings_use_raw_projections_in_order_and_batches(handle):
     np.testing.assert_array_equal(primary, [[len("a photo of a cat."), 2]])
 
 
-def test_ensemble_averages_raw_projections_and_uses_all_80_prompts(handle):
-    raw = embed.embed_texts(handle, ["cat"], templates=("{}", "a {}"))
-    np.testing.assert_array_equal(raw, [[4, 2]])
+def test_ensemble_averages_unit_projections_and_uses_all_80_prompts(handle):
+    combined = embed.embed_texts(handle, ["cat"], templates=("{}", "a {}"))
+    vectors = np.array([[3, 2], [5, 2]], dtype=float)
+    expected = (vectors / np.linalg.norm(vectors, axis=1)[:, None]).mean(0)
+    np.testing.assert_allclose(combined[0], expected / np.linalg.norm(expected))
     handle.tokenizer.batches.clear()
     ensemble = embed.embed_texts(
         handle, ["cat"], templates="ensemble", batch_size=13
@@ -64,8 +66,10 @@ def test_ensemble_averages_raw_projections_and_uses_all_80_prompts(handle):
     assert len(prompts) == 80
     assert all("cat" in prompt for prompt in prompts)
     assert all(len(batch) <= 13 for batch in handle.tokenizer.batches)
+    vectors = np.array([[len(prompt), 2] for prompt in prompts], dtype=float)
+    expected = (vectors / np.linalg.norm(vectors, axis=1)[:, None]).mean(0)
     np.testing.assert_allclose(
-        ensemble, [[np.mean(list(map(len, prompts))), 2]]
+        ensemble[0], expected / np.linalg.norm(expected), atol=1e-7
     )
 
 

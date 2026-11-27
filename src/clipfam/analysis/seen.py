@@ -46,6 +46,7 @@ class SchemeResult:
     within_group: WithinGroup
     partial_spearman: float | None
     permutation_null: SpearmanBand
+    partial_spearman_n: int
 
 
 @dataclasses.dataclass(frozen=True)
@@ -88,12 +89,12 @@ def _directions(
             y.shape[1], x.shape[1]
         )
     elif method == "difference_of_means":
-        size = max(1, len(x) // 3)
-        order = np.argsort(y, axis=0, kind="stable")
-        membership = np.zeros_like(y)
-        np.put_along_axis(membership, order[-size:], 1.0, axis=0)
-        np.put_along_axis(membership, order[:size], -1.0, axis=0)
-        weights = membership.T @ x
+        lower, upper = np.quantile(y, [1 / 3, 2 / 3], axis=0)
+        low = y <= lower
+        high = y >= upper
+        weights = (high.T @ x) / high.sum(axis=0)[:, None] - (
+            low.T @ x
+        ) / low.sum(axis=0)[:, None]
     else:
         raise ValueError(f"Unknown direction method: {method}")
     weights[np.ptp(y, axis=0) == 0] = 0
@@ -385,6 +386,18 @@ def permuted_directions(
     return _directions(embeddings, targets, method)
 
 
+def gaussian_directions(
+    x: npt.ArrayLike, n_directions: int, seed: int
+) -> _arrays.FloatArray:
+    """Refit text ridge on independent Gaussian targets, one per concept."""
+    embeddings = np.asarray(x, dtype=np.float64)
+    if not n_directions:
+        return np.empty((0, embeddings.shape[1]))
+    rng = np.random.default_rng(seed)
+    targets = rng.normal(size=(len(embeddings), n_directions))
+    return _directions(embeddings, targets, "ridge")
+
+
 def permutation_null(
     x: npt.ArrayLike,
     y: npt.ArrayLike,
@@ -440,15 +453,23 @@ def partial_spearman(
         controls: Matrix of covariates, one row per concept.
 
     Returns:
-        Partial rank correlation, zero for fully explained ranks, or None
-        when fewer than two complete observations are available.
+        Partial rank correlation, or None if either residual rank vector has
+        no variation or fewer than two complete observations are available.
     """
+    value, _ = _partial_spearman(scores, y, controls)
+    return value
+
+
+def _partial_spearman(
+    scores: npt.ArrayLike, y: npt.ArrayLike, controls: npt.ArrayLike
+) -> tuple[float | None, int]:
     design = np.asarray(controls, dtype=np.float64)
     raw = np.column_stack((scores, y))
     finite = np.isfinite(raw).all(axis=1) & np.isfinite(design).all(axis=1)
     raw, design = raw[finite], design[finite]
-    if len(raw) < 2:
-        return None
+    n = len(raw)
+    if n < 2 or np.any(np.ptp(raw, axis=0) == 0):
+        return None, n
     ranks = stats.rankdata(raw, axis=0)
     regressors = np.column_stack(
         (np.ones(len(design)), stats.rankdata(design, axis=0))
@@ -459,8 +480,8 @@ def partial_spearman(
     centered = ranks - ranks.mean(axis=0)
     tolerance = np.linalg.norm(centered, axis=0) * 1e-10
     if np.any(np.linalg.norm(residuals, axis=0) <= tolerance):
-        return 0.0
-    return _finite(_correlations(residuals[:, :1], residuals[:, 1:])[0])
+        return None, n
+    return _finite(_correlations(residuals[:, :1], residuals[:, 1:])[0]), n
 
 
 def run_seen(
@@ -505,10 +526,11 @@ def run_seen(
             scores = out_of_fold_scores(
                 x, y, groups, method, scheme, n_splits, seed
             )
+            partial, partial_n = _partial_spearman(scores, y, covariates)
             schemes[scheme] = SchemeResult(
                 spearman(scores, y),
                 within_group_spearman(scores, y, groups, min_size),
-                partial_spearman(scores, y, covariates),
+                partial,
                 permutation_null(
                     x,
                     y,
@@ -520,6 +542,7 @@ def run_seen(
                     n_splits=n_splits,
                     min_size=min_size,
                 ),
+                partial_n,
             )
         results[method] = MethodResult(fit_direction(x, y, method), schemes)
     return SeenResult(

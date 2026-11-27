@@ -257,17 +257,23 @@ _SMOKE_CONCEPTS = 300
 _SMOKE_WAG_CLASSES = 10
 _SMOKE_WAG_PER_CLASS = 20
 _SMOKE_CIFAR_PER_CLASS = 4
+_NORM_CONTROL = "norm"
+_ENSEMBLE_REPRESENTATION = "normalized_ensemble"
 _CONTROL_NAMES = (
-    "norm",
+    _NORM_CONTROL,
     "token_count",
     "wordnet_depth",
     "polysemy",
+    "has_synset",
     "centroid_proximity",
 )
 
 type _Arrays = dict[str, npt.NDArray[Any]]
 type _TextData = tuple[
-    npt.NDArray[np.float64], npt.NDArray[np.float64], npt.NDArray[np.str_]
+    npt.NDArray[np.float64],
+    npt.NDArray[np.float64],
+    npt.NDArray[np.str_],
+    npt.NDArray[np.str_],
 ]
 
 
@@ -348,6 +354,7 @@ class _Run:
         self.image_batch = args.batch_size or 64
         self.n_directions = 20 if self.small else 100
         self.n_cosines = 20 if self.small else 10_000
+        self.n_covariance = 20 if self.small else 100
         self.n_permutations = 10 if self.small else 100
         self._counts: dict[str, tuple[pd.DataFrame, concepts.CountReport]] = {}
         self._lexical: dict[tuple[str, ...], pd.DataFrame] = {}
@@ -398,18 +405,23 @@ class _Run:
     def _text_embeddings(
         self, texts: tuple[str, ...], template: str
     ) -> _Cached:
+        field = "normalized" if template == "ensemble" else "raw"
+
         def build() -> _Arrays:
             return {
-                "raw": embed.embed_texts(
+                field: embed.embed_texts(
                     self._handle, texts, template, self.text_batch
                 ),
                 "token_counts": embed.token_counts(self._handle, texts),
                 "concepts": np.asarray(texts, dtype=np.str_),
             }
 
-        return self._cached(
-            _key(f"concepts-{template}", texts), template, build
+        key = (
+            _key(f"concepts-{template}", texts, _ENSEMBLE_REPRESENTATION)
+            if template == "ensemble"
+            else _key(f"concepts-{template}", texts)
         )
+        return self._cached(key, template, build)
 
     def _text_data(
         self, table: pd.DataFrame, cache: _Cached
@@ -423,14 +435,21 @@ class _Run:
             if self.args.grouping == "dataset"
             else (words["supersense"].fillna("unknown"))
         )
-        raw = cache.arrays["raw"]
-        normalized = _arrays.unit_rows(np.asarray(raw, dtype=np.float64))
+        if "normalized" in cache.arrays:
+            normalized = np.asarray(
+                cache.arrays["normalized"], dtype=np.float64
+            )
+            raw = self._text_embeddings(texts, "photo").arrays["raw"]
+        else:
+            raw = cache.arrays["raw"]
+            normalized = _arrays.unit_rows(np.asarray(raw, dtype=np.float64))
         covariates = np.column_stack(
             (
                 controls.embedding_norm(raw),
                 cache.arrays["token_counts"],
-                words["depth"].fillna(0).to_numpy(dtype=np.float64),
+                words["depth"].to_numpy(dtype=np.float64),
                 words["polysemy"].to_numpy(dtype=np.float64),
+                words["has_synset"].to_numpy(dtype=np.float64),
                 controls.centroid_proximity(normalized),
             )
         )
@@ -438,13 +457,14 @@ class _Run:
             normalized,
             table["log_count"].to_numpy(dtype=np.float64),
             np.asarray(groups, dtype=np.str_),
+            np.asarray(texts, dtype=np.str_),
         ), covariates
 
     def _analyze_seen(
         self, data: _TextData, covariates: npt.NDArray[np.float64]
     ) -> seen.SeenResult:
         return seen.run_seen(
-            *data,
+            *data[:3],
             covariates,
             _CONTROL_NAMES,
             n_directions=self.n_directions,
@@ -474,6 +494,11 @@ class _Run:
                     "cache": cache.path,
                     "concepts": len(texts),
                     "count_conflicts": count_report["count_conflicts"],
+                    "representation": (
+                        _ENSEMBLE_REPRESENTATION
+                        if template == "ensemble"
+                        else "raw_single_template"
+                    ),
                 }
                 if analyze:
                     _LOG.info(
@@ -585,7 +610,7 @@ class _Run:
 
         def build() -> _Arrays:
             return {
-                "raw": embed.embed_texts(
+                "normalized": embed.embed_texts(
                     self._handle, prompts, "ensemble", self.text_batch
                 ),
                 "classes": np.asarray(source.class_names, dtype=np.str_),
@@ -594,7 +619,12 @@ class _Run:
                 ),
             }
 
-        key = _key(f"classes-{dataset}", source.class_names, prompts)
+        key = _key(
+            f"classes-{dataset}",
+            source.class_names,
+            prompts,
+            _ENSEMBLE_REPRESENTATION,
+        )
         return self._cached(key, "ensemble", build)
 
     def _known(
@@ -611,7 +641,7 @@ class _Run:
             raise ValueError("No images selected")
         zero = known.zero_shot(
             arrays["normalized"],
-            class_cache.arrays["raw"],
+            class_cache.arrays["normalized"],
             float(class_cache.arrays["logit_scale"]),
             labels=labels,
         )
@@ -624,6 +654,12 @@ class _Run:
         }
         matched = np.isin(labels, list(class_counts))
         matched_labels = labels[matched]
+        matched_concepts = np.asarray(
+            [
+                source.mapping[source.class_names[label]]
+                for label in matched_labels
+            ]
+        )
         y = np.asarray(
             [class_counts[label] for label in matched_labels], dtype=np.float64
         )
@@ -635,8 +671,12 @@ class _Run:
             text_direction,
             zero.mcm[matched],
             norm[matched],
-            seen_text_data=text_data,
+            msp=zero.msp[matched],
+            seen_text_data=text_data[:3],
+            seen_text_concepts=text_data[3],
+            image_concepts=matched_concepts,
             n_random=self.n_cosines,
+            n_covariance=self.n_covariance,
             n_permutations=self.n_permutations,
             seed=self.args.seed,
         )
@@ -688,6 +728,7 @@ class _Run:
         inputs = {
             "datasets": datasets,
             "class_template": "ensemble",
+            "class_text_representation": _ENSEMBLE_REPRESENTATION,
             "counts_revision": fetch.COUNTS_REVISION,
             "counts_dir": _COUNTS_DIR,
             "smoke": self.small,
@@ -712,7 +753,8 @@ class _Run:
                     "text_count_kind": _TEXT_KIND,
                     "text_template": "photo",
                     "text_grouping": self.args.grouping,
-                    "random_cosines": self.n_cosines,
+                    "isotropic_cosines": self.n_cosines,
+                    "covariance_refits": self.n_covariance,
                     "permutations": self.n_permutations,
                 },
                 self.spec,
@@ -761,7 +803,9 @@ class _Run:
                 write_embeddings=True,
                 text=(direction, text_data),
             )
-            decision = report.decide_pilot(text_result, image_result)
+            decision = report.decide_pilot(
+                text_result, image_result, norm_key=_NORM_CONTROL
+            )
             _write(
                 self.args,
                 command,

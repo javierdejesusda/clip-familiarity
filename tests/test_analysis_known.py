@@ -11,7 +11,8 @@ def test_zero_shot_normalizes_vectors_and_matches_mcm_equation():
     data = result.to_dict()
     assert data["pred"] == [0, 1, 0]
     assert data["correct"] == [True, False, False]
-    assert data["mcm"] == pytest.approx([0.880797078, 0.880797078, 0.5])
+    assert data["mcm"] == pytest.approx([0.731058579, 0.731058579, 0.5])
+    assert data["msp"] == pytest.approx([0.880797078, 0.880797078, 0.5])
     assert known.zero_shot(images, texts, 1_000).correct is None
 
 
@@ -57,6 +58,7 @@ def test_auroc_table_gives_no_credit_to_a_duplicate_known_score():
     x, correct, groups, _ = _planted()
     features = {
         "mcm": x[:, 0],
+        "msp": x[:, 1],
         "norm": np.ones(len(x)),
         "seen_image": x[:, 1],
         "seen_text": x[:, 2],
@@ -70,6 +72,11 @@ def test_auroc_table_gives_no_credit_to_a_duplicate_known_score():
         "mcm+norm+seen_image",
         "mcm+norm+seen_text",
         "mcm+norm+known",
+        "msp",
+        "msp+norm",
+        "msp+norm+seen_image",
+        "msp+norm+seen_text",
+        "msp+norm+known",
     }
     assert result["norm"] == pytest.approx(0.5)
     assert result["mcm+norm"] > 0.99
@@ -106,6 +113,7 @@ def test_known_runner_refits_nulls_and_serializes_all_comparisons():
         np.eye(6)[0],
         x[:, 2],
         np.ones(len(x)),
+        msp=x[:, 3],
         n_splits=3,
         n_random=50,
         n_permutations=4,
@@ -134,6 +142,7 @@ def test_single_outcome_produces_no_auroc_or_known_cosine():
         np.eye(6)[0],
         x[:, 2],
         np.ones(len(x)),
+        msp=x[:, 3],
         n_random=5,
         n_permutations=2,
     )
@@ -144,11 +153,117 @@ def test_single_outcome_produces_no_auroc_or_known_cosine():
 def test_text_permutation_refits_are_used_when_text_data_are_available():
     x, correct, groups, y = _planted()
     args = (x, correct, groups, y, np.eye(6)[0], x[:, 2], np.ones(len(x)))
-    options = dict(n_splits=3, n_random=10, n_permutations=4, seed=9)
+    options = dict(
+        msp=x[:, 3], n_splits=3, n_random=10, n_permutations=4, seed=9
+    )
     fixed = known.run_known(*args, **options).cosines["known_vs_seen_text"]
     refit = known.run_known(
-        *args, **options, seen_text_data=(x, x[:, 0], groups)
+        *args,
+        **options,
+        seen_text_data=(x, x[:, 0], groups),
+        seen_text_concepts=groups,
     ).cosines["known_vs_seen_text"]
     assert refit.cosine == fixed.cosine
     assert refit.random_abs_q95 == fixed.random_abs_q95
     assert refit.permutation_samples != fixed.permutation_samples
+
+
+def test_text_scores_do_not_use_held_out_class_concept_counts():
+    x, correct, groups, y = _planted()
+    ids = np.array([f"class-{i}" for i in np.unique(groups)])
+    concepts = np.eye(x.shape[1])
+    targets = np.arange(len(ids), dtype=float)
+    args = (x, correct, groups, y, concepts[0], x[:, 2], np.ones(len(x)))
+    options = dict(
+        msp=x[:, 3], n_splits=3, n_random=10, n_permutations=3, seed=9
+    )
+    first = known.run_known(
+        *args,
+        **options,
+        seen_text_data=(concepts, targets, ids),
+        seen_text_concepts=ids,
+        image_concepts=ids[groups],
+    ).to_dict()["seen_text_scores"]
+    targets[0] += 10_000
+    second = known.run_known(
+        *args,
+        **options,
+        seen_text_data=(concepts, targets, ids),
+        seen_text_concepts=ids,
+        image_concepts=ids[groups],
+    ).to_dict()["seen_text_scores"]
+    first, second = np.asarray(first), np.asarray(second)
+    np.testing.assert_allclose(first[groups == 0], second[groups == 0])
+    assert not np.allclose(first[groups != 0], second[groups != 0])
+
+
+def test_clustered_class_null_has_near_nominal_false_alignment_rate():
+    rng = np.random.default_rng(213)
+    classes, per_class, dim, trials = 24, 12, 24, 80
+    groups = np.repeat(np.arange(classes), per_class)
+    centers = rng.normal(size=(classes, dim))
+    centers[:, 3:] *= 0.05
+    x = centers[groups] + rng.normal(scale=0.03, size=(len(groups), dim))
+    x /= np.linalg.norm(x, axis=1)[:, None]
+    class_rates = np.repeat([0.1, 0.9], classes // 2)
+    hits = 0
+    isotropic_hits = 0
+    for trial in range(trials):
+        correct = rng.random(len(x)) < rng.permutation(class_rates)[groups]
+        y = rng.normal(size=classes)[groups]
+        comparison = known.run_known(
+            x,
+            correct,
+            groups,
+            y,
+            np.eye(dim)[0],
+            x[:, 0],
+            x[:, 1],
+            msp=x[:, 2],
+            n_splits=2,
+            n_random=50,
+            n_permutations=23,
+            seed=trial,
+        ).cosines["known_vs_seen_image"]
+        observed = abs(comparison.cosine)
+        isotropic_hits += observed > comparison.random_abs_q95
+        threshold = max(
+            comparison.covariance_abs_q95, comparison.permutation_abs_q95
+        )
+        hits += observed > threshold
+    print(
+        f"Clustered null: {hits}/{trials}; isotropic: {isotropic_hits}/{trials}"
+    )
+    assert 0 < hits / trials <= 0.10
+    assert isotropic_hits / trials > 0.15
+
+
+def test_known_permutation_shuffles_class_accuracy_and_resamples_images():
+    x, _, groups, y = _planted()
+    correct = np.tile(np.arange(50), 6) < np.repeat([2, 13, 25, 33, 41, 48], 50)
+    seed = 53
+    text = np.eye(6)[0]
+    actual = known.run_known(
+        x,
+        correct,
+        groups,
+        y,
+        text,
+        x[:, 0],
+        x[:, 1],
+        msp=x[:, 2],
+        n_splits=2,
+        n_random=10,
+        n_permutations=3,
+        seed=seed,
+    ).cosines["known_vs_seen_text"]
+    rates = correct.reshape(6, 50).mean(axis=1)
+    rng = np.random.default_rng(np.random.SeedSequence(seed).spawn(2)[0])
+    expected = []
+    for _ in range(3):
+        shuffled = rng.permutation(rates)
+        rng.permutation(np.unique(y))
+        outcomes = rng.random(len(x)) < shuffled[groups]
+        fitted = known.fit_known_direction(x, outcomes, groups, n_splits=2)
+        expected.append(float(fitted.direction @ text))
+    np.testing.assert_allclose(actual.permutation_samples, expected)

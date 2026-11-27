@@ -15,13 +15,14 @@ from sklearn import metrics
 from clipfam.analysis import _arrays
 from clipfam.analysis import seen
 
-_BASELINE = ("mcm", "norm")
+_CONFIDENCES = ("mcm", "msp")
 _ADDITIONS = ("seen_image", "seen_text", "known")
 _STACKS = (
     ("mcm",),
+    ("msp",),
     ("norm",),
-    _BASELINE,
-    *((*_BASELINE, addition) for addition in _ADDITIONS),
+    *((name, "norm") for name in _CONFIDENCES),
+    *((name, "norm", extra) for name in _CONFIDENCES for extra in _ADDITIONS),
 )
 
 type _FoldFeatures = Callable[
@@ -37,6 +38,7 @@ class ZeroShot:
     pred: _arrays.Indices
     correct: npt.NDArray[np.bool_] | None
     mcm: _arrays.FloatArray
+    msp: _arrays.FloatArray
 
     def to_dict(self) -> dict[str, object]:
         """Export predictions, confidence and optional outcomes for JSON."""
@@ -44,6 +46,7 @@ class ZeroShot:
             "pred": self.pred.tolist(),
             "correct": None if self.correct is None else self.correct.tolist(),
             "mcm": self.mcm.tolist(),
+            "msp": self.msp.tolist(),
         }
 
 
@@ -64,12 +67,21 @@ class DirectionResult:
 
 @dataclasses.dataclass(frozen=True)
 class CosineBand:
-    """Observed cosine and two absolute 95th-percentile null thresholds."""
+    """Observed cosine and absolute 95th percentiles of the nulls."""
 
     cosine: float | None
     random_abs_q95: float
     permutation_abs_q95: float | None
     permutation_samples: tuple[float | None, ...]
+    covariance_abs_q95: float | None = None
+    covariance_samples: tuple[float | None, ...] = ()
+
+    @property
+    def decision_abs_q95(self) -> float | None:
+        """Require the observed cosine to clear both fitted null bands."""
+        if self.covariance_abs_q95 is None or self.permutation_abs_q95 is None:
+            return None
+        return max(self.covariance_abs_q95, self.permutation_abs_q95)
 
     def to_dict(self) -> dict[str, object]:
         """Export the cosine and its null comparisons for JSON."""
@@ -84,6 +96,7 @@ class KnownResult:
     seen_image: DirectionResult
     auroc: dict[str, float | None]
     cosines: dict[str, CosineBand]
+    seen_text_scores: _arrays.FloatArray | None = None
 
     def to_dict(self) -> dict[str, object]:
         """Export fits, AUROCs and cosine comparisons for JSON."""
@@ -91,6 +104,11 @@ class KnownResult:
             "known": self.known.to_dict(),
             "seen_image": self.seen_image.to_dict(),
             "auroc": dict(self.auroc),
+            "seen_text_scores": (
+                None
+                if self.seen_text_scores is None
+                else self.seen_text_scores.tolist()
+            ),
             "cosines": {
                 name: value.to_dict() for name, value in self.cosines.items()
             },
@@ -108,12 +126,12 @@ def zero_shot(
     Args:
         image_x: Matrix with one embedding row per image.
         class_text_x: Matrix with one template-ensemble row per class.
-        logit_scale: Positive multiplier of cosine logits in arXiv:2211.13445,
-            equation 1 (the inverse temperature, not its logarithm).
+        logit_scale: Positive CLIP logit multiplier for MSP, not its logarithm.
+            MCM uses the default temperature of 1 from arXiv:2211.13445.
         labels: Optional true class indices in class_text_x row order.
 
     Returns:
-        Predicted class indices, optional correctness, and MCM values.
+        Predicted indices, optional correctness, MCM and MSP values.
 
     Raises:
         ValueError: If the scale is not positive and finite, or labels do
@@ -125,6 +143,7 @@ def zero_shot(
     texts = _arrays.unit_rows(np.asarray(class_text_x, dtype=np.float64))
     pred = np.empty(len(images), dtype=np.intp)
     mcm = np.empty(len(images))
+    msp = np.empty(len(images))
     batch_size = 4096
     for start in range(0, len(images), batch_size):
         rows = slice(start, start + batch_size)
@@ -132,7 +151,8 @@ def zero_shot(
         pred[rows] = cosine.argmax(axis=1)
         # Center before scaling so large scales cannot overflow the maximum.
         centered = cosine - cosine.max(axis=1, keepdims=True)
-        mcm[rows] = np.exp(-special.logsumexp(logit_scale * centered, axis=1))
+        mcm[rows] = np.exp(-special.logsumexp(centered, axis=1))
+        msp[rows] = np.exp(-special.logsumexp(logit_scale * centered, axis=1))
     correct = None
     if labels is not None:
         targets = np.asarray(labels)
@@ -143,7 +163,7 @@ def zero_shot(
         ):
             raise ValueError("Labels must index one valid class per image")
         correct = pred == targets
-    return ZeroShot(pred, correct, mcm)
+    return ZeroShot(pred, correct, mcm, msp)
 
 
 def _logistic(seed: int) -> linear_model.LogisticRegression:
@@ -337,7 +357,7 @@ def auroc_table(
 
     Args:
         correct: One binary zero-shot outcome per image.
-        features: Fixed per-image arrays keyed by mcm, norm, seen_image,
+        features: Fixed per-image arrays keyed by mcm, msp, norm, seen_image,
             seen_text, and known.
         groups: True class label per image.
         n_splits: Maximum number of class folds.
@@ -396,14 +416,24 @@ def _cosine_comparison(
     dim: int,
     random_threshold: float,
     permuted_pairs: Iterable[tuple[npt.ArrayLike, npt.ArrayLike]],
+    gaussian_pairs: Iterable[tuple[npt.ArrayLike, npt.ArrayLike]] = (),
 ) -> CosineBand:
-    samples = tuple(_cosine(left, right, dim) for left, right in permuted_pairs)
-    valid = [abs(value) for value in samples if value is not None]
+    def get_band(
+        pairs: Iterable[tuple[npt.ArrayLike, npt.ArrayLike]],
+    ) -> tuple[float | None, tuple[float | None, ...]]:
+        samples = tuple(_cosine(left, right, dim) for left, right in pairs)
+        valid = [abs(value) for value in samples if value is not None]
+        return (float(np.quantile(valid, 0.95)) if valid else None), samples
+
+    permutation_threshold, permutation_samples = get_band(permuted_pairs)
+    covariance_threshold, covariance_samples = get_band(gaussian_pairs)
     return CosineBand(
         _cosine(u, v, dim),
         random_threshold,
-        float(np.quantile(valid, 0.95)) if valid else None,
-        samples,
+        permutation_threshold,
+        permutation_samples,
+        covariance_threshold,
+        covariance_samples,
     )
 
 
@@ -471,15 +501,18 @@ def _nested_directions(
     )
 
 
+type _TextData = tuple[npt.ArrayLike, npt.ArrayLike, npt.ArrayLike]
+type _TextNulls = tuple[_arrays.FloatArray, _arrays.FloatArray]
+
+
 def _direction_cosines(
     embeddings: _arrays.FloatArray,
     targets: npt.NDArray[np.bool_],
     labels: npt.NDArray[np.generic],
     image_counts: _arrays.FloatArray,
     directions: dict[str, _arrays.FloatArray],
-    shuffled_seen_text: SequenceOfDirections,
+    text_nulls: _TextNulls,
     n_random: int,
-    n_permutations: int,
     seed: int,
     alpha: float,
 ) -> dict[str, CosineBand]:
@@ -488,43 +521,57 @@ def _direction_cosines(
         ("known", "seen_text"),
         ("seen_image", "seen_text"),
     )
-    rng = np.random.default_rng(seed)
     class_counts, inverse = _class_counts(labels, image_counts)
-    shuffled: dict[str, list[_arrays.FloatArray]] = {
-        "known": [],
-        "seen_image": [],
-        "seen_text": [],
-    }
-    for i in range(n_permutations):
-        shuffled["known"].append(
-            _known_direction(embeddings, rng.permutation(targets), seed)
-        )
-        shuffled["seen_image"].append(
-            _image_seen_direction(
-                embeddings, rng.permutation(class_counts)[inverse], alpha
-            )
-        )
-        shuffled["seen_text"].append(
-            np.asarray(shuffled_seen_text[i], dtype=np.float64)
-            if shuffled_seen_text
-            else directions["seen_text"]
-        )
+    sizes = np.bincount(inverse)
+    successes = np.bincount(inverse, weights=targets)
+    class_accuracy = successes / sizes
+    # Half-count smoothing keeps the empirical class log-odds finite.
+    logits = special.logit((successes + 0.5) / (sizes + 1))
+    rng_perm, rng_gaussian = (
+        np.random.default_rng(child)
+        for child in np.random.SeedSequence(seed).spawn(2)
+    )
 
+    def refit_null(
+        text: _arrays.FloatArray, rng: np.random.Generator, *, gaussian: bool
+    ) -> dict[str, _arrays.FloatArray]:
+        known_samples = []
+        image_samples = []
+        for _ in text:
+            if gaussian:
+                rates = special.expit(
+                    rng.normal(logits.mean(), logits.std(), len(class_counts))
+                )
+                counts = rng.normal(size=len(class_counts))
+            else:
+                rates = rng.permutation(class_accuracy)
+                counts = rng.permutation(class_counts)
+            correct = rng.random(len(targets)) < rates[inverse]
+            known_samples.append(_known_direction(embeddings, correct, seed))
+            image_samples.append(
+                _image_seen_direction(embeddings, counts[inverse], alpha)
+            )
+        return {
+            "known": np.asarray(known_samples, dtype=np.float64),
+            "seen_image": np.asarray(image_samples, dtype=np.float64),
+            "seen_text": text,
+        }
+
+    permutation = refit_null(text_nulls[0], rng_perm, gaussian=False)
+    covariance = refit_null(text_nulls[1], rng_gaussian, gaussian=True)
     dim = embeddings.shape[1]
-    random_threshold = _random_cosine_threshold(dim, n_random, seed)
+    isotropic = _random_cosine_threshold(dim, n_random, seed)
     return {
         f"{left}_vs_{right}": _cosine_comparison(
             directions[left],
             directions[right],
             dim,
-            random_threshold,
-            zip(shuffled[left], shuffled[right], strict=True),
+            isotropic,
+            zip(permutation[left], permutation[right], strict=True),
+            zip(covariance[left], covariance[right], strict=True),
         )
         for left, right in pairs
     }
-
-
-type SequenceOfDirections = tuple[npt.ArrayLike, ...]
 
 
 def run_known(
@@ -536,11 +583,14 @@ def run_known(
     mcm: npt.ArrayLike,
     norm: npt.ArrayLike,
     *,
-    seen_text_data: tuple[npt.ArrayLike, npt.ArrayLike, npt.ArrayLike]
-    | None = None,
+    msp: npt.ArrayLike,
+    seen_text_data: _TextData | None = None,
+    seen_text_concepts: npt.ArrayLike | None = None,
+    image_concepts: npt.ArrayLike | None = None,
     n_splits: int = 5,
     n_random: int = 10_000,
     n_permutations: int = 100,
+    n_covariance: int | None = None,
     seed: int = 0,
     alpha: float = 1.0,
 ) -> KnownResult:
@@ -551,20 +601,30 @@ def run_known(
         correct: One binary zero-shot outcome per image.
         groups: True class label per image.
         y: Class log count repeated for each image of that class.
-        seen_text_direction: Fixed text exposure direction from the text run.
-        mcm: Maximum softmax confidence per image.
+        seen_text_direction: Full-data text direction for cosine comparisons.
+        mcm: Maximum softmax over unscaled cosine similarities per image.
         norm: Pre-normalization embedding norm per image.
-        seen_text_data: Optional text embeddings, counts, and groups for
-            within-group permutation refits. When omitted the text direction
-            stays fixed and the image-side directions are refit.
+        msp: Maximum softmax over CLIP-scaled logits per image.
+        seen_text_data: Text embeddings, counts and permutation strata. When
+            omitted, the supplied text direction must be independent of these
+            image classes and is used as-is.
+        seen_text_concepts: Concept identifier per text row. Required when
+            supplying seen_text_data.
+        image_concepts: Matching concept name per image row. Defaults to
+            the true class labels if they already use the concept IDs.
         n_splits: Maximum number of class folds.
         n_random: Number of random pairs for the isotropic cosine band.
         n_permutations: Number of permutation direction refits.
+        n_covariance: Number of Gaussian-target refits (same as permutations
+            by default).
         seed: Random seed for splits, fitting and null comparisons.
         alpha: Fixed image exposure ridge regularization strength.
 
     Returns:
         Direction fits, nested held-out AUROCs and cosine comparisons.
+
+    Raises:
+        ValueError: Text refit data and matching concept IDs are inconsistent.
     """
     embeddings = np.asarray(x, dtype=np.float64)
     targets = np.asarray(correct, dtype=bool)
@@ -577,9 +637,20 @@ def run_known(
     )
     fixed_features = {
         "mcm": np.asarray(mcm, dtype=np.float64),
+        "msp": np.asarray(msp, dtype=np.float64),
         "norm": np.asarray(norm, dtype=np.float64),
-        "seen_text": embeddings @ text_direction,
     }
+    n_covariance = n_permutations if n_covariance is None else n_covariance
+    text_concepts = np.asarray(seen_text_concepts)
+    image_ids = labels if image_concepts is None else np.asarray(image_concepts)
+    if image_ids.shape != labels.shape:
+        raise ValueError("Image concept IDs must match image rows")
+    if (seen_text_data is None) != (seen_text_concepts is None) or (
+        seen_text_data is not None
+        and text_concepts.shape != (len(np.asarray(seen_text_data[0])),)
+    ):
+        raise ValueError("Text refits require one matching concept ID per row")
+    text_scores = np.full(len(embeddings), np.nan)
 
     def features_for_fold(
         train: _arrays.Indices, test: _arrays.Indices
@@ -595,6 +666,17 @@ def run_known(
             seed,
             alpha,
         )
+        fold_direction = text_direction
+        if seen_text_data is not None:
+            keep = ~np.isin(text_concepts, image_ids[test])
+            fold_direction = seen.fit_direction(
+                np.asarray(seen_text_data[0])[keep],
+                np.asarray(seen_text_data[1])[keep],
+                method="ridge",
+            )
+        fit["seen_text"] = embeddings[train] @ fold_direction
+        held["seen_text"] = embeddings[test] @ fold_direction
+        text_scores[test] = held["seen_text"]
         fit.update(
             {name: values[train] for name, values in fixed_features.items()}
         )
@@ -603,20 +685,26 @@ def run_known(
         )
         return fit, held
 
-    shuffled_text: SequenceOfDirections = ()
-    if seen_text_data is not None:
-        shuffled_text = tuple(
+    if seen_text_data is None:
+        text_nulls = (
+            np.tile(text_direction, (n_permutations, 1)),
+            np.tile(text_direction, (n_covariance, 1)),
+        )
+    else:
+        text_nulls = (
             seen.permuted_directions(
                 *seen_text_data,
                 method="ridge",
                 n_permutations=n_permutations,
                 seed=seed,
-            )
+            ),
+            seen.gaussian_directions(seen_text_data[0], n_covariance, seed),
         )
+    auroc = _auroc_table(targets, labels, features_for_fold, n_splits, seed)
     return KnownResult(
         known,
         seen_image,
-        _auroc_table(targets, labels, features_for_fold, n_splits, seed),
+        auroc,
         _direction_cosines(
             embeddings,
             targets,
@@ -627,10 +715,10 @@ def run_known(
                 "seen_image": seen_image.direction,
                 "seen_text": text_direction,
             },
-            shuffled_text,
+            text_nulls,
             n_random,
-            n_permutations,
             seed,
             alpha,
         ),
+        None if np.isnan(text_scores).all() else text_scores,
     )
