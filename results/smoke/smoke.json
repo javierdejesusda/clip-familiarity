@@ -1,7 +1,7 @@
 {
   "count_kind": "integrated_tlemmatized_i0.7",
-  "git_dirty": true,
-  "git_sha": "2f5f953f6c7d4db502976aa9e43d4061c746c990",
+  "git_dirty": false,
+  "git_sha": "11ab91e293a5330a7324bce1ebeaeed4a4485e0d",
   "inputs": {
     "device": "cuda",
     "image_count_kind": "rampp0.7",
@@ -14,7 +14,8 @@
   "metrics": {
     "decision": "kill",
     "reasons": [
-      "Held-out within-group rho 0.293 is below 0.30."
+      "Held-out within-group rho 0.293 is below 0.30.",
+      "Best text stack adds -0.009 AUROC over MSP+norm (less than 0.01); its cosine with known does not exceed both the covariance-matched and class-level null bands."
     ]
   },
   "model_spec": {

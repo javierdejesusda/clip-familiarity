@@ -1,7 +1,7 @@
 {
   "count_kind": "integrated_tlemmatized_i0.7",
-  "git_dirty": true,
-  "git_sha": "2f5f953f6c7d4db502976aa9e43d4061c746c990",
+  "git_dirty": false,
+  "git_sha": "11ab91e293a5330a7324bce1ebeaeed4a4485e0d",
   "inputs": {
     "count_kinds": [
       "lemmatized",
@@ -21,7 +21,7 @@
   "metrics": {
     "integrated_tlemmatized_i0.7": {
       "ensemble": {
-        "cache": "cache\\b32-laion400m-e32\\concepts-ensemble-14b9260f5c0a4af7538e.npz",
+        "cache": "cache\\b32-laion400m-e32\\concepts-ensemble-626f869d7e7bad4214b5.npz",
         "concepts": 300,
         "count_conflicts": {
           "basset hound": {
@@ -91,7 +91,7 @@
         "representation": "normalized_ensemble"
       },
       "photo": {
-        "cache": "cache\\b32-laion400m-e32\\concepts-photo-d6eabc31e920759f21ef.npz",
+        "cache": "cache\\b32-laion400m-e32\\concepts-photo-fddc99132d9dbe8240b7.npz",
         "concepts": 300,
         "count_conflicts": {
           "basset hound": {
@@ -161,7 +161,7 @@
         "representation": "raw_single_template"
       },
       "raw": {
-        "cache": "cache\\b32-laion400m-e32\\concepts-raw-d6eabc31e920759f21ef.npz",
+        "cache": "cache\\b32-laion400m-e32\\concepts-raw-fddc99132d9dbe8240b7.npz",
         "concepts": 300,
         "count_conflicts": {
           "basset hound": {
@@ -233,19 +233,19 @@
     },
     "lemmatized": {
       "ensemble": {
-        "cache": "cache\\b32-laion400m-e32\\concepts-ensemble-14b9260f5c0a4af7538e.npz",
+        "cache": "cache\\b32-laion400m-e32\\concepts-ensemble-626f869d7e7bad4214b5.npz",
         "concepts": 300,
         "count_conflicts": {},
         "representation": "normalized_ensemble"
       },
       "photo": {
-        "cache": "cache\\b32-laion400m-e32\\concepts-photo-d6eabc31e920759f21ef.npz",
+        "cache": "cache\\b32-laion400m-e32\\concepts-photo-fddc99132d9dbe8240b7.npz",
         "concepts": 300,
         "count_conflicts": {},
         "representation": "raw_single_template"
       },
       "raw": {
-        "cache": "cache\\b32-laion400m-e32\\concepts-raw-d6eabc31e920759f21ef.npz",
+        "cache": "cache\\b32-laion400m-e32\\concepts-raw-fddc99132d9dbe8240b7.npz",
         "concepts": 300,
         "count_conflicts": {},
         "representation": "raw_single_template"
@@ -253,7 +253,7 @@
     },
     "rampp0.7": {
       "ensemble": {
-        "cache": "cache\\b32-laion400m-e32\\concepts-ensemble-14b9260f5c0a4af7538e.npz",
+        "cache": "cache\\b32-laion400m-e32\\concepts-ensemble-626f869d7e7bad4214b5.npz",
         "concepts": 300,
         "count_conflicts": {
           "basset hound": {
@@ -327,7 +327,7 @@
         "representation": "normalized_ensemble"
       },
       "photo": {
-        "cache": "cache\\b32-laion400m-e32\\concepts-photo-d6eabc31e920759f21ef.npz",
+        "cache": "cache\\b32-laion400m-e32\\concepts-photo-fddc99132d9dbe8240b7.npz",
         "concepts": 300,
         "count_conflicts": {
           "basset hound": {
@@ -401,7 +401,7 @@
         "representation": "raw_single_template"
       },
       "raw": {
-        "cache": "cache\\b32-laion400m-e32\\concepts-raw-d6eabc31e920759f21ef.npz",
+        "cache": "cache\\b32-laion400m-e32\\concepts-raw-fddc99132d9dbe8240b7.npz",
         "concepts": 300,
         "count_conflicts": {
           "basset hound": {

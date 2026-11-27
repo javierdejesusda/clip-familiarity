@@ -1,7 +1,7 @@
 {
   "count_kind": "rampp0.7",
-  "git_dirty": true,
-  "git_sha": "2f5f953f6c7d4db502976aa9e43d4061c746c990",
+  "git_dirty": false,
+  "git_sha": "11ab91e293a5330a7324bce1ebeaeed4a4485e0d",
   "inputs": {
     "class_template": "ensemble",
     "class_text_representation": "normalized_ensemble",
@@ -16,7 +16,7 @@
   },
   "metrics": {
     "cifar100": {
-      "cache": "cache\\b32-laion400m-e32\\images-cifar100-9f1dfc2ce15ccdbf6e15.npz",
+      "cache": "cache\\b32-laion400m-e32\\images-cifar100-b0fe4bbd0e8a7ba728c0.npz",
       "class_names": [
         "apple",
         "aquarium_fish",
@@ -119,7 +119,7 @@
         "woman",
         "worm"
       ],
-      "class_text_cache": "cache\\b32-laion400m-e32\\classes-cifar100-5b6b59ba9b862bd2455b.npz",
+      "class_text_cache": "cache\\b32-laion400m-e32\\classes-cifar100-2f1e1178252fbef18229.npz",
       "images": 400,
       "observed_classes": 100,
       "per_class_cap": 4,
@@ -129,7 +129,7 @@
       "unmatched_labels": []
     },
     "let-it-wag": {
-      "cache": "cache\\b32-laion400m-e32\\images-let-it-wag-50fcc32564e8ebce45a9.npz",
+      "cache": "cache\\b32-laion400m-e32\\images-let-it-wag-ca9be54e051bd8186002.npz",
       "class_names": [
         "A300B4_aircraft",
         "A310_aircraft",
@@ -422,7 +422,7 @@
         "water_snake",
         "worm_snake"
       ],
-      "class_text_cache": "cache\\b32-laion400m-e32\\classes-let-it-wag-1d04f32ba8f8aa5b8b42.npz",
+      "class_text_cache": "cache\\b32-laion400m-e32\\classes-let-it-wag-084293408f63ba967fef.npz",
       "images": 200,
       "observed_classes": 10,
       "per_class_cap": 20,

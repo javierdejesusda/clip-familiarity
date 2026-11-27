@@ -1,7 +1,7 @@
 {
   "count_kind": "integrated_tlemmatized_i0.7",
-  "git_dirty": true,
-  "git_sha": "2f5f953f6c7d4db502976aa9e43d4061c746c990",
+  "git_dirty": false,
+  "git_sha": "11ab91e293a5330a7324bce1ebeaeed4a4485e0d",
   "inputs": {
     "count_kinds": [
       "lemmatized",
@@ -14,7 +14,7 @@
     "embedding_caches": {
       "integrated_tlemmatized_i0.7": {
         "ensemble": {
-          "cache": "cache\\b32-laion400m-e32\\concepts-ensemble-14b9260f5c0a4af7538e.npz",
+          "cache": "cache\\b32-laion400m-e32\\concepts-ensemble-626f869d7e7bad4214b5.npz",
           "concepts": 300,
           "count_conflicts": {
             "basset hound": {
@@ -84,7 +84,7 @@
           "representation": "normalized_ensemble"
         },
         "photo": {
-          "cache": "cache\\b32-laion400m-e32\\concepts-photo-d6eabc31e920759f21ef.npz",
+          "cache": "cache\\b32-laion400m-e32\\concepts-photo-fddc99132d9dbe8240b7.npz",
           "concepts": 300,
           "count_conflicts": {
             "basset hound": {
@@ -154,7 +154,7 @@
           "representation": "raw_single_template"
         },
         "raw": {
-          "cache": "cache\\b32-laion400m-e32\\concepts-raw-d6eabc31e920759f21ef.npz",
+          "cache": "cache\\b32-laion400m-e32\\concepts-raw-fddc99132d9dbe8240b7.npz",
           "concepts": 300,
           "count_conflicts": {
             "basset hound": {
@@ -226,19 +226,19 @@
       },
       "lemmatized": {
         "ensemble": {
-          "cache": "cache\\b32-laion400m-e32\\concepts-ensemble-14b9260f5c0a4af7538e.npz",
+          "cache": "cache\\b32-laion400m-e32\\concepts-ensemble-626f869d7e7bad4214b5.npz",
           "concepts": 300,
           "count_conflicts": {},
           "representation": "normalized_ensemble"
         },
         "photo": {
-          "cache": "cache\\b32-laion400m-e32\\concepts-photo-d6eabc31e920759f21ef.npz",
+          "cache": "cache\\b32-laion400m-e32\\concepts-photo-fddc99132d9dbe8240b7.npz",
           "concepts": 300,
           "count_conflicts": {},
           "representation": "raw_single_template"
         },
         "raw": {
-          "cache": "cache\\b32-laion400m-e32\\concepts-raw-d6eabc31e920759f21ef.npz",
+          "cache": "cache\\b32-laion400m-e32\\concepts-raw-fddc99132d9dbe8240b7.npz",
           "concepts": 300,
           "count_conflicts": {},
           "representation": "raw_single_template"
@@ -246,7 +246,7 @@
       },
       "rampp0.7": {
         "ensemble": {
-          "cache": "cache\\b32-laion400m-e32\\concepts-ensemble-14b9260f5c0a4af7538e.npz",
+          "cache": "cache\\b32-laion400m-e32\\concepts-ensemble-626f869d7e7bad4214b5.npz",
           "concepts": 300,
           "count_conflicts": {
             "basset hound": {
@@ -320,7 +320,7 @@
           "representation": "normalized_ensemble"
         },
         "photo": {
-          "cache": "cache\\b32-laion400m-e32\\concepts-photo-d6eabc31e920759f21ef.npz",
+          "cache": "cache\\b32-laion400m-e32\\concepts-photo-fddc99132d9dbe8240b7.npz",
           "concepts": 300,
           "count_conflicts": {
             "basset hound": {
@@ -394,7 +394,7 @@
           "representation": "raw_single_template"
         },
         "raw": {
-          "cache": "cache\\b32-laion400m-e32\\concepts-raw-d6eabc31e920759f21ef.npz",
+          "cache": "cache\\b32-laion400m-e32\\concepts-raw-fddc99132d9dbe8240b7.npz",
           "concepts": 300,
           "count_conflicts": {
             "basset hound": {
@@ -484,6 +484,7 @@
       "ensemble": {
         "control_spearman": {
           "centroid_proximity": 0.6404313780850944,
+          "has_head_synset": -0.5103863682126368,
           "has_synset": 0.5803825117484017,
           "norm": 0.6179264362963436,
           "polysemy": 0.28857513627873993,
@@ -504,6 +505,21 @@
               "imagenet-r": 0.5145717463848721,
               "stanfordcars": 0.042829258723878535,
               "sun397": 0.38636123841974024
+            }
+          },
+          "has_head_synset": {
+            "mean": -0.3265418423408377,
+            "per_group": {
+              "birdsnap": -0.36214162689141466,
+              "caltech256": null,
+              "coco": null,
+              "country211": -0.14538176154283933,
+              "cub": -0.47063045701629846,
+              "flickr": null,
+              "imagenet": -0.4487447101980264,
+              "imagenet-r": -0.32421720565153456,
+              "stanfordcars": -0.47911527964294265,
+              "sun397": -0.055561855442807825
             }
           },
           "has_synset": {
@@ -1101,7 +1117,7 @@
             "schemes": {
               "kfold": {
                 "overall": 0.6925171994694608,
-                "partial_spearman": 0.19583090746056034,
+                "partial_spearman": 0.20042982535261047,
                 "partial_spearman_n": 300,
                 "permutation_null": {
                   "overall": 0.640634898767633,
@@ -1285,7 +1301,7 @@
               },
               "logo": {
                 "overall": 0.6401092091748631,
-                "partial_spearman": 0.06398911508627914,
+                "partial_spearman": 0.06705997332777544,
                 "partial_spearman_n": 300,
                 "permutation_null": {
                   "overall": 0.5807352572992447,
@@ -1987,7 +2003,7 @@
             "schemes": {
               "kfold": {
                 "overall": 0.7075981686501152,
-                "partial_spearman": 0.3717018598336247,
+                "partial_spearman": 0.37708485025864674,
                 "partial_spearman_n": 300,
                 "permutation_null": {
                   "overall": 0.6606482393221098,
@@ -2171,7 +2187,7 @@
               },
               "logo": {
                 "overall": 0.5203598335509905,
-                "partial_spearman": 0.038871022898423487,
+                "partial_spearman": 0.04785530911399998,
                 "partial_spearman_n": 300,
                 "permutation_null": {
                   "overall": 0.5473134083627608,
@@ -2644,6 +2660,7 @@
       "photo": {
         "control_spearman": {
           "centroid_proximity": 0.6333159486053628,
+          "has_head_synset": -0.5103863682126368,
           "has_synset": 0.5803825117484017,
           "norm": 0.6179264362963436,
           "polysemy": 0.28857513627873993,
@@ -2664,6 +2681,21 @@
               "imagenet-r": 0.5337041156840936,
               "stanfordcars": -0.11820875407790475,
               "sun397": 0.36861557688767077
+            }
+          },
+          "has_head_synset": {
+            "mean": -0.3265418423408377,
+            "per_group": {
+              "birdsnap": -0.36214162689141466,
+              "caltech256": null,
+              "coco": null,
+              "country211": -0.14538176154283933,
+              "cub": -0.47063045701629846,
+              "flickr": null,
+              "imagenet": -0.4487447101980264,
+              "imagenet-r": -0.32421720565153456,
+              "stanfordcars": -0.47911527964294265,
+              "sun397": -0.055561855442807825
             }
           },
           "has_synset": {
@@ -3261,7 +3293,7 @@
             "schemes": {
               "kfold": {
                 "overall": 0.698770740509778,
-                "partial_spearman": 0.254490884786757,
+                "partial_spearman": 0.2601280205661083,
                 "partial_spearman_n": 300,
                 "permutation_null": {
                   "overall": 0.6473299497822403,
@@ -3445,7 +3477,7 @@
               },
               "logo": {
                 "overall": 0.6628353967098517,
-                "partial_spearman": 0.15776185626864325,
+                "partial_spearman": 0.16313197131492096,
                 "partial_spearman_n": 300,
                 "permutation_null": {
                   "overall": 0.5983983121435842,
@@ -4147,7 +4179,7 @@
             "schemes": {
               "kfold": {
                 "overall": 0.6483147012039079,
-                "partial_spearman": 0.27385401269425175,
+                "partial_spearman": 0.2818829100415976,
                 "partial_spearman_n": 300,
                 "permutation_null": {
                   "overall": 0.6625415532597208,
@@ -4331,7 +4363,7 @@
               },
               "logo": {
                 "overall": 0.5230258678877001,
-                "partial_spearman": 0.08384849490671602,
+                "partial_spearman": 0.09195330540002389,
                 "partial_spearman_n": 300,
                 "permutation_null": {
                   "overall": 0.5555155054936116,
@@ -4804,6 +4836,7 @@
       "raw": {
         "control_spearman": {
           "centroid_proximity": 0.6767835784319509,
+          "has_head_synset": -0.5103863682126368,
           "has_synset": 0.5803825117484017,
           "norm": 0.6553924865744154,
           "polysemy": 0.28857513627873993,
@@ -4824,6 +4857,21 @@
               "imagenet-r": 0.7187986651835374,
               "stanfordcars": 0.04214399058429648,
               "sun397": 0.37400666393538806
+            }
+          },
+          "has_head_synset": {
+            "mean": -0.3265418423408377,
+            "per_group": {
+              "birdsnap": -0.36214162689141466,
+              "caltech256": null,
+              "coco": null,
+              "country211": -0.14538176154283933,
+              "cub": -0.47063045701629846,
+              "flickr": null,
+              "imagenet": -0.4487447101980264,
+              "imagenet-r": -0.32421720565153456,
+              "stanfordcars": -0.47911527964294265,
+              "sun397": -0.055561855442807825
             }
           },
           "has_synset": {
@@ -5421,7 +5469,7 @@
             "schemes": {
               "kfold": {
                 "overall": 0.713055409760341,
-                "partial_spearman": 0.1296095975628593,
+                "partial_spearman": 0.1467609141895033,
                 "partial_spearman_n": 300,
                 "permutation_null": {
                   "overall": 0.6275284785885135,
@@ -5605,7 +5653,7 @@
               },
               "logo": {
                 "overall": 0.6756464030097439,
-                "partial_spearman": -0.008980483060914929,
+                "partial_spearman": 0.0032015265029183464,
                 "partial_spearman_n": 300,
                 "permutation_null": {
                   "overall": 0.5858398562464042,
@@ -6307,7 +6355,7 @@
             "schemes": {
               "kfold": {
                 "overall": 0.8024848803314368,
-                "partial_spearman": 0.5005490941932462,
+                "partial_spearman": 0.5188757842882583,
                 "partial_spearman_n": 300,
                 "permutation_null": {
                   "overall": 0.67969526944953,
@@ -6491,7 +6539,7 @@
               },
               "logo": {
                 "overall": 0.6954649872617131,
-                "partial_spearman": 0.1522574882869486,
+                "partial_spearman": 0.1660351199762003,
                 "partial_spearman_n": 300,
                 "permutation_null": {
                   "overall": 0.551141144529037,
@@ -6966,6 +7014,7 @@
       "ensemble": {
         "control_spearman": {
           "centroid_proximity": 0.6176179875878902,
+          "has_head_synset": -0.551629294863531,
           "has_synset": 0.6570978647403453,
           "norm": 0.5531114906096887,
           "polysemy": 0.358750519555234,
@@ -6986,6 +7035,21 @@
               "imagenet-r": 0.6734149054505006,
               "stanfordcars": 0.1984411029962429,
               "sun397": 0.5250862197360279
+            }
+          },
+          "has_head_synset": {
+            "mean": -0.39536408098819403,
+            "per_group": {
+              "birdsnap": -0.5875969736093466,
+              "caltech256": null,
+              "coco": null,
+              "country211": -0.2897602897211321,
+              "cub": -0.4957387795623241,
+              "flickr": null,
+              "imagenet": -0.4670548738765189,
+              "imagenet-r": -0.2933393765418646,
+              "stanfordcars": -0.2684759671607743,
+              "sun397": -0.36558230644539785
             }
           },
           "has_synset": {
@@ -7583,7 +7647,7 @@
             "schemes": {
               "kfold": {
                 "overall": 0.7157466028380373,
-                "partial_spearman": 0.36322152952321424,
+                "partial_spearman": 0.3662651472637523,
                 "partial_spearman_n": 300,
                 "permutation_null": {
                   "overall": 0.6210890064413268,
@@ -7767,7 +7831,7 @@
               },
               "logo": {
                 "overall": 0.6772650247162144,
-                "partial_spearman": 0.31174680605185506,
+                "partial_spearman": 0.3128337299557885,
                 "partial_spearman_n": 300,
                 "permutation_null": {
                   "overall": 0.5251225921051983,
@@ -8469,7 +8533,7 @@
             "schemes": {
               "kfold": {
                 "overall": 0.6268915088426197,
-                "partial_spearman": 0.193695705508478,
+                "partial_spearman": 0.20185256011415992,
                 "partial_spearman_n": 300,
                 "permutation_null": {
                   "overall": 0.6154180939662055,
@@ -8653,7 +8717,7 @@
               },
               "logo": {
                 "overall": 0.5739502051384927,
-                "partial_spearman": 0.08058700588356554,
+                "partial_spearman": 0.10233732508317273,
                 "partial_spearman_n": 300,
                 "permutation_null": {
                   "overall": 0.490623092424659,
@@ -9126,6 +9190,7 @@
       "photo": {
         "control_spearman": {
           "centroid_proximity": 0.5384800290220418,
+          "has_head_synset": -0.551629294863531,
           "has_synset": 0.6570978647403453,
           "norm": 0.5531114906096887,
           "polysemy": 0.358750519555234,
@@ -9146,6 +9211,21 @@
               "imagenet-r": 0.6551724137931035,
               "stanfordcars": 0.0169265138358187,
               "sun397": 0.4087217735826624
+            }
+          },
+          "has_head_synset": {
+            "mean": -0.39536408098819403,
+            "per_group": {
+              "birdsnap": -0.5875969736093466,
+              "caltech256": null,
+              "coco": null,
+              "country211": -0.2897602897211321,
+              "cub": -0.4957387795623241,
+              "flickr": null,
+              "imagenet": -0.4670548738765189,
+              "imagenet-r": -0.2933393765418646,
+              "stanfordcars": -0.2684759671607743,
+              "sun397": -0.36558230644539785
             }
           },
           "has_synset": {
@@ -9743,7 +9823,7 @@
             "schemes": {
               "kfold": {
                 "overall": 0.701495190799876,
-                "partial_spearman": 0.33743641009175,
+                "partial_spearman": 0.3416750730311544,
                 "partial_spearman_n": 300,
                 "permutation_null": {
                   "overall": 0.6157863673324676,
@@ -9927,7 +10007,7 @@
               },
               "logo": {
                 "overall": 0.6609527806139415,
-                "partial_spearman": 0.2732078083146783,
+                "partial_spearman": 0.27491106277501687,
                 "partial_spearman_n": 300,
                 "permutation_null": {
                   "overall": 0.5215390304098189,
@@ -10629,7 +10709,7 @@
             "schemes": {
               "kfold": {
                 "overall": 0.6848408128895567,
-                "partial_spearman": 0.2705352707317436,
+                "partial_spearman": 0.27819719898495776,
                 "partial_spearman_n": 300,
                 "permutation_null": {
                   "overall": 0.6139785559323311,
@@ -10813,7 +10893,7 @@
               },
               "logo": {
                 "overall": 0.5227068575495262,
-                "partial_spearman": 0.047768504107442905,
+                "partial_spearman": 0.053142076719912675,
                 "partial_spearman_n": 300,
                 "permutation_null": {
                   "overall": 0.5166502527704582,
@@ -11286,6 +11366,7 @@
       "raw": {
         "control_spearman": {
           "centroid_proximity": 0.6746095846128255,
+          "has_head_synset": -0.551629294863531,
           "has_synset": 0.6570978647403453,
           "norm": 0.6683831507671754,
           "polysemy": 0.358750519555234,
@@ -11306,6 +11387,21 @@
               "imagenet-r": 0.7512791991101225,
               "stanfordcars": 0.06369714417163352,
               "sun397": 0.4209589524324427
+            }
+          },
+          "has_head_synset": {
+            "mean": -0.39536408098819403,
+            "per_group": {
+              "birdsnap": -0.5875969736093466,
+              "caltech256": null,
+              "coco": null,
+              "country211": -0.2897602897211321,
+              "cub": -0.4957387795623241,
+              "flickr": null,
+              "imagenet": -0.4670548738765189,
+              "imagenet-r": -0.2933393765418646,
+              "stanfordcars": -0.2684759671607743,
+              "sun397": -0.36558230644539785
             }
           },
           "has_synset": {
@@ -11903,7 +11999,7 @@
             "schemes": {
               "kfold": {
                 "overall": 0.7708299228997106,
-                "partial_spearman": 0.22561787996730512,
+                "partial_spearman": 0.24265338072509993,
                 "partial_spearman_n": 300,
                 "permutation_null": {
                   "overall": 0.6443942180125769,
@@ -12087,7 +12183,7 @@
               },
               "logo": {
                 "overall": 0.7667448363102874,
-                "partial_spearman": 0.22179342119464918,
+                "partial_spearman": 0.2368267620475589,
                 "partial_spearman_n": 300,
                 "permutation_null": {
                   "overall": 0.6171389556498708,
@@ -12789,7 +12885,7 @@
             "schemes": {
               "kfold": {
                 "overall": 0.7644391131632325,
-                "partial_spearman": 0.28435803512719987,
+                "partial_spearman": 0.2979679529880233,
                 "partial_spearman_n": 300,
                 "permutation_null": {
                   "overall": 0.6373474994042653,
@@ -12973,7 +13069,7 @@
               },
               "logo": {
                 "overall": 0.6092586817693937,
-                "partial_spearman": 0.08117508530230826,
+                "partial_spearman": 0.10840860004040981,
                 "partial_spearman_n": 300,
                 "permutation_null": {
                   "overall": 0.5891753380235695,
@@ -13448,6 +13544,7 @@
       "ensemble": {
         "control_spearman": {
           "centroid_proximity": 0.6519550434092105,
+          "has_head_synset": -0.4291430932549893,
           "has_synset": 0.36535763145556893,
           "norm": 0.6538986042171675,
           "polysemy": 0.1888905985223605,
@@ -13468,6 +13565,21 @@
               "imagenet-r": -0.16974416017797556,
               "stanfordcars": -0.027749161221130053,
               "sun397": 0.41113611238054365
+            }
+          },
+          "has_head_synset": {
+            "mean": 0.06629217263282132,
+            "per_group": {
+              "birdsnap": 0.02756154884152293,
+              "caltech256": null,
+              "coco": null,
+              "country211": 0.3114668470135813,
+              "cub": 0.02081166579410291,
+              "flickr": null,
+              "imagenet": -0.048139273906558346,
+              "imagenet-r": 0.04631674366450494,
+              "stanfordcars": -0.22844177293774015,
+              "sun397": 0.3344694499603356
             }
           },
           "has_synset": {
@@ -14065,7 +14177,7 @@
             "schemes": {
               "kfold": {
                 "overall": 0.7159242995312192,
-                "partial_spearman": 0.31689522189994945,
+                "partial_spearman": 0.3126661950285885,
                 "partial_spearman_n": 300,
                 "permutation_null": {
                   "overall": 0.655391905658513,
@@ -14249,7 +14361,7 @@
               },
               "logo": {
                 "overall": 0.6545359977994404,
-                "partial_spearman": 0.1467873464390748,
+                "partial_spearman": 0.1470312505178677,
                 "partial_spearman_n": 300,
                 "permutation_null": {
                   "overall": 0.6012873946072584,
@@ -14951,7 +15063,7 @@
             "schemes": {
               "kfold": {
                 "overall": 0.7539713996166312,
-                "partial_spearman": 0.454084358035534,
+                "partial_spearman": 0.4456853410988447,
                 "partial_spearman_n": 300,
                 "permutation_null": {
                   "overall": 0.67463965622314,
@@ -15135,7 +15247,7 @@
               },
               "logo": {
                 "overall": 0.692733989242667,
-                "partial_spearman": 0.29146426783867135,
+                "partial_spearman": 0.2853363940037534,
                 "partial_spearman_n": 300,
                 "permutation_null": {
                   "overall": 0.6083757275665429,
@@ -15608,6 +15720,7 @@
       "photo": {
         "control_spearman": {
           "centroid_proximity": 0.6608789986682807,
+          "has_head_synset": -0.4291430932549893,
           "has_synset": 0.36535763145556893,
           "norm": 0.6538986042171675,
           "polysemy": 0.1888905985223605,
@@ -15628,6 +15741,21 @@
               "imagenet-r": -0.2800889877641825,
               "stanfordcars": -0.04805342552927399,
               "sun397": 0.4345214275484511
+            }
+          },
+          "has_head_synset": {
+            "mean": 0.06629217263282132,
+            "per_group": {
+              "birdsnap": 0.02756154884152293,
+              "caltech256": null,
+              "coco": null,
+              "country211": 0.3114668470135813,
+              "cub": 0.02081166579410291,
+              "flickr": null,
+              "imagenet": -0.048139273906558346,
+              "imagenet-r": 0.04631674366450494,
+              "stanfordcars": -0.22844177293774015,
+              "sun397": 0.3344694499603356
             }
           },
           "has_synset": {
@@ -16225,7 +16353,7 @@
             "schemes": {
               "kfold": {
                 "overall": 0.732818122658576,
-                "partial_spearman": 0.408436090823728,
+                "partial_spearman": 0.4052545035755554,
                 "partial_spearman_n": 300,
                 "permutation_null": {
                   "overall": 0.6620756027443304,
@@ -16409,7 +16537,7 @@
               },
               "logo": {
                 "overall": 0.6899765498277366,
-                "partial_spearman": 0.28010862321862223,
+                "partial_spearman": 0.28064885026146674,
                 "partial_spearman_n": 300,
                 "permutation_null": {
                   "overall": 0.6167491630508961,
@@ -17111,7 +17239,7 @@
             "schemes": {
               "kfold": {
                 "overall": 0.7642128723362653,
-                "partial_spearman": 0.4720494064372233,
+                "partial_spearman": 0.4650849745898219,
                 "partial_spearman_n": 300,
                 "permutation_null": {
                   "overall": 0.6829994269149124,
@@ -17295,7 +17423,7 @@
               },
               "logo": {
                 "overall": 0.7113724102371456,
-                "partial_spearman": 0.3450607431211874,
+                "partial_spearman": 0.34210964408599426,
                 "partial_spearman_n": 300,
                 "permutation_null": {
                   "overall": 0.6181761880226881,
@@ -17768,6 +17896,7 @@
       "raw": {
         "control_spearman": {
           "centroid_proximity": 0.6403847029941326,
+          "has_head_synset": -0.4291430932549893,
           "has_synset": 0.36535763145556893,
           "norm": 0.6523709961345137,
           "polysemy": 0.1888905985223605,
@@ -17788,6 +17917,21 @@
               "imagenet-r": -0.21290322580645166,
               "stanfordcars": 0.04940704314981692,
               "sun397": 0.3149222442611532
+            }
+          },
+          "has_head_synset": {
+            "mean": 0.06629217263282132,
+            "per_group": {
+              "birdsnap": 0.02756154884152293,
+              "caltech256": null,
+              "coco": null,
+              "country211": 0.3114668470135813,
+              "cub": 0.02081166579410291,
+              "flickr": null,
+              "imagenet": -0.048139273906558346,
+              "imagenet-r": 0.04631674366450494,
+              "stanfordcars": -0.22844177293774015,
+              "sun397": 0.3344694499603356
             }
           },
           "has_synset": {
@@ -18385,7 +18529,7 @@
             "schemes": {
               "kfold": {
                 "overall": 0.7021580224973262,
-                "partial_spearman": 0.31241465209222646,
+                "partial_spearman": 0.30357291039745166,
                 "partial_spearman_n": 300,
                 "permutation_null": {
                   "overall": 0.6454751498055742,
@@ -18569,7 +18713,7 @@
               },
               "logo": {
                 "overall": 0.6481075363385636,
-                "partial_spearman": 0.11199853152383495,
+                "partial_spearman": 0.10635087616733956,
                 "partial_spearman_n": 300,
                 "permutation_null": {
                   "overall": 0.59947764416639,
@@ -19271,7 +19415,7 @@
             "schemes": {
               "kfold": {
                 "overall": 0.7769447201207155,
-                "partial_spearman": 0.5353862630826247,
+                "partial_spearman": 0.5305744942910992,
                 "partial_spearman_n": 300,
                 "permutation_null": {
                   "overall": 0.6980641151806549,
@@ -19455,7 +19599,7 @@
               },
               "logo": {
                 "overall": 0.6317022184182909,
-                "partial_spearman": 0.13835579884152807,
+                "partial_spearman": 0.135157253167402,
                 "partial_spearman_n": 300,
                 "permutation_null": {
                   "overall": 0.61353184995275,
