@@ -611,7 +611,8 @@ def run_known(
         seen_text_concepts: Concept identifier per text row. Required when
             supplying seen_text_data.
         image_concepts: Matching concept name per image row. Defaults to
-            the true class labels if they already use the concept IDs.
+            the true class labels if they already use the concept IDs. Every
+            image concept must be present when refitting from text data.
         n_splits: Maximum number of class folds.
         n_random: Number of random pairs for the isotropic cosine band.
         n_permutations: Number of permutation direction refits.
@@ -631,6 +632,21 @@ def run_known(
     labels = np.asarray(groups)
     counts = np.asarray(y, dtype=np.float64)
     text_direction = np.asarray(seen_text_direction, dtype=np.float64)
+    text_concepts = np.asarray(seen_text_concepts)
+    image_ids = labels if image_concepts is None else np.asarray(image_concepts)
+    if image_ids.shape != labels.shape:
+        raise ValueError("Image concept IDs must match image rows")
+    if (seen_text_data is None) != (seen_text_concepts is None) or (
+        seen_text_data is not None
+        and text_concepts.shape != (len(np.asarray(seen_text_data[0])),)
+    ):
+        raise ValueError("Text refits require one matching concept ID per row")
+    if seen_text_data is not None:
+        missing = np.setdiff1d(image_ids, text_concepts)
+        if missing.size:
+            names = ", ".join(map(str, missing))
+            raise ValueError(f"Image concepts missing from text refit: {names}")
+
     known = fit_known_direction(embeddings, targets, labels, n_splits, seed)
     seen_image = fit_image_seen_direction(
         embeddings, counts, labels, n_splits, seed, alpha=alpha
@@ -641,15 +657,6 @@ def run_known(
         "norm": np.asarray(norm, dtype=np.float64),
     }
     n_covariance = n_permutations if n_covariance is None else n_covariance
-    text_concepts = np.asarray(seen_text_concepts)
-    image_ids = labels if image_concepts is None else np.asarray(image_concepts)
-    if image_ids.shape != labels.shape:
-        raise ValueError("Image concept IDs must match image rows")
-    if (seen_text_data is None) != (seen_text_concepts is None) or (
-        seen_text_data is not None
-        and text_concepts.shape != (len(np.asarray(seen_text_data[0])),)
-    ):
-        raise ValueError("Text refits require one matching concept ID per row")
     text_scores = np.full(len(embeddings), np.nan)
 
     def features_for_fold(

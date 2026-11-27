@@ -30,23 +30,23 @@ uv run --no-sync clipfam fetch --all
 uv run --no-sync clipfam smoke --device cuda
 ```
 
-When ready to run the full pilot, run day 1, inspect its results, then start
-day 2. Day 1 evaluates all three count kinds and prompt variants. Use
-`--count-kind` and `--template` to run one combination, or
-`--grouping supersense` for lexical groups instead of source datasets.
+When ready to run both days on the full data, use `pilot`. It produces the
+automatic decision in `results/pilot/summary.md`. The ladder runs separately.
 
 ```bash
-uv run --no-sync clipfam seen --device cuda --run pilot
-uv run --no-sync clipfam known --device cuda --run pilot
-uv run --no-sync clipfam ladder --device cuda --run ladder
+uv run --no-sync clipfam pilot --device cuda
+uv run --no-sync clipfam ladder --device cuda
 ```
 
-To run both days in one command and get the automatic decision, use
-`uv run --no-sync clipfam pilot --device cuda --run pilot` instead of the
-separate `seen` and `known` commands. The ladder is separate. To populate
-embedding caches without running statistics, use `clipfam embed-text` or
-`clipfam embed-images` with the same device and model options. A rerun reuses
-matching embedding caches but recomputes its statistical results.
+To inspect the days separately without producing a decision, use
+`clipfam seen` and `clipfam known`. Each command defaults to its own result
+directory. Day 1 evaluates all three count kinds and prompt variants. Use
+`--count-kind` and `--template` with `seen` to run one combination, or
+`--grouping supersense` for lexical groups instead of source datasets.
+To populate embedding caches without running statistics, use
+`clipfam embed-text` or `clipfam embed-images` with the same device and
+model options. A rerun reuses matching embedding caches but recomputes
+its statistical results.
 
 ## Storage and time
 
@@ -78,11 +78,12 @@ full-pilot timings. The full run's fits and permutation tests are on the CPU.
   reports elsewhere without moving the data or embedding caches.
 - In `seen.json`, start with `integrated_tlemmatized_i0.7` / `photo` /
   `ridge` / `logo`. Compare within-group Spearman with the raw norm control
-  and the random band. `has_synset` marks full-name WordNet noun matches.
-  Missing depth and polysemy use the last token's noun senses, or zero when
-  it also has no noun senses. Unmatched full names remain in the `unknown`
-  supersense group. `partial_spearman_n` records the complete rows used and
-  an undefined partial correlation is `null`.
+  and the random band. `has_synset` marks full-name WordNet noun matches,
+  and `has_head_synset` marks matches on the last word only. Depth, polysemy,
+  and supersense use that fallback when needed. If neither matches, depth
+  and polysemy are zero, and the `unknown` supersense does not contribute
+  to within-group means. `partial_spearman_n` records the complete rows used
+  and an undefined partial correlation is `null`.
 - Text caches store raw single-template projections as `raw`. Ensembles
   store `normalized` weights: normalize each prompt, average by concept or
   class, then normalize again. The text ensemble uses the raw photo-template
@@ -91,13 +92,16 @@ full-pilot timings. The full run's fits and permutation tests are on the CPU.
   MSP is the maximum softmax over CLIP-scaled logits. The AUROC table includes
   each alone, norm alone, and each confidence plus norm with and without the
   seen-image, seen-text, or known score. Each outer fold refits the text
-  direction without the test classes' concepts.
+  direction without the test classes' concepts. If smoke needs to add
+  missing class concepts to the text-only sample for those refits, the
+  dataset's `text_refit` entry records the resulting cache and concept count.
 - Compare `known_vs_seen_text` with the two fitted cosine bands: the
   class-level permutation null shuffles class accuracies and resamples
   correctness per image; the covariance-matched null refits on the same
   embeddings using Gaussian concept or class targets (Gaussian log-odds for
   correctness). The uniform-vector band is diagnostic only.
-  Accuracy includes all sampled images and all class prompts. If any class
+  Accuracy includes all sampled images and all class prompts. Let It Wag
+  prompts keep the full class label, including the category word. If any class
   has no count match, the report lists its label and excludes its images only
   from the fitted directions and AUROC table.
 - In `ladder.json`, compare held-out and within-group Spearman as nominal

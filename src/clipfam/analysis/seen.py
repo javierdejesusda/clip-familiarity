@@ -12,6 +12,8 @@ from sklearn import model_selection
 
 from clipfam.analysis import _arrays
 
+UNKNOWN_SUPERSENSE = "unknown"
+
 _METHODS = ("ridge", "difference_of_means")
 _SCHEMES = ("kfold", "logo")
 _RIDGE_ALPHAS = np.logspace(-4, 4, 9)
@@ -233,7 +235,7 @@ def _group_columns(
     per_group = {
         name: _spearman_columns(scores[rows], y[rows])
         for name, rows in _arrays.group_indices(groups).items()
-        if len(rows) >= max(2, min_size)
+        if name != UNKNOWN_SUPERSENSE and len(rows) >= max(2, min_size)
     }
     if not per_group:
         return per_group, np.full(scores.shape[1], np.nan)
@@ -259,7 +261,7 @@ def within_group_spearman(
     Args:
         scores: One score per concept.
         y: One log count per concept.
-        groups: Group label per concept.
+        groups: Group label per concept. Unknown supersenses are excluded.
         min_size: Minimum group size for reporting.
 
     Returns:

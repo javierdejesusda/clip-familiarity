@@ -47,6 +47,8 @@ _DATASETS = ("let-it-wag", "cifar100")
 _COUNTS_DIR = Path("data/counts")
 _RESULTS_DIR = Path("results")
 _CACHE_DIR = Path("cache")
+_CACHE_VERSION = 2
+"""Bump whenever embed or models.load_model changes embedding computation."""
 
 
 def _run_name(value: str) -> str:
@@ -91,13 +93,10 @@ def _parser() -> argparse.ArgumentParser:
         step = commands.add_parser(
             command, help=description, description=description
         )
-        default_run = (
-            command if command in {"fetch", "ladder", "smoke"} else "pilot"
-        )
         step.add_argument(
             "--run",
             type=_run_name,
-            default=default_run,
+            default=command,
             help="Result directory name (default: %(default)s).",
         )
         step.add_argument(
@@ -145,7 +144,10 @@ def _parser() -> argparse.ArgumentParser:
                 "--grouping",
                 choices=("dataset", "supersense"),
                 default="dataset",
-                help="Grouping for held-out text analyses and nulls.",
+                help=(
+                    "Grouping for held-out text analyses and nulls. Unknown "
+                    "supersenses do not contribute to within-group means."
+                ),
             )
         if command in {"embed-images", "known"}:
             step.add_argument(
@@ -265,6 +267,7 @@ _CONTROL_NAMES = (
     "wordnet_depth",
     "polysemy",
     "has_synset",
+    "has_head_synset",
     "centroid_proximity",
 )
 
@@ -278,7 +281,8 @@ type _TextData = tuple[
 
 
 def _key(prefix: str, *parts: object) -> str:
-    signature = hashlib.sha256(json.dumps(parts).encode("utf-8")).hexdigest()
+    payload = json.dumps((_CACHE_VERSION, parts))
+    signature = hashlib.sha256(payload.encode("utf-8")).hexdigest()
     return f"{prefix}-{signature[:20]}"
 
 
@@ -433,7 +437,7 @@ class _Run:
         groups = (
             table["group"]
             if self.args.grouping == "dataset"
-            else (words["supersense"].fillna("unknown"))
+            else words["supersense"].fillna(seen.UNKNOWN_SUPERSENSE)
         )
         if "normalized" in cache.arrays:
             normalized = np.asarray(
@@ -450,6 +454,7 @@ class _Run:
                 words["depth"].to_numpy(dtype=np.float64),
                 words["polysemy"].to_numpy(dtype=np.float64),
                 words["has_synset"].to_numpy(dtype=np.float64),
+                words["has_head_synset"].to_numpy(dtype=np.float64),
                 controls.centroid_proximity(normalized),
             )
         )
@@ -603,10 +608,15 @@ class _Run:
         return self._cached(key, None, build)
 
     def _class_embeddings(self, dataset: str, source: _ImageInputs) -> _Cached:
-        prompts = tuple(
-            source.mapping.get(name, name.replace("_", " "))
-            for name in source.class_names
-        )
+        if dataset == "let-it-wag":
+            prompts = tuple(
+                name.replace("_", " ") for name in source.class_names
+            )
+        else:
+            prompts = tuple(
+                source.mapping.get(name, name.replace("_", " "))
+                for name in source.class_names
+            )
 
         def build() -> _Arrays:
             return {
@@ -663,6 +673,25 @@ class _Run:
         y = np.asarray(
             [class_counts[label] for label in matched_labels], dtype=np.float64
         )
+        refit_inputs: dict[str, object] = {}
+        if self.small and not np.isin(matched_concepts, text_data[3]).all():
+            # Keep the text-only smoke sample unchanged, but include all
+            # observed, counted image classes in the corpus for text refits.
+            full_table, _ = self._count_table(_TEXT_KIND)
+            refit_table = full_table[
+                full_table["concept"].isin(
+                    np.union1d(text_data[3], matched_concepts)
+                )
+            ]
+            refit_cache = self._text_embeddings(
+                tuple(refit_table["concept"]), "photo"
+            )
+            text_data, _ = self._text_data(refit_table, refit_cache)
+            text_direction = seen.fit_direction(*text_data[:2], method="ridge")
+            refit_inputs["text_refit"] = {
+                "concepts": len(refit_table),
+                "embedding_cache": refit_cache.path,
+            }
         result = known.run_known(
             arrays["normalized"][matched],
             zero.correct[matched],
@@ -689,6 +718,7 @@ class _Run:
             "analysis_indices": np.flatnonzero(matched),
             "unmatched_labels": source.missing,
             "images_without_counts": int((~matched).sum()),
+            **refit_inputs,
             **result.to_dict(),
         }
 

@@ -197,6 +197,30 @@ def test_text_scores_do_not_use_held_out_class_concept_counts():
     assert not np.allclose(first[groups != 0], second[groups != 0])
 
 
+def test_known_rejects_image_concepts_missing_from_text_refit():
+    x, correct, groups, y = _planted()
+    ids = np.array([f"class-{i}" for i in np.unique(groups)])
+    with pytest.raises(
+        ValueError, match=r"Image concepts missing from text refit: class-0"
+    ):
+        known.run_known(
+            x,
+            correct,
+            groups,
+            y,
+            np.eye(6)[0],
+            x[:, 2],
+            np.ones(len(x)),
+            msp=x[:, 3],
+            seen_text_data=(np.eye(6)[1:], np.arange(1, 6), ids[1:]),
+            seen_text_concepts=ids[1:],
+            image_concepts=ids[groups],
+            n_splits=3,
+            n_random=5,
+            n_permutations=2,
+        )
+
+
 def test_clustered_class_null_has_near_nominal_false_alignment_rate():
     rng = np.random.default_rng(213)
     classes, per_class, dim, trials = 24, 12, 24, 80

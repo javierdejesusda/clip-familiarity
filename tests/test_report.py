@@ -128,6 +128,24 @@ def test_writer_saves_metrics_provenance_and_short_summary(tmp_path):
     assert "seen.json" in text
 
 
+def test_summary_without_decision_keeps_verdict_and_refreshes_links(tmp_path):
+    initial = report.PilotDecision("kill", ("First reason.", "Second reason."))
+    summary = report.write_summary(tmp_path, "pilot", initial)
+    (summary.parent / "known.json").touch()
+
+    assert report.write_summary(tmp_path, "pilot") == summary
+    assert (
+        "Decision: **kill**\n\n- First reason.\n- Second reason.\n"
+        in summary.read_text(encoding="utf-8")
+    )
+    assert "[known.json](known.json)" in summary.read_text(encoding="utf-8")
+
+    report.write_summary(tmp_path, "pilot", report.PilotDecision("unclear", ()))
+    text = summary.read_text(encoding="utf-8")
+    assert "Decision: **unclear**" in text
+    assert "First reason." not in text
+
+
 def test_unsafe_result_paths_are_rejected(tmp_path):
     with pytest.raises(ValueError, match="run"):
         report.write_summary(tmp_path, "../pilot")

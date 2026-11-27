@@ -308,22 +308,27 @@ def write_summary(
     Args:
         results_dir: Root directory for results.
         run: Single directory name for this run.
-        decision: Optional verdict for a pilot or a partial pilot.
+        decision: Optional replacement verdict. None keeps an existing verdict.
 
     Returns:
         Path of the Markdown summary.
     """
     folder = results_dir / _safe_name(run, "run")
     folder.mkdir(parents=True, exist_ok=True)
+    output = folder / "summary.md"
     lines = [f"# Run: {run}", ""]
     if decision is not None:
         lines.extend((f"Decision: **{decision.decision}**", ""))
         lines.extend(f"- {reason}" for reason in decision.reasons)
         lines.append("")
+    elif output.is_file():
+        _, _, body = output.read_text(encoding="utf-8").partition("\n\n")
+        block = body.partition("\n## Step results\n")[0].rstrip()
+        if block.startswith("Decision: **"):
+            lines.extend((block, ""))
     steps = sorted(folder.glob("*.json"))
     if steps:
         lines.extend(("## Step results", ""))
         lines.extend(f"- [{path.name}]({path.name})" for path in steps)
-    output = folder / "summary.md"
     output.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return output

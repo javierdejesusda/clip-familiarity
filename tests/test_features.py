@@ -38,7 +38,8 @@ def test_wordnet_features_use_first_noun_depth_and_all_noun_senses(
     assert table["depth"].tolist() == [8, 8, 0]
     assert table["polysemy"].tolist() == [2, 2, 0]
     assert table["has_synset"].tolist() == [True, False, False]
-    assert table.loc[0, "supersense"] == "noun.animal"
+    assert table["has_head_synset"].tolist() == [False, True, False]
+    assert table.loc[0:1, "supersense"].tolist() == ["noun.animal"] * 2
     assert pd.isna(table.loc[2, "supersense"])
 
 

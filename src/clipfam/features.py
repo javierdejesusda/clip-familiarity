@@ -37,10 +37,10 @@ def wordnet_features(
         data_dir: Where to download WordNet if it is not already available.
 
     Returns:
-        DataFrame with depth, polysemy, supersense and has_synset. The indicator
-        identifies full-name noun matches. If the full name has no match, use
-        the last token for depth and polysemy, or zero if it also has no match.
-        Supersense describes the full name only.
+        DataFrame with depth, polysemy, supersense, has_synset (full-name noun
+        match), and has_head_synset (head-noun match only). If the full name
+        has no match, use the last token for depth, polysemy and supersense.
+        If neither matches, return zero depth and polysemy and no supersense.
     """
     wordnet = _load_wordnet(pathlib.Path(data_dir))
     rows = []
@@ -48,14 +48,29 @@ def wordnet_features(
         tokens = concept.lower().replace("_", " ").split()
         synsets = wordnet.synsets("_".join(tokens), pos="n")
         has_synset = bool(synsets)
-        supersense = synsets[0].lexname() if has_synset else None
         if not has_synset and len(tokens) > 1:
             synsets = wordnet.synsets(tokens[-1], pos="n")
         depth = synsets[0].min_depth() if synsets else 0
-        rows.append((depth, len(synsets), supersense, has_synset))
+        supersense = synsets[0].lexname() if synsets else None
+        has_head_synset = not has_synset and bool(synsets)
+        rows.append(
+            (depth, len(synsets), supersense, has_synset, has_head_synset)
+        )
     table = pd.DataFrame(
-        rows, columns=["depth", "polysemy", "supersense", "has_synset"]
+        rows,
+        columns=[
+            "depth",
+            "polysemy",
+            "supersense",
+            "has_synset",
+            "has_head_synset",
+        ],
     )
     return table.astype(
-        {"depth": "int64", "polysemy": "int64", "has_synset": "bool"}
+        {
+            "depth": "int64",
+            "polysemy": "int64",
+            "has_synset": "bool",
+            "has_head_synset": "bool",
+        }
     )

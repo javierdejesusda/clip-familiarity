@@ -116,7 +116,11 @@ def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
                 ],
                 "polysemy": np.arange(len(texts)) % 5,
                 "has_synset": np.arange(len(texts)) % 3 != 0,
-                "supersense": ["noun.food"] * 30 + ["noun.animal"] * 30,
+                "has_head_synset": np.arange(len(texts)) % 6 == 0,
+                "supersense": [
+                    "noun.food" if i < len(texts) // 2 else "noun.animal"
+                    for i in range(len(texts))
+                ],
             }
         )
 
@@ -196,6 +200,32 @@ def test_help_lists_commands(
         "smoke",
     ):
         assert command in help_text
+
+
+@pytest.mark.parametrize(
+    ("command", "args"),
+    [
+        ("seen", ["--count-kind", "lemmatized", "--template", "photo"]),
+        ("known", ["--dataset", "cifar100"]),
+        ("embed-text", ["--count-kind", "lemmatized", "--template", "photo"]),
+        ("embed-images", ["--dataset", "cifar100"]),
+    ],
+)
+def test_single_step_uses_its_own_results_directory(
+    cli: Any, workspace: Any, command: str, args: list[str]
+) -> None:
+    root = Path("results/pilot")
+    root.mkdir(parents=True)
+    prior = root / f"{command}.json"
+    prior.write_text('{"original": true}\n', encoding="utf-8")
+    summary = root / "summary.md"
+    summary.write_text("# Run: pilot\n\nDecision: **kill**\n", encoding="utf-8")
+
+    assert cli.main([command, *args]) == 0
+    assert json.loads(prior.read_text(encoding="utf-8")) == {"original": True}
+    _artifact(command, command)
+    assert Path("results", command, "summary.md").is_file()
+    assert "Decision: **kill**" in summary.read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize(
@@ -282,6 +312,7 @@ def test_text_embedding_cache_is_reused_by_seen(
         "wordnet_depth",
         "polysemy",
         "has_synset",
+        "has_head_synset",
         "centroid_proximity",
     }
     assert sum(call[0] == "text" for call in workspace) == 1
@@ -333,6 +364,139 @@ def test_image_embeddings_feed_class_held_out_known(
     assert sum(call[0] == "image" for call in workspace) == 1
 
 
+def test_embedding_cache_version_invalidates_all_cache_types(
+    cli: Any, workspace: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def caches(run: str) -> set[Path]:
+        assert cli.main(["embed-text", "--run", run]) == 0
+        assert cli.main(["embed-images", "--run", run]) == 0
+        text = _artifact(run, "embed-text")["metrics"]
+        images = _artifact(run, "embed-images")["metrics"]
+        return {
+            Path(entry["cache"])
+            for templates in text.values()
+            for entry in templates.values()
+        } | {
+            Path(entry[key])
+            for entry in images.values()
+            for key in ("cache", "class_text_cache")
+        }
+
+    before = caches("current")
+    monkeypatch.setattr(cli, "_CACHE_VERSION", 9999, raising=False)
+    after = caches("next")
+    assert len(before) == len(after) == 7
+    assert before.isdisjoint(after)
+    assert all(path.is_file() for path in before | after)
+
+
+def test_supersense_within_group_metrics_skip_unknown_concepts(
+    cli: Any, workspace: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    wordnet_features = features.wordnet_features
+
+    def lexical_rows(texts: tuple[str, ...]) -> pd.DataFrame:
+        words = wordnet_features(texts)
+        words["supersense"] = (
+            ["noun.food"] * 20 + ["noun.animal"] * 20 + [None] * 20
+        )
+        words["has_head_synset"] = np.arange(len(texts)) % 3 == 0
+        return words
+
+    monkeypatch.setattr(features, "wordnet_features", lexical_rows)
+    assert (
+        cli.main(
+            [
+                "seen",
+                "--grouping",
+                "supersense",
+                "--count-kind",
+                "lemmatized",
+                "--template",
+                "photo",
+                "--run",
+                "lexical",
+            ]
+        )
+        == 0
+    )
+    metrics = _artifact("lexical", "seen")["metrics"]["lemmatized"]["photo"]
+    logo = metrics["methods"]["ridge"]["schemes"]["logo"]
+    assert logo["partial_spearman_n"] == 60
+    for within in (
+        logo["within_group"],
+        logo["permutation_null"]["within_group"],
+        metrics["random_band"]["within_group"],
+        metrics["control_within_group"]["norm"],
+    ):
+        assert set(within["per_group"]) == {"noun.food", "noun.animal"}
+    within = logo["within_group"]
+    assert within["mean"] == pytest.approx(
+        sum(within["per_group"].values()) / 2
+    )
+    assert {"has_synset", "has_head_synset"} <= set(metrics["control_spearman"])
+
+
+def test_let_it_wag_class_prompts_keep_label_suffixes_and_map_counts(
+    cli: Any, workspace: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original_names = letitwag.shard_class_names
+    load_counts = concepts.load_counts
+    encode = embed.embed_texts
+    labels = ("707-320_aircraft", "Acadian_Flycatcher_bird")
+    seen_prompts = []
+
+    def names(path: Path) -> tuple[str, ...]:
+        original = original_names(path)
+        return (
+            original[:2] + labels + original[4:]
+            if path.stem == "let-it-wag"
+            else original
+        )
+
+    def counts(path, kind):
+        table, count_report = load_counts(path, kind)
+        table = table.copy()
+        table.loc[2:3, "concept"] = ["707-320", "Acadian Flycatcher"]
+        return table, count_report
+
+    def record_prompts(handle, texts, template, batch_size):
+        if template == "ensemble":
+            seen_prompts.append(texts)
+        return encode(handle, texts, template, batch_size)
+
+    monkeypatch.setattr(letitwag, "shard_class_names", names)
+    monkeypatch.setattr(concepts, "load_counts", counts)
+    monkeypatch.setattr(embed, "embed_texts", record_prompts)
+    assert cli.main(["known", "--dataset", "let-it-wag", "--run", "wag"]) == 0
+    result = _artifact("wag", "known")["metrics"]["let-it-wag"]
+    assert result["unmatched_labels"] == []
+    assert result["class_log_counts"]["2"] == pytest.approx(np.log1p(3))
+    assert result["class_log_counts"]["3"] == pytest.approx(np.log1p(4))
+    assert seen_prompts[0][2:4] == (
+        "707-320 aircraft",
+        "Acadian Flycatcher bird",
+    )
+
+
+def test_smoke_text_refit_includes_sampled_image_classes(
+    cli: Any, workspace: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(cli, "_SMOKE_CONCEPTS", 30)
+    assert cli.main(["smoke"]) == 0
+    text = _artifact("smoke", "seen")["metrics"]["integrated_tlemmatized_i0.7"][
+        "photo"
+    ]
+    assert (
+        text["methods"]["ridge"]["schemes"]["logo"]["partial_spearman_n"] == 30
+    )
+    images = _artifact("smoke", "known")["metrics"]["cifar100"]
+    refit = images["text_refit"]
+    assert 30 < refit["concepts"] <= 42
+    assert Path(refit["embedding_cache"]).is_file()
+    assert all(score is not None for score in images["seen_text_scores"])
+
+
 def test_missing_counts_is_a_failed_command(
     cli: Any,
     workspace: Any,
@@ -370,8 +534,7 @@ def test_ladder_reports_four_sample_budgets(cli: Any, workspace: Any) -> None:
 def test_pipeline_writes_steps_and_decision(
     cli: Any, workspace: Any, command: str
 ) -> None:
-    args = [] if command == "smoke" else ["--run", "pilot"]
-    assert cli.main([command, "--device", "cpu", *args]) == 0
+    assert cli.main([command, "--device", "cpu"]) == 0
     for step in ("embed-text", "embed-images", "seen", "known", command):
         _artifact(command, step)
     body = _artifact(command, "seen")
