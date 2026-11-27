@@ -1,0 +1,414 @@
+"""Exercises run commands against tiny local fixtures and stub CLIP towers."""
+
+import importlib.util
+import json
+from pathlib import Path
+import subprocess
+from types import SimpleNamespace
+from typing import Any
+
+import numpy as np
+import pandas as pd
+from PIL import Image
+import pytest
+
+from clipfam import concepts
+from clipfam import embed
+from clipfam import features
+from clipfam import fetch
+from clipfam import letitwag
+from clipfam import models
+
+
+def test_entry_point_module_exists() -> None:
+    assert importlib.util.find_spec("clipfam.cli") is not None
+
+
+@pytest.fixture
+def cli() -> Any:
+    assert importlib.util.find_spec("clipfam.cli") is not None
+    return importlib.import_module("clipfam.cli")
+
+
+@pytest.fixture
+def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(subprocess, "check_output", lambda *a, **kw: "deadbeef")
+    class_names = tuple(f"class {i}" for i in range(14))
+    names = [*class_names, *(f"item {i}" for i in range(46))]
+    table = pd.DataFrame(
+        {
+            "concept": names,
+            "group": ["first"] * 20 + ["second"] * 20 + ["third"] * 20,
+            "log_count": np.log1p(np.arange(1, 61)),
+        }
+    )
+    calls: list[tuple[Any, ...]] = []
+
+    def asset(name: str, size: int) -> Path:
+        path = tmp_path / name
+        path.write_bytes(bytes(size))
+        return path
+
+    def fetch_counts(path: Path) -> tuple[Path, ...]:
+        calls.append(("counts", path))
+        return (asset("counts.json", 5),)
+
+    def fetch_weights(spec: models.ModelSpec) -> Path:
+        calls.append(("weights", spec.name))
+        return asset(spec.name, 11)
+
+    def fetch_shards(
+        dataset: str, shard_indices: tuple[int, ...] | None = None
+    ) -> tuple[Path, ...]:
+        calls.append(("shards", dataset, shard_indices))
+        return (asset(f"{dataset}.parquet", 13),)
+
+    def shard_rows(
+        paths: tuple[Path, ...], per_class_cap: int | None = None
+    ) -> Any:
+        calls.append(("rows", paths[0].stem, per_class_cap))
+        for j in range(2):
+            for label in range(2, 14):
+                color = (label, j, 0)
+                yield letitwag.ImageRow(
+                    Image.new("RGB", (1, 1), color), label, class_names[label]
+                )
+
+    def make_handle(spec: models.ModelSpec, device: str) -> SimpleNamespace:
+        calls.append(("model", spec.name, device))
+        return SimpleNamespace(logit_scale=10.0)
+
+    def embed_texts(
+        handle: Any, texts: tuple[str, ...], templates: str, batch_size: int
+    ) -> np.ndarray:
+        calls.append(("text", templates, len(texts), batch_size))
+        matrix = np.eye(len(class_names))
+        rng = np.random.default_rng(0)
+        return np.stack(
+            [
+                matrix[class_names.index(text)]
+                if text in class_names
+                else rng.normal(size=len(class_names))
+                for text in texts
+            ]
+        )
+
+    def embed_images(handle: Any, images: Any, batch_size: int) -> np.ndarray:
+        calls.append(("image", batch_size))
+        matrix = np.eye(len(class_names))
+        return np.stack(
+            [
+                (1.0 + j) * matrix[(label + j) % len(class_names)]
+                for label, j, _ in (image.getpixel((0, 0)) for image in images)
+            ]
+        )
+
+    def wordnet_rows(texts: tuple[str, ...]) -> pd.DataFrame:
+        return pd.DataFrame(
+            {
+                "depth": [
+                    None if i % 3 == 0 else i % 7 for i in range(len(texts))
+                ],
+                "polysemy": np.arange(len(texts)) % 5,
+                "supersense": ["noun.food"] * 30 + ["noun.animal"] * 30,
+            }
+        )
+
+    monkeypatch.setattr(
+        concepts, "load_counts", lambda *a: (table, {"count_conflicts": {}})
+    )
+    monkeypatch.setattr(fetch, "fetch_counts", fetch_counts)
+    monkeypatch.setattr(fetch, "fetch_image_shards", fetch_shards)
+    monkeypatch.setattr(models, "fetch_model", fetch_weights)
+    monkeypatch.setattr(models, "load_model", make_handle)
+    monkeypatch.setattr(letitwag, "shard_class_names", lambda path: class_names)
+    monkeypatch.setattr(letitwag, "iter_image_rows", shard_rows)
+    monkeypatch.setattr(embed, "embed_texts", embed_texts)
+    monkeypatch.setattr(embed, "embed_images", embed_images)
+    monkeypatch.setattr(
+        embed, "token_counts", lambda handle, texts: np.arange(len(texts)) % 3
+    )
+    monkeypatch.setattr(features, "wordnet_features", wordnet_rows)
+    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+    return calls
+
+
+def _artifact(run: str, step: str) -> dict[str, Any]:
+    path = Path("results", run, f"{step}.json")
+    body = json.loads(
+        path.read_text(encoding="utf-8"), parse_constant=pytest.fail
+    )
+    assert set(body) == {
+        "count_kind",
+        "git_sha",
+        "inputs",
+        "metrics",
+        "model_spec",
+        "package_versions",
+        "seeds",
+    }
+    assert body["git_sha"] == "deadbeef"
+    assert body["package_versions"]["clipfam"]
+    return body
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        [],
+        ["invalid"],
+        ["seen", "--count-kind", "invalid"],
+        ["smoke", "--run", "../x"],
+    ],
+)
+def test_parser_rejects_invalid_arguments(
+    cli: Any, args: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(args)
+    assert exit_info.value.code == 2
+    assert "usage:" in capsys.readouterr().err
+
+
+def test_help_lists_commands(
+    cli: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(["--help"])
+    assert exit_info.value.code == 0
+    help_text = capsys.readouterr().out
+    for command in (
+        "fetch",
+        "embed-text",
+        "embed-images",
+        "seen",
+        "known",
+        "ladder",
+        "pilot",
+        "smoke",
+    ):
+        assert command in help_text
+
+
+@pytest.mark.parametrize(
+    ("options", "weight_count", "datasets"),
+    [
+        (["--counts"], 0, []),
+        (["--weights", "--model", "b32-400m-3b"], 1, []),
+        (["--weights", "--model", "all"], 4, []),
+        (["--let-it-wag", "--cifar100"], 0, ["let-it-wag", "cifar100"]),
+        (["--all"], 4, ["let-it-wag", "cifar100"]),
+    ],
+)
+def test_fetch_reports_requested_assets(
+    cli: Any,
+    workspace: Any,
+    options: list[str],
+    weight_count: int,
+    datasets: list[str],
+) -> None:
+    assert cli.main(["fetch", "--run", "offline", *options]) == 0
+    body = _artifact("offline", "fetch")
+    counts = bool({"--counts", "--all"}.intersection(options))
+    assert len([call for call in workspace if call[0] == "counts"]) == counts
+    assert (
+        len([call for call in workspace if call[0] == "weights"])
+        == weight_count
+    )
+    assert [call[1] for call in workspace if call[0] == "shards"] == datasets
+    assert body["metrics"]["total_bytes"] == (
+        counts * 5 + weight_count * 11 + len(datasets) * 13
+    )
+    assert Path("results/offline/summary.md").is_file()
+
+
+def test_fetch_can_write_to_an_external_results_directory(
+    cli: Any, workspace: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    output = tmp_path / "external"
+    monkeypatch.setenv("CLIPFAM_RESULTS_DIR", str(output))
+    assert cli.main(["fetch", "--counts"]) == 0
+    assert (output / "fetch" / "fetch.json").is_file()
+    assert (output / "fetch" / "summary.md").is_file()
+    assert not Path("results").exists()
+
+
+def test_text_embedding_cache_is_reused_by_seen(
+    cli: Any, workspace: Any
+) -> None:
+    args = [
+        "--run",
+        "offline",
+        "--count-kind",
+        "lemmatized",
+        "--template",
+        "raw",
+    ]
+    assert (
+        cli.main(["embed-text", "--device", "cpu", "--seed", "9", *args]) == 0
+    )
+    body = _artifact("offline", "embed-text")
+    assert body["seeds"] == {"seed": 9}
+    assert body["inputs"]["device"] == "cpu"
+    assert body["count_kind"] == "lemmatized"
+    cache = Path(body["metrics"]["lemmatized"]["raw"]["cache"])
+    assert cache.is_file()
+    assert (
+        json.loads(cache.with_suffix(".json").read_text())["template"] == "raw"
+    )
+    with np.load(cache) as arrays:
+        assert arrays["raw"].shape == (60, 14)
+        assert len(arrays["token_counts"]) == 60
+    assert cli.main(["seen", "--grouping", "supersense", *args]) == 0
+    seen_body = _artifact("offline", "seen")
+    metrics = seen_body["metrics"]["lemmatized"]["raw"]
+    ridge = metrics["methods"]["ridge"]
+    assert set(ridge["schemes"]) == {"kfold", "logo"}
+    assert set(ridge["schemes"]["logo"]["within_group"]["per_group"]) == {
+        "noun.animal",
+        "noun.food",
+    }
+    assert set(metrics["control_spearman"]) == {
+        "norm",
+        "token_count",
+        "wordnet_depth",
+        "polysemy",
+        "centroid_proximity",
+    }
+    assert sum(call[0] == "text" for call in workspace) == 1
+    assert sum(call[0] == "model" for call in workspace) == 1
+
+
+def test_image_embeddings_feed_class_held_out_known(
+    cli: Any, workspace: Any
+) -> None:
+    args = ["--run", "offline", "--dataset", "cifar100", "--device", "cpu"]
+    assert cli.main(["embed-images", *args]) == 0
+    body = _artifact("offline", "embed-images")
+    cache = Path(body["metrics"]["cifar100"]["cache"])
+    assert body["metrics"]["cifar100"]["shards"] == ["cifar100.parquet"]
+    with np.load(cache) as arrays:
+        assert arrays["raw"].shape == (24, 14)
+        assert arrays["labels"].tolist() == list(range(2, 14)) * 2
+    assert cli.main(["known", *args]) == 0
+    body = _artifact("offline", "known")
+    assert body["count_kind"] == "rampp0.7"
+    result = body["metrics"]["cifar100"]
+    assert result["zero_shot_accuracy"] == 0.5
+    assert result["zero_shot"]["correct"] == [True] * 12 + [False] * 12
+    assert result["norm"] == [1.0] * 12 + [2.0] * 12
+    assert set(result["auroc"]) == {
+        "mcm",
+        "norm",
+        "mcm+norm",
+        "mcm+norm+seen_image",
+        "mcm+norm+seen_text",
+        "mcm+norm+known",
+    }
+    assert set(result["cosines"]) == {
+        "known_vs_seen_image",
+        "known_vs_seen_text",
+        "seen_image_vs_seen_text",
+    }
+    assert (
+        len(result["cosines"]["known_vs_seen_text"]["permutation_samples"])
+        == 100
+    )
+    assert sum(call[0] == "image" for call in workspace) == 1
+
+
+def test_missing_counts_is_a_failed_command(
+    cli: Any,
+    workspace: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def missing(*args: Any) -> None:
+        raise FileNotFoundError("No count files. Run fetch first.")
+
+    monkeypatch.setattr(concepts, "load_counts", missing)
+    assert cli.main(["seen", "--run", "offline"]) == 1
+    assert "Run fetch first" in capsys.readouterr().err
+    assert not Path("results/offline").exists()
+
+
+def test_ladder_reports_four_sample_budgets(cli: Any, workspace: Any) -> None:
+    assert cli.main(["ladder", "--run", "offline"]) == 0
+    body = _artifact("offline", "ladder")
+    entries = body["metrics"]["checkpoints"]
+    assert {entry["model_spec"]["name"] for entry in entries} == set(
+        models.MODEL_SPECS
+    )
+    assert [entry["samples_seen"] for entry in entries] == sorted(
+        spec.samples_seen for spec in models.MODEL_SPECS.values()
+    )
+    assert all(
+        {"held_out_spearman", "within_group_spearman", "seen"} <= entry.keys()
+        for entry in entries
+    )
+    assert all(call[1] == "photo" for call in workspace if call[0] == "text")
+    assert Path("results/offline/summary.md").is_file()
+
+
+@pytest.mark.parametrize("command", ["pilot", "smoke"])
+def test_pipeline_writes_steps_and_decision(
+    cli: Any, workspace: Any, command: str
+) -> None:
+    args = [] if command == "smoke" else ["--run", "pilot"]
+    assert cli.main([command, "--device", "cpu", *args]) == 0
+    for step in ("embed-text", "embed-images", "seen", "known", command):
+        _artifact(command, step)
+    body = _artifact(command, "seen")
+    assert set(body["metrics"]) == set(fetch.COUNT_KINDS)
+    assert all(
+        set(variants) == {"photo", "raw", "ensemble"}
+        for variants in body["metrics"].values()
+    )
+    if command == "smoke":
+        primary = body["metrics"]["integrated_tlemmatized_i0.7"]["photo"]
+        assert len(primary["random_band"]["overall_samples"]) == 20
+        assert (
+            len(
+                primary["methods"]["ridge"]["schemes"]["logo"][
+                    "permutation_null"
+                ]["overall_samples"]
+            )
+            == 10
+        )
+        assert ("shards", "let-it-wag", (0,)) in workspace
+        assert ("rows", "let-it-wag", 20) in workspace
+        assert ("rows", "cifar100", 4) in workspace
+    result = _artifact(command, command)["metrics"]
+    assert result["decision"] in {"kill", "continue", "unclear"}
+    summary = Path("results", command, "summary.md").read_text(encoding="utf-8")
+    assert f"Decision: **{result['decision']}**" in summary
+    assert "[known.json](known.json)" in summary
+    assert sum(call[0] == "model" for call in workspace) == 1
+
+
+@pytest.mark.slow
+@pytest.mark.network
+def test_real_cuda_smoke() -> None:
+    completed = subprocess.run(
+        ["clipfam", "smoke", "--device", "cuda"], check=False
+    )
+    assert completed.returncode == 0
+    root = Path("results/smoke")
+    for path in root.glob("*.json"):
+        json.loads(path.read_text(encoding="utf-8"), parse_constant=pytest.fail)
+    body = json.loads((root / "known.json").read_text(encoding="utf-8"))
+    for result in body["metrics"].values():
+        assert 0 < result["zero_shot_accuracy"] < 1
+        assert all(0 <= auc <= 1 for auc in result["auroc"].values())
+    body = json.loads((root / "seen.json").read_text(encoding="utf-8"))
+    assert set(body["metrics"]) == set(fetch.COUNT_KINDS)
+    assert all(
+        set(variants) == {"photo", "raw", "ensemble"}
+        for variants in body["metrics"].values()
+    )
+    primary = body["metrics"]["integrated_tlemmatized_i0.7"]["photo"]
+    logo = primary["methods"]["ridge"]["schemes"]["logo"]
+    assert -1 <= logo["overall"] <= 1
+    assert -1 <= logo["within_group"]["mean"] <= 1
+    assert "Decision:" in (root / "summary.md").read_text(encoding="utf-8")

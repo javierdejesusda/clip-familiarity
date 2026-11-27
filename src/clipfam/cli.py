@@ -1,0 +1,845 @@
+"""Command-line entry points for the seen versus known experiments."""
+
+import argparse
+from collections import Counter
+from collections.abc import Callable
+from collections.abc import Iterable
+from collections.abc import Iterator
+from collections.abc import Mapping
+from collections.abc import Sequence
+import dataclasses
+from functools import cached_property
+import hashlib
+from importlib import metadata
+import json
+import logging
+import os
+from pathlib import Path
+import re
+import sys
+from typing import Any
+from typing import TypedDict
+
+import numpy as np
+from numpy import typing as npt
+import pandas as pd
+from PIL import Image
+import torch
+
+from clipfam import concepts
+from clipfam import embed
+from clipfam import features
+from clipfam import fetch
+from clipfam import letitwag
+from clipfam import models
+from clipfam import report
+from clipfam.analysis import _arrays
+from clipfam.analysis import controls
+from clipfam.analysis import known
+from clipfam.analysis import seen
+
+_LOG = logging.getLogger(__name__)
+_PRIMARY_MODEL = "b32-laion400m-e32"
+_TEXT_KIND = "integrated_tlemmatized_i0.7"
+_IMAGE_KIND = "rampp0.7"
+_TEMPLATES = ("photo", "raw", "ensemble")
+_DATASETS = ("let-it-wag", "cifar100")
+_COUNTS_DIR = Path("data/counts")
+_RESULTS_DIR = Path("results")
+_CACHE_DIR = Path("cache")
+
+
+def _run_name(value: str) -> str:
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", value) or value.endswith(
+        "."
+    ):
+        raise argparse.ArgumentTypeError("Expected a single run directory name")
+    return value
+
+
+def _positive_int(value: str) -> int:
+    number = int(value)
+    if number < 1:
+        raise argparse.ArgumentTypeError("Expected a positive integer")
+    return number
+
+
+def _seed(value: str) -> int:
+    number = int(value)
+    if not 0 <= number < 2**32:
+        raise argparse.ArgumentTypeError("Expected a seed in [0, 2**32)")
+    return number
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="clipfam",
+        description="Run the CLIP exposure and correctness pilot.",
+    )
+    commands = parser.add_subparsers(dest="command", required=True)
+    descriptions = {
+        "fetch": "Download pinned input files without running inference.",
+        "embed-text": "Cache projected embeddings for counted concepts.",
+        "embed-images": "Cache image embeddings and zero-shot class texts.",
+        "seen": "Run the held-out text exposure analysis.",
+        "known": "Run class-held-out correctness and cross-modal analyses.",
+        "ladder": "Compare text exposure across all four checkpoints.",
+        "pilot": "Run both full analyses and apply the pilot decision.",
+        "smoke": "Run the pipeline on a small real-data subset.",
+    }
+    for command, description in descriptions.items():
+        step = commands.add_parser(
+            command, help=description, description=description
+        )
+        default_run = (
+            command if command in {"fetch", "ladder", "smoke"} else "pilot"
+        )
+        step.add_argument(
+            "--run",
+            type=_run_name,
+            default=default_run,
+            help="Result directory name (default: %(default)s).",
+        )
+        step.add_argument(
+            "--device",
+            default="cpu",
+            help="Torch device, for example cpu, cuda or cuda:0.",
+        )
+        step.add_argument(
+            "--seed",
+            type=_seed,
+            default=0,
+            help="Seed for sampling, splits and nulls.",
+        )
+        if command != "ladder":
+            model_choices = list(models.MODEL_SPECS)
+            if command == "fetch":
+                model_choices.append("all")
+            step.add_argument(
+                "--model",
+                choices=model_choices,
+                default=_PRIMARY_MODEL,
+                help="Checkpoint identifier (default: %(default)s).",
+            )
+        if command != "fetch":
+            step.add_argument(
+                "--batch-size",
+                type=_positive_int,
+                help="Override the encoder batch size (text: 256; images: 64).",
+            )
+        if command in {"embed-text", "seen"}:
+            step.add_argument(
+                "--count-kind",
+                choices=(*fetch.COUNT_KINDS, "all"),
+                default="all",
+                help="Text count source (default: all).",
+            )
+            step.add_argument(
+                "--template",
+                choices=(*_TEMPLATES, "all"),
+                default="all",
+                help="Text prompt style (default: all).",
+            )
+        if command in {"seen", "known", "pilot", "ladder", "smoke"}:
+            step.add_argument(
+                "--grouping",
+                choices=("dataset", "supersense"),
+                default="dataset",
+                help="Grouping for held-out text analyses and nulls.",
+            )
+        if command in {"embed-images", "known"}:
+            step.add_argument(
+                "--dataset",
+                choices=(*_DATASETS, "all"),
+                default="all",
+                help="Image dataset (default: all).",
+            )
+        if command == "fetch":
+            step.add_argument(
+                "--counts",
+                action="store_true",
+                help="Fetch counts and class list (default input).",
+            )
+            step.add_argument(
+                "--weights",
+                action="store_true",
+                help="Fetch checkpoint weights selected by --model.",
+            )
+            step.add_argument(
+                "--let-it-wag",
+                action="store_true",
+                help="Fetch all Let It Wag shards.",
+            )
+            step.add_argument(
+                "--cifar100",
+                action="store_true",
+                help="Fetch the CIFAR-100 test shard.",
+            )
+            step.add_argument(
+                "--all",
+                action="store_true",
+                help="Fetch counts, all four weights and both image datasets.",
+            )
+    return parser
+
+
+class _FetchedFile(TypedDict):
+    path: str
+    bytes: int
+
+
+def _files(paths: Iterable[Path]) -> list[_FetchedFile]:
+    return [{"path": str(path), "bytes": path.stat().st_size} for path in paths]
+
+
+def _write(
+    args: argparse.Namespace,
+    step: str,
+    metrics: Mapping[str, object],
+    inputs: Mapping[str, object],
+    spec: models.ModelSpec | None = None,
+    count_kind: str | None = None,
+) -> None:
+    path = report.write_step(
+        args.results_dir,
+        args.run,
+        step,
+        metrics,
+        inputs={"device": args.device, **inputs},
+        model_spec=dataclasses.asdict(spec) if spec is not None else None,
+        count_kind=count_kind,
+        seeds={"seed": args.seed},
+    )
+    _LOG.info("Wrote %s", path)
+
+
+def _fetch_inputs(args: argparse.Namespace) -> None:
+    result: dict[str, list[_FetchedFile]] = {}
+    if (
+        args.all
+        or args.counts
+        or not (args.weights or args.let_it_wag or args.cifar100)
+    ):
+        _LOG.info("Fetching pinned counts")
+        result["counts"] = _files(fetch.fetch_counts(_COUNTS_DIR))
+    if args.all or args.weights:
+        specs = (
+            tuple(models.MODEL_SPECS)
+            if args.all or args.model == "all"
+            else (args.model,)
+        )
+        for name in specs:
+            _LOG.info("Fetching weights for %s", name)
+            result[name] = _files(
+                (models.fetch_model(models.MODEL_SPECS[name]),)
+            )
+    for dataset, enabled in (
+        ("let-it-wag", args.let_it_wag),
+        ("cifar100", args.cifar100),
+    ):
+        if args.all or enabled:
+            _LOG.info("Fetching %s", dataset)
+            result[dataset] = _files(fetch.fetch_image_shards(dataset))
+    _write(
+        args,
+        "fetch",
+        {
+            "assets": result,
+            "total_bytes": sum(
+                file["bytes"] for files in result.values() for file in files
+            ),
+        },
+        {"counts_revision": fetch.COUNTS_REVISION, "selected": list(result)},
+    )
+
+
+_SMOKE_CONCEPTS = 300
+_SMOKE_WAG_CLASSES = 10
+_SMOKE_WAG_PER_CLASS = 20
+_SMOKE_CIFAR_PER_CLASS = 4
+_CONTROL_NAMES = (
+    "norm",
+    "token_count",
+    "wordnet_depth",
+    "polysemy",
+    "centroid_proximity",
+)
+
+type _Arrays = dict[str, npt.NDArray[Any]]
+type _TextData = tuple[
+    npt.NDArray[np.float64], npt.NDArray[np.float64], npt.NDArray[np.str_]
+]
+
+
+def _key(prefix: str, *parts: object) -> str:
+    signature = hashlib.sha256(json.dumps(parts).encode("utf-8")).hexdigest()
+    return f"{prefix}-{signature[:20]}"
+
+
+def _selected(value: str, choices: tuple[str, ...]) -> tuple[str, ...]:
+    return choices if value == "all" else (value,)
+
+
+def _smoke_concepts(table: pd.DataFrame, seed: int) -> pd.DataFrame:
+    if len(table) <= _SMOKE_CONCEPTS:
+        return table
+    groups = table.groupby("group", sort=True).indices
+    largest = sorted(
+        groups, key=lambda label: (len(groups[label]), label), reverse=True
+    )[:10]
+    rng = np.random.default_rng(seed)
+    quota = _SMOKE_CONCEPTS // len(largest)
+    rows = np.concatenate(
+        [
+            rng.choice(
+                groups[label],
+                size=min(quota, len(groups[label])),
+                replace=False,
+            )
+            for label in largest
+        ]
+    )
+    return table.iloc[np.sort(rows)]
+
+
+def _sample_wag(
+    rows: Iterator[letitwag.ImageRow],
+) -> Iterator[letitwag.ImageRow]:
+    selected: Counter[int] = Counter()
+    remaining = _SMOKE_WAG_CLASSES * _SMOKE_WAG_PER_CLASS
+    for row in rows:
+        if row.label not in selected and len(selected) == _SMOKE_WAG_CLASSES:
+            continue
+        if selected[row.label] >= _SMOKE_WAG_PER_CLASS:
+            continue
+        selected[row.label] += 1
+        remaining -= 1
+        yield row
+        if remaining == 0:
+            break
+
+
+@dataclasses.dataclass(frozen=True)
+class _ImageInputs:
+    paths: tuple[Path, ...]
+    class_names: tuple[str, ...]
+    class_counts: Mapping[str, float]
+    mapping: Mapping[str, str]
+    missing: list[str]
+    cap: int | None
+
+
+@dataclasses.dataclass(frozen=True)
+class _Cached:
+    path: Path
+    arrays: _Arrays
+
+
+class _Run:
+    """Holds a single checkpoint and the settings shared by pipeline steps."""
+
+    def __init__(
+        self, args: argparse.Namespace, spec: models.ModelSpec
+    ) -> None:
+        self.args = args
+        self.spec = spec
+        self.small = args.command == "smoke"
+        self.text_batch = args.batch_size or 256
+        self.image_batch = args.batch_size or 64
+        self.n_directions = 20 if self.small else 100
+        self.n_cosines = 20 if self.small else 10_000
+        self.n_permutations = 10 if self.small else 100
+        self._counts: dict[str, tuple[pd.DataFrame, concepts.CountReport]] = {}
+        self._lexical: dict[tuple[str, ...], pd.DataFrame] = {}
+        self.open_clip_version = metadata.version("open-clip-torch")
+
+    @cached_property
+    def _handle(self) -> models.ModelHandle:
+        torch.manual_seed(self.args.seed)
+        _LOG.info("Loading %s on %s", self.spec.name, self.args.device)
+        return models.load_model(self.spec, self.args.device)
+
+    def _cached(
+        self, key: str, template: str | None, build: Callable[[], _Arrays]
+    ) -> _Cached:
+        try:
+            arrays, sidecar = embed.load_embedding_cache(
+                self.spec, key, _CACHE_DIR
+            )
+        except FileNotFoundError:
+            pass
+        else:
+            if sidecar.get("open_clip_version") == self.open_clip_version:
+                _LOG.info("Using cached %s/%s", self.spec.name, key)
+                return _Cached(
+                    _CACHE_DIR / self.spec.name / f"{key}.npz", arrays
+                )
+        arrays = build()
+        path = embed.save_embedding_cache(
+            self.spec, key, arrays, template, _CACHE_DIR
+        )
+        return _Cached(path, arrays)
+
+    def _count_table(
+        self, kind: str
+    ) -> tuple[pd.DataFrame, concepts.CountReport]:
+        if kind not in self._counts:
+            self._counts[kind] = concepts.load_counts(_COUNTS_DIR, kind)
+        return self._counts[kind]
+
+    def _text_inputs(
+        self, kind: str
+    ) -> tuple[pd.DataFrame, concepts.CountReport]:
+        table, count_report = self._count_table(kind)
+        if self.small:
+            table = _smoke_concepts(table, self.args.seed)
+        return table, count_report
+
+    def _text_embeddings(
+        self, texts: tuple[str, ...], template: str
+    ) -> _Cached:
+        def build() -> _Arrays:
+            return {
+                "raw": embed.embed_texts(
+                    self._handle, texts, template, self.text_batch
+                ),
+                "token_counts": embed.token_counts(self._handle, texts),
+                "concepts": np.asarray(texts, dtype=np.str_),
+            }
+
+        return self._cached(
+            _key(f"concepts-{template}", texts), template, build
+        )
+
+    def _text_data(
+        self, table: pd.DataFrame, cache: _Cached
+    ) -> tuple[_TextData, npt.NDArray[np.float64]]:
+        texts = tuple(table["concept"])
+        if texts not in self._lexical:
+            self._lexical[texts] = features.wordnet_features(texts)
+        words = self._lexical[texts]
+        groups = (
+            table["group"]
+            if self.args.grouping == "dataset"
+            else (words["supersense"].fillna("unknown"))
+        )
+        raw = cache.arrays["raw"]
+        normalized = _arrays.unit_rows(np.asarray(raw, dtype=np.float64))
+        covariates = np.column_stack(
+            (
+                controls.embedding_norm(raw),
+                cache.arrays["token_counts"],
+                words["depth"].fillna(0).to_numpy(dtype=np.float64),
+                words["polysemy"].to_numpy(dtype=np.float64),
+                controls.centroid_proximity(normalized),
+            )
+        )
+        return (
+            normalized,
+            table["log_count"].to_numpy(dtype=np.float64),
+            np.asarray(groups, dtype=np.str_),
+        ), covariates
+
+    def _analyze_seen(
+        self, data: _TextData, covariates: npt.NDArray[np.float64]
+    ) -> seen.SeenResult:
+        return seen.run_seen(
+            *data,
+            covariates,
+            _CONTROL_NAMES,
+            n_directions=self.n_directions,
+            n_permutations=self.n_permutations,
+            seed=self.args.seed,
+        )
+
+    def _text_steps(
+        self,
+        kinds: tuple[str, ...],
+        templates: tuple[str, ...],
+        *,
+        write_embeddings: bool,
+        analyze: bool,
+    ) -> tuple[seen.SeenResult, _TextData] | None:
+        embeddings: dict[str, dict[str, object]] = {}
+        analyses: dict[str, dict[str, object]] = {}
+        primary = None
+        for kind in kinds:
+            table, count_report = self._text_inputs(kind)
+            texts = tuple(table["concept"])
+            embeddings[kind] = {}
+            analyses[kind] = {}
+            for template in templates:
+                cache = self._text_embeddings(texts, template)
+                embeddings[kind][template] = {
+                    "cache": cache.path,
+                    "concepts": len(texts),
+                    "count_conflicts": count_report["count_conflicts"],
+                }
+                if analyze:
+                    _LOG.info(
+                        "Analyzing %s / %s / %s", self.spec.name, kind, template
+                    )
+                    text_data, covariates = self._text_data(table, cache)
+                    result = self._analyze_seen(text_data, covariates)
+                    analyses[kind][template] = result.to_dict()
+                    if (kind, template) == (_TEXT_KIND, "photo"):
+                        primary = (result, text_data)
+
+        inputs = {
+            "counts_revision": fetch.COUNTS_REVISION,
+            "counts_dir": _COUNTS_DIR,
+            "count_kinds": kinds,
+            "templates": templates,
+            "smoke": self.small,
+        }
+        count_kind = kinds[0] if len(kinds) == 1 else _TEXT_KIND
+        if write_embeddings:
+            _write(
+                self.args,
+                "embed-text",
+                embeddings,
+                inputs,
+                self.spec,
+                count_kind,
+            )
+        if analyze:
+            _write(
+                self.args,
+                "seen",
+                analyses,
+                {
+                    **inputs,
+                    "embedding_caches": embeddings,
+                    "grouping": self.args.grouping,
+                    "random_directions": self.n_directions,
+                    "permutations": self.n_permutations,
+                },
+                self.spec,
+                count_kind,
+            )
+        return primary
+
+    def _image_inputs(self, dataset: str) -> _ImageInputs:
+        shard_indices = (0,) if self.small and dataset == "let-it-wag" else None
+        paths = fetch.fetch_image_shards(dataset, shard_indices)
+        class_names = letitwag.shard_class_names(paths[0])
+        table, _ = self._count_table(_IMAGE_KIND)
+        mapping, label_report = concepts.map_let_it_wag_labels(
+            class_names, table
+        )
+        counts = dict(zip(table["concept"], table["log_count"], strict=True))
+        cap = None
+        if self.small:
+            cap = (
+                _SMOKE_WAG_PER_CLASS
+                if dataset == "let-it-wag"
+                else _SMOKE_CIFAR_PER_CLASS
+            )
+        return _ImageInputs(
+            paths, class_names, counts, mapping, label_report["unmatched"], cap
+        )
+
+    def _image_embeddings(self, dataset: str, source: _ImageInputs) -> _Cached:
+        class_limit = (
+            _SMOKE_WAG_CLASSES
+            if self.small and dataset == "let-it-wag"
+            else None
+        )
+        key = _key(
+            f"images-{dataset}",
+            tuple(str(path) for path in source.paths),
+            source.cap,
+            class_limit,
+        )
+
+        def build() -> _Arrays:
+            labels: list[int] = []
+            rows = letitwag.iter_image_rows(
+                source.paths, per_class_cap=source.cap
+            )
+            if class_limit is not None:
+                rows = _sample_wag(rows)
+
+            def images() -> Iterator[Image.Image]:
+                for row in rows:
+                    labels.append(row.label)
+                    yield row.image
+
+            _LOG.info("Embedding %s images", dataset)
+            raw = embed.embed_images(self._handle, images(), self.image_batch)
+            return {
+                "raw": raw,
+                "normalized": _arrays.unit_rows(
+                    np.asarray(raw, dtype=np.float64)
+                ).astype(np.float32),
+                "labels": np.asarray(labels, dtype=np.intp),
+            }
+
+        return self._cached(key, None, build)
+
+    def _class_embeddings(self, dataset: str, source: _ImageInputs) -> _Cached:
+        prompts = tuple(
+            source.mapping.get(name, name.replace("_", " "))
+            for name in source.class_names
+        )
+
+        def build() -> _Arrays:
+            return {
+                "raw": embed.embed_texts(
+                    self._handle, prompts, "ensemble", self.text_batch
+                ),
+                "classes": np.asarray(source.class_names, dtype=np.str_),
+                "logit_scale": np.asarray(
+                    self._handle.logit_scale, dtype=np.float64
+                ),
+            }
+
+        key = _key(f"classes-{dataset}", source.class_names, prompts)
+        return self._cached(key, "ensemble", build)
+
+    def _known(
+        self,
+        source: _ImageInputs,
+        image_cache: _Cached,
+        class_cache: _Cached,
+        text_direction: npt.NDArray[np.float64],
+        text_data: _TextData,
+    ) -> tuple[known.KnownResult, dict[str, object]]:
+        arrays = image_cache.arrays
+        labels = arrays["labels"]
+        if not len(labels):
+            raise ValueError("No images selected")
+        zero = known.zero_shot(
+            arrays["normalized"],
+            class_cache.arrays["raw"],
+            float(class_cache.arrays["logit_scale"]),
+            labels=labels,
+        )
+        assert zero.correct is not None
+        norm = controls.embedding_norm(arrays["raw"])
+        class_counts = {
+            index: source.class_counts[source.mapping[label]]
+            for index, label in enumerate(source.class_names)
+            if label in source.mapping
+        }
+        matched = np.isin(labels, list(class_counts))
+        matched_labels = labels[matched]
+        y = np.asarray(
+            [class_counts[label] for label in matched_labels], dtype=np.float64
+        )
+        result = known.run_known(
+            arrays["normalized"][matched],
+            zero.correct[matched],
+            matched_labels,
+            y,
+            text_direction,
+            zero.mcm[matched],
+            norm[matched],
+            seen_text_data=text_data,
+            n_random=self.n_cosines,
+            n_permutations=self.n_permutations,
+            seed=self.args.seed,
+        )
+        return result, {
+            "zero_shot_accuracy": float(np.mean(zero.correct)),
+            "zero_shot": zero.to_dict(),
+            "norm": norm,
+            "labels": labels,
+            "class_log_counts": class_counts,
+            "analysis_indices": np.flatnonzero(matched),
+            "unmatched_labels": source.missing,
+            "images_without_counts": int((~matched).sum()),
+            **result.to_dict(),
+        }
+
+    def _image_steps(
+        self,
+        datasets: tuple[str, ...],
+        *,
+        write_embeddings: bool,
+        text: tuple[npt.NDArray[np.float64], _TextData] | None = None,
+    ) -> known.KnownResult | None:
+        embeddings: dict[str, dict[str, object]] = {}
+        analyses: dict[str, dict[str, object]] = {}
+        primary = None
+        for dataset in datasets:
+            source = self._image_inputs(dataset)
+            images = self._image_embeddings(dataset, source)
+            classes = self._class_embeddings(dataset, source)
+            labels = images.arrays["labels"]
+            embeddings[dataset] = {
+                "cache": images.path,
+                "class_text_cache": classes.path,
+                "shards": tuple(path.name for path in source.paths),
+                "class_names": source.class_names,
+                "observed_classes": len(np.unique(labels)),
+                "images": len(labels),
+                "per_class_cap": source.cap,
+                "unmatched_labels": source.missing,
+            }
+            if text is not None:
+                _LOG.info("Analyzing %s / %s", self.spec.name, dataset)
+                result, analyses[dataset] = self._known(
+                    source, images, classes, *text
+                )
+                if dataset == "let-it-wag":
+                    primary = result
+
+        inputs = {
+            "datasets": datasets,
+            "class_template": "ensemble",
+            "counts_revision": fetch.COUNTS_REVISION,
+            "counts_dir": _COUNTS_DIR,
+            "smoke": self.small,
+        }
+        if write_embeddings:
+            _write(
+                self.args,
+                "embed-images",
+                embeddings,
+                inputs,
+                self.spec,
+                _IMAGE_KIND,
+            )
+        if text is not None:
+            _write(
+                self.args,
+                "known",
+                analyses,
+                {
+                    **inputs,
+                    "embedding_caches": embeddings,
+                    "text_count_kind": _TEXT_KIND,
+                    "text_template": "photo",
+                    "text_grouping": self.args.grouping,
+                    "random_cosines": self.n_cosines,
+                    "permutations": self.n_permutations,
+                },
+                self.spec,
+                _IMAGE_KIND,
+            )
+        return primary
+
+    def run(self) -> report.PilotDecision | None:
+        """Dispatches checkpoint-specific commands."""
+        command = self.args.command
+        if command in {"embed-text", "seen"}:
+            self._text_steps(
+                _selected(self.args.count_kind, fetch.COUNT_KINDS),
+                _selected(self.args.template, _TEMPLATES),
+                write_embeddings=command == "embed-text",
+                analyze=command == "seen",
+            )
+        elif command == "embed-images":
+            self._image_steps(
+                _selected(self.args.dataset, _DATASETS), write_embeddings=True
+            )
+        elif command == "known":
+            table, _ = self._text_inputs(_TEXT_KIND)
+            cache = self._text_embeddings(tuple(table["concept"]), "photo")
+            text_data, _ = self._text_data(table, cache)
+            direction = seen.fit_direction(*text_data[:2], method="ridge")
+            self._image_steps(
+                _selected(self.args.dataset, _DATASETS),
+                write_embeddings=False,
+                text=(direction, text_data),
+            )
+        else:
+            if self.small:
+                fetch.fetch_counts(_COUNTS_DIR)
+            primary = self._text_steps(
+                fetch.COUNT_KINDS,
+                _TEMPLATES,
+                write_embeddings=True,
+                analyze=True,
+            )
+            assert primary is not None
+            text_result, text_data = primary
+            direction = text_result.methods["ridge"].direction
+            image_result = self._image_steps(
+                _DATASETS,
+                write_embeddings=True,
+                text=(direction, text_data),
+            )
+            decision = report.decide_pilot(text_result, image_result)
+            _write(
+                self.args,
+                command,
+                decision.to_dict(),
+                {
+                    "seen": "seen.json",
+                    "known": "known.json",
+                    "seen_template": "photo",
+                    "known_dataset": "let-it-wag",
+                    "image_count_kind": _IMAGE_KIND,
+                    "smoke": self.small,
+                },
+                self.spec,
+                _TEXT_KIND,
+            )
+            return decision
+        return None
+
+    def ladder_entry(self) -> dict[str, object]:
+        """Returns the primary text exposure metrics for this checkpoint."""
+        table, _ = self._text_inputs(_TEXT_KIND)
+        cache = self._text_embeddings(tuple(table["concept"]), "photo")
+        text_data, covariates = self._text_data(table, cache)
+        result = self._analyze_seen(text_data, covariates)
+        logo = result.methods["ridge"].schemes["logo"]
+        return {
+            "model_spec": dataclasses.asdict(self.spec),
+            "samples_seen": self.spec.samples_seen,
+            "embedding_cache": cache.path,
+            "held_out_spearman": logo.overall,
+            "within_group_spearman": logo.within_group.mean,
+            "seen": result.to_dict(),
+        }
+
+
+def _ladder(args: argparse.Namespace) -> None:
+    specs = sorted(
+        models.MODEL_SPECS.values(), key=lambda spec: spec.samples_seen
+    )
+    entries = []
+    for spec in specs:
+        _LOG.info("Analyzing exposure for %s", spec.name)
+        entries.append(_Run(args, spec).ladder_entry())
+    _write(
+        args,
+        "ladder",
+        {"checkpoints": entries},
+        {
+            "counts_revision": fetch.COUNTS_REVISION,
+            "counts_dir": _COUNTS_DIR,
+            "template": "photo",
+            "grouping": args.grouping,
+        },
+        count_kind=_TEXT_KIND,
+    )
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Runs a command and returns its process exit code."""
+    parser = _parser()
+    args = parser.parse_args(argv)
+    args.results_dir = Path(os.environ.get("CLIPFAM_RESULTS_DIR", _RESULTS_DIR))
+    logging.basicConfig(level=logging.WARNING, format="%(message)s")
+    _LOG.setLevel(logging.INFO)
+    try:
+        decision = None
+        if args.command == "fetch":
+            _fetch_inputs(args)
+        elif args.command == "ladder":
+            _ladder(args)
+        else:
+            decision = _Run(args, models.MODEL_SPECS[args.model]).run()
+        report.write_summary(args.results_dir, args.run, decision)
+    except (OSError, ValueError) as error:
+        print(f"clipfam {args.command}: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
