@@ -1,4 +1,5 @@
 import io
+import json
 import re
 
 import pytest
@@ -69,3 +70,39 @@ def test_fetch_real_counts():
     assert len(paths) == 64
     print(f"Counts: {sum(path.stat().st_size for path in paths)} bytes")
     assert all(path.stat().st_size > 0 for path in paths)
+
+
+def test_gate_counts_fetch_the_lowercased_files_of_three_corpora(
+    tmp_path, monkeypatch
+):
+    calls = []
+
+    def download(url, timeout):
+        calls.append(url)
+        return io.BytesIO(b"{}")
+
+    monkeypatch.setattr(fetch.urllib.request, "urlopen", download)
+    paths = fetch.fetch_gate_counts(tmp_path)
+    assert len(paths) == len(set(paths)) == 27
+    assert {path.name for path in paths} == {
+        f"{dataset}_{corpus}_lowercased_search_counts.json"
+        for dataset in fetch.GATE_DATASETS
+        for corpus in ("cc12m", "yfcc15m", "laion400m")
+    }
+    assert len(fetch.GATE_DATASETS) == 9
+    assert all(
+        url == f"{fetch.COUNTS_URL}/search_counts/{path.name}"
+        for url, path in zip(calls, paths, strict=True)
+    )
+    assert fetch.fetch_gate_counts(tmp_path) == paths
+    assert len(calls) == 27
+
+
+@pytest.mark.network
+def test_fetch_real_gate_counts():
+    paths = fetch.fetch_gate_counts()
+    assert len(paths) == 27
+    for path in paths:
+        counts = json.loads(path.read_text(encoding="utf-8"))
+        assert counts
+        assert all(type(value) is int for value in counts.values())

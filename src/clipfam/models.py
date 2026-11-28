@@ -1,4 +1,4 @@
-"""Defines the pilot's ViT-B/32 models and loads them for inference."""
+"""Defines the pilot and gate CLIP models and loads them for inference."""
 
 from collections.abc import Callable
 import contextlib
@@ -25,7 +25,8 @@ class ModelSpec:
         repo_id: Public checkpoint repository.
         revision: Immutable checkpoint revision.
         filename: Checkpoint file in the repository.
-        samples_seen: Nominal number of training examples, including repeats.
+        samples_seen: Nominal number of training examples, including repeats,
+            or zero when the checkpoint does not record it.
         architecture: OpenCLIP architecture name.
         pretrained_tag: OpenCLIP tag, when one exists.
     """
@@ -112,6 +113,27 @@ MODEL_SPECS = MappingProxyType(
         )
     }
 )
+GATE_MODEL_SPECS = MappingProxyType(
+    {
+        spec.name: spec
+        for spec in (
+            ModelSpec(
+                name=f"rn50-{corpus}",
+                repo_id=f"timm/resnet50_clip.{corpus}",
+                revision=revision,
+                filename="open_clip_model.safetensors",
+                samples_seen=0,
+                architecture="RN50-quickgelu",
+                pretrained_tag=corpus,
+            )
+            for corpus, revision in (
+                ("cc12m", "d72a2fdb0278498f216ca970010d730b95249beb"),
+                ("yfcc15m", "c94a9e3bde942b58c1cd13bb0a03d3c1ff4cb056"),
+            )
+        )
+    }
+)
+"""Checkpoints for the data specificity gate, kept out of the ladder."""
 _LADDER_SPECS = frozenset(
     spec for spec in MODEL_SPECS.values() if spec.pretrained_tag is None
 )

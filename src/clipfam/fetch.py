@@ -37,6 +37,20 @@ COUNT_DATASETS = (
     "sun397",
     "ucf101",
 )
+GATE_COUNT_KIND = "lowercased"
+GATE_CORPORA = ("cc12m", "yfcc15m", "laion400m")
+GATE_DATASETS = (
+    "birdsnap",
+    "cifar10",
+    "coco",
+    "cub",
+    "dtd",
+    "eurosat",
+    "fgvcaircraft",
+    "flickr",
+    "ucf101",
+)
+"""The datasets with caption counts in all three gate corpora."""
 CLASS_LIST = "let_it_wag_class_list.txt"
 LET_IT_WAG_SHARDS = (
     "data/train-00000-of-00009-c0b32a3397a20a0f.parquet",
@@ -101,6 +115,29 @@ def fetch_counts(
         target = folder / source.rsplit("/", 1)[-1]
         _download_count(f"{COUNTS_URL}/{source}", target)
         paths.append(target)
+    return tuple(paths)
+
+
+def fetch_gate_counts(
+    counts_dir: str | pathlib.Path = "data/counts",
+) -> tuple[pathlib.Path, ...]:
+    """Fetches the 27 caption count files used by the data specificity gate.
+
+    Args:
+        counts_dir: Local directory where the upstream files are stored.
+
+    Returns:
+        Local paths, by dataset and then by corpus.
+    """
+    folder = pathlib.Path(counts_dir)
+    folder.mkdir(parents=True, exist_ok=True)
+    paths = []
+    for dataset in GATE_DATASETS:
+        for corpus in GATE_CORPORA:
+            name = f"{dataset}_{corpus}_{GATE_COUNT_KIND}_search_counts.json"
+            target = folder / name
+            _download_count(f"{COUNTS_URL}/search_counts/{name}", target)
+            paths.append(target)
     return tuple(paths)
 
 

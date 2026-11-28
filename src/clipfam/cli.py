@@ -35,6 +35,7 @@ from clipfam import models
 from clipfam import report
 from clipfam.analysis import _arrays
 from clipfam.analysis import controls
+from clipfam.analysis import gates
 from clipfam.analysis import known
 from clipfam.analysis import seen
 
@@ -44,6 +45,9 @@ _TEXT_KIND = "integrated_tlemmatized_i0.7"
 _IMAGE_KIND = "rampp0.7"
 _TEMPLATES = ("photo", "raw", "ensemble")
 _DATASETS = ("let-it-wag", "cifar100")
+_GATE_MODELS = (*models.GATE_MODEL_SPECS, _PRIMARY_MODEL)
+"""Gate B models, in the order of fetch.GATE_CORPORA."""
+_GROUP_CORPUS = "laion400m"
 _COUNTS_DIR = Path("data/counts")
 _RESULTS_DIR = Path("results")
 _CACHE_DIR = Path("cache")
@@ -88,6 +92,7 @@ def _parser() -> argparse.ArgumentParser:
         "ladder": "Compare text exposure across all four checkpoints.",
         "pilot": "Run both full analyses and apply the pilot decision.",
         "smoke": "Run the pipeline on a small real-data subset.",
+        "gates": "Run the word frequency and data specificity gates.",
     }
     for command, description in descriptions.items():
         step = commands.add_parser(
@@ -110,7 +115,9 @@ def _parser() -> argparse.ArgumentParser:
             default=0,
             help="Seed for sampling, splits and nulls.",
         )
-        if command != "ladder":
+        if command == "gates":
+            step.set_defaults(grouping="dataset")
+        elif command != "ladder":
             model_choices = list(models.MODEL_SPECS)
             if command == "fetch":
                 model_choices.append("all")
@@ -182,6 +189,11 @@ def _parser() -> argparse.ArgumentParser:
                 action="store_true",
                 help="Fetch counts, all four weights and both image datasets.",
             )
+            step.add_argument(
+                "--gates",
+                action="store_true",
+                help="Fetch the gate count files and both RN50 checkpoints.",
+            )
     return parser
 
 
@@ -199,16 +211,22 @@ def _write(
     step: str,
     metrics: Mapping[str, object],
     inputs: Mapping[str, object],
-    spec: models.ModelSpec | None = None,
+    spec: models.ModelSpec | Sequence[models.ModelSpec] | None = None,
     count_kind: str | None = None,
 ) -> None:
+    if isinstance(spec, models.ModelSpec):
+        model_spec: dict[str, object] | None = dataclasses.asdict(spec)
+    elif spec is not None:
+        model_spec = {item.name: dataclasses.asdict(item) for item in spec}
+    else:
+        model_spec = None
     path = report.write_step(
         args.results_dir,
         args.run,
         step,
         metrics,
         inputs={"device": args.device, **inputs},
-        model_spec=dataclasses.asdict(spec) if spec is not None else None,
+        model_spec=model_spec,
         count_kind=count_kind,
         seeds={"seed": args.seed},
     )
@@ -220,7 +238,7 @@ def _fetch_inputs(args: argparse.Namespace) -> None:
     if (
         args.all
         or args.counts
-        or not (args.weights or args.let_it_wag or args.cifar100)
+        or not (args.weights or args.let_it_wag or args.cifar100 or args.gates)
     ):
         _LOG.info("Fetching pinned counts")
         result["counts"] = _files(fetch.fetch_counts(_COUNTS_DIR))
@@ -235,6 +253,12 @@ def _fetch_inputs(args: argparse.Namespace) -> None:
             result[name] = _files(
                 (models.fetch_model(models.MODEL_SPECS[name]),)
             )
+    if args.gates:
+        _LOG.info("Fetching gate counts")
+        result["gate_counts"] = _files(fetch.fetch_gate_counts(_COUNTS_DIR))
+        for name, spec in models.GATE_MODEL_SPECS.items():
+            _LOG.info("Fetching weights for %s", name)
+            result[name] = _files((models.fetch_model(spec),))
     for dataset, enabled in (
         ("let-it-wag", args.let_it_wag),
         ("cifar100", args.cifar100),
@@ -893,6 +917,142 @@ def _ladder(args: argparse.Namespace) -> None:
     )
 
 
+def _word_frequency_gate(
+    args: argparse.Namespace, run: _Run
+) -> gates.WordFrequencyGate:
+    table, count_report = run._text_inputs(_TEXT_KIND)
+    cache = run._text_embeddings(tuple(table["concept"]), "photo")
+    (x, y, groups, texts), covariates = run._text_data(table, cache)
+    _LOG.info("Evaluating the word frequency gate")
+    scores = seen.out_of_fold_scores(
+        x, y, groups, "ridge", "logo", seed=args.seed
+    )
+    frequency = features.word_frequency(texts)
+    result = gates.word_frequency_gate(
+        scores,
+        y,
+        groups,
+        covariates,
+        _CONTROL_NAMES,
+        frequency["word_frequency"],
+        frequency["has_word_frequency"],
+    )
+    _write(
+        args,
+        "wordfreq",
+        result.to_dict(),
+        {
+            "counts_revision": fetch.COUNTS_REVISION,
+            "counts_dir": _COUNTS_DIR,
+            "template": "photo",
+            "method": "ridge",
+            "scheme": "logo",
+            "grouping": args.grouping,
+            "wordfreq_version": metadata.version("wordfreq"),
+            "concepts": len(texts),
+            "embedding_cache": cache.path,
+            "count_conflicts": count_report["count_conflicts"],
+        },
+        run.spec,
+        _TEXT_KIND,
+    )
+    return result
+
+
+def _gate_specs() -> list[models.ModelSpec]:
+    return [
+        models.GATE_MODEL_SPECS.get(name) or models.MODEL_SPECS[name]
+        for name in _GATE_MODELS
+    ]
+
+
+def _specificity_gate(
+    args: argparse.Namespace, primary: _Run
+) -> gates.SpecificityGate:
+    table, count_report = concepts.load_shared_counts(
+        _COUNTS_DIR,
+        fetch.GATE_COUNT_KIND,
+        corpora=fetch.GATE_CORPORA,
+        datasets=fetch.GATE_DATASETS,
+        group_corpus=_GROUP_CORPUS,
+    )
+    texts = tuple(table["concept"])
+    specs = _gate_specs()
+    embeddings = []
+    caches = {}
+    for spec in specs:
+        run = primary if spec.name == _PRIMARY_MODEL else _Run(args, spec)
+        cache = run._text_embeddings(texts, "photo")
+        raw = np.asarray(cache.arrays["raw"], dtype=np.float64)
+        embeddings.append(_arrays.unit_rows(raw))
+        caches[spec.name] = cache.path
+    _LOG.info("Evaluating the data specificity gate")
+    result = gates.specificity_gate(
+        embeddings,
+        np.stack(
+            [
+                table[f"log_count_{corpus}"].to_numpy(dtype=np.float64)
+                for corpus in fetch.GATE_CORPORA
+            ]
+        ),
+        table["group"].to_numpy(dtype=np.str_),
+        models=_GATE_MODELS,
+        corpora=fetch.GATE_CORPORA,
+        n_resamples=gates.BOOTSTRAP_RESAMPLES,
+        seed=args.seed,
+    )
+    _write(
+        args,
+        "specificity",
+        result.to_dict(),
+        {
+            "counts_revision": fetch.COUNTS_REVISION,
+            "counts_dir": _COUNTS_DIR,
+            "corpora": fetch.GATE_CORPORA,
+            "datasets": fetch.GATE_DATASETS,
+            "group_corpus": _GROUP_CORPUS,
+            "template": "photo",
+            "method": "ridge",
+            "scheme": "logo",
+            "concepts": len(texts),
+            "group_sizes": table["group"].value_counts().sort_index().to_dict(),
+            "count_report": count_report,
+            "embedding_caches": caches,
+        },
+        specs,
+        fetch.GATE_COUNT_KIND,
+    )
+    return result
+
+
+def _gates(args: argparse.Namespace) -> gates.GatesDecision:
+    primary = _Run(args, models.MODEL_SPECS[_PRIMARY_MODEL])
+    decision = gates.decide_gates(
+        _word_frequency_gate(args, primary), _specificity_gate(args, primary)
+    )
+    _write(
+        args,
+        "gates",
+        decision.to_dict(),
+        {
+            "wordfreq": "wordfreq.json",
+            "specificity": "specificity.json",
+            "count_kinds": {
+                "wordfreq": _TEXT_KIND,
+                "specificity": fetch.GATE_COUNT_KIND,
+            },
+            "thresholds": {
+                "min_partial_spearman": gates.MIN_PARTIAL_SPEARMAN,
+                "interval_level": gates.INTERVAL_LEVEL,
+                "bootstrap_resamples": gates.BOOTSTRAP_RESAMPLES,
+                "min_group_size": gates.MIN_GROUP_SIZE,
+            },
+        },
+        _gate_specs(),
+    )
+    return decision
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Runs a command and returns its process exit code."""
     parser = _parser()
@@ -901,11 +1061,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     logging.basicConfig(level=logging.WARNING, format="%(message)s")
     _LOG.setLevel(logging.INFO)
     try:
-        decision = None
+        decision: report.Verdict | None = None
         if args.command == "fetch":
             _fetch_inputs(args)
         elif args.command == "ladder":
             _ladder(args)
+        elif args.command == "gates":
+            decision = _gates(args)
         else:
             decision = _Run(args, models.MODEL_SPECS[args.model]).run()
         report.write_summary(args.results_dir, args.run, decision)
