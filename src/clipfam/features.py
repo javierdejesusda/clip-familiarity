@@ -1,4 +1,4 @@
-"""Derives lexical features from the first WordNet noun sense."""
+"""Derives lexical features from WordNet and general word frequency."""
 
 from collections.abc import Iterable
 import pathlib
@@ -7,6 +7,7 @@ from typing import Any
 import nltk
 import nltk.corpus
 import pandas as pd
+import wordfreq
 
 
 def _load_wordnet(data_dir: pathlib.Path) -> Any:
@@ -72,5 +73,27 @@ def wordnet_features(
             "polysemy": "int64",
             "has_synset": "bool",
             "has_head_synset": "bool",
+        }
+    )
+
+
+def word_frequency(concepts: Iterable[str]) -> pd.DataFrame:
+    """Looks up general English word frequency on the Zipf scale.
+
+    Args:
+        concepts: Normalized concept names in the desired row order.
+
+    Returns:
+        DataFrame with word_frequency, the Zipf frequency of the whole name
+        under wordfreq's own tokenization and phrase handling, and
+        has_word_frequency, whether that frequency is above zero.
+    """
+    values = [wordfreq.zipf_frequency(concept, "en") for concept in concepts]
+    return pd.DataFrame(
+        {
+            "word_frequency": pd.Series(values, dtype="float64"),
+            "has_word_frequency": pd.Series(
+                [value > 0 for value in values], dtype="bool"
+            ),
         }
     )

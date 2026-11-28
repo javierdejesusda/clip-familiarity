@@ -144,3 +144,69 @@ def test_ladder_configured_activation_beats_alternative_on_cifar100():
     assert len(labels) == 400
     assert configured > 0.30
     assert configured > other
+
+
+def test_gate_registry_pins_rn50_checkpoints_outside_the_ladder():
+    assert set(models.GATE_MODEL_SPECS) == {"rn50-cc12m", "rn50-yfcc15m"}
+    assert set(models.GATE_MODEL_SPECS).isdisjoint(models.MODEL_SPECS)
+    for name, repo, revision in [
+        (
+            "rn50-cc12m",
+            "timm/resnet50_clip.cc12m",
+            "d72a2fdb0278498f216ca970010d730b95249beb",
+        ),
+        (
+            "rn50-yfcc15m",
+            "timm/resnet50_clip.yfcc15m",
+            "c94a9e3bde942b58c1cd13bb0a03d3c1ff4cb056",
+        ),
+    ]:
+        spec = models.GATE_MODEL_SPECS[name]
+        assert (spec.repo_id, spec.revision) == (repo, revision)
+        assert spec.filename == "open_clip_model.safetensors"
+        assert spec.architecture == "RN50-quickgelu"
+        assert spec.pretrained_tag == name.removeprefix("rn50-")
+
+
+def test_gate_model_loads_with_its_tag_preprocessing(monkeypatch):
+    calls = []
+    tower = torch.nn.Module()
+    tower.logit_scale = torch.nn.Parameter(torch.tensor(1.0))
+    monkeypatch.setattr(
+        models.fetch, "fetch_model_weights", lambda *args: ("weights", args)
+    )
+    monkeypatch.setattr(
+        models.open_clip,
+        "create_model_and_transforms",
+        lambda *args, **kwargs: (
+            calls.append((args, kwargs)) or (tower, None, "pre")
+        ),
+    )
+    monkeypatch.setattr(models.open_clip, "get_tokenizer", lambda name: name)
+    spec = models.GATE_MODEL_SPECS["rn50-yfcc15m"]
+    handle = models.load_model(spec, "cpu")
+    (architecture,), options = calls[0]
+    assert architecture == "RN50-quickgelu"
+    assert options["force_quick_gelu"] is True
+    assert options["image_interpolation"] == "bicubic"
+    assert options["image_resize_mode"] == "shortest"
+    assert "timm/resnet50_clip.yfcc15m" in options["pretrained"]
+    assert handle.tokenizer == "RN50-quickgelu"
+
+
+@pytest.mark.filterwarnings("ignore:.*cache-system uses symlinks.*:UserWarning")
+@pytest.mark.network
+@pytest.mark.slow
+@pytest.mark.parametrize("name", ["rn50-cc12m", "rn50-yfcc15m"])
+def test_gate_checkpoint_embeds_related_prompts_closer(name):
+    spec = models.GATE_MODEL_SPECS[name]
+    path = models.fetch_model(spec)
+    handle = models.load_model(spec, "cpu")
+    assert handle.model.text_projection.shape == (512, 1024)
+    assert handle.model.embed_dim == 1024
+    raw = embed.embed_texts(handle, ("dog", "puppy", "truck"), "photo", 3)
+    unit = raw / np.linalg.norm(raw, axis=1, keepdims=True)
+    assert unit[0] @ unit[1] > unit[0] @ unit[2]
+    print(
+        f"{name}: {path.stat().st_size} bytes, scale={handle.logit_scale:.3f}"
+    )

@@ -1,7 +1,10 @@
 """Exercises run commands against tiny local fixtures and stub CLIP towers."""
 
+from importlib import metadata
 import importlib.util
+import io
 import json
+import os
 from pathlib import Path
 import subprocess
 from types import SimpleNamespace
@@ -18,6 +21,7 @@ from clipfam import features
 from clipfam import fetch
 from clipfam import letitwag
 from clipfam import models
+from clipfam.analysis import gates
 
 
 def test_entry_point_module_exists() -> None:
@@ -198,6 +202,7 @@ def test_help_lists_commands(
         "ladder",
         "pilot",
         "smoke",
+        "gates",
     ):
         assert command in help_text
 
@@ -582,7 +587,7 @@ def test_real_cuda_smoke() -> None:
         ["clipfam", "smoke", "--device", "cuda"], check=False
     )
     assert completed.returncode == 0
-    root = Path("results/smoke")
+    root = Path(os.environ.get("CLIPFAM_RESULTS_DIR", "results"), "smoke")
     for path in root.glob("*.json"):
         json.loads(path.read_text(encoding="utf-8"), parse_constant=pytest.fail)
     body = json.loads((root / "known.json").read_text(encoding="utf-8"))
@@ -600,3 +605,185 @@ def test_real_cuda_smoke() -> None:
     assert -1 <= logo["overall"] <= 1
     assert -1 <= logo["within_group"]["mean"] <= 1
     assert "Decision:" in (root / "summary.md").read_text(encoding="utf-8")
+
+
+def test_fetch_gates_selects_gate_counts_and_rn50_weights_only(
+    cli: Any, workspace: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    urls: list[str] = []
+
+    def download(url: str, timeout: int) -> io.BytesIO:
+        urls.append(url)
+        return io.BytesIO(b"{}")
+
+    monkeypatch.setattr(fetch.urllib.request, "urlopen", download)
+    assert cli.main(["fetch", "--gates", "--run", "offline"]) == 0
+    body = _artifact("offline", "fetch")
+    assets = body["metrics"]["assets"]
+    assert set(assets) == {"gate_counts", "rn50-cc12m", "rn50-yfcc15m"}
+    assert set(body["inputs"]["selected"]) == set(assets)
+    assert {Path(file["path"]).name for file in assets["gate_counts"]} == {
+        f"{dataset}_{corpus}_lowercased_search_counts.json"
+        for dataset in fetch.GATE_DATASETS
+        for corpus in ("cc12m", "yfcc15m", "laion400m")
+    }
+    assert len(urls) == 27
+    assert [call[1] for call in workspace if call[0] == "weights"] == [
+        "rn50-cc12m",
+        "rn50-yfcc15m",
+    ]
+    assert not [call for call in workspace if call[0] in {"counts", "shards"}]
+
+
+def test_fetch_all_keeps_its_ladder_selection(
+    cli: Any, workspace: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        fetch, "fetch_gate_counts", lambda *args: pytest.fail("gate counts")
+    )
+    assert cli.main(["fetch", "--all", "--run", "offline"]) == 0
+    assets = _artifact("offline", "fetch")["metrics"]["assets"]
+    assert set(assets) == {
+        "counts",
+        "b32-laion400m-e32",
+        "b32-400m-3b",
+        "b32-400m-13b",
+        "b32-400m-34b",
+        "let-it-wag",
+        "cifar100",
+    }
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["seen", "--model", "rn50-cc12m"],
+        ["fetch", "--weights", "--model", "rn50-yfcc15m"],
+        ["gates", "--model", "b32-laion400m-e32"],
+    ],
+)
+def test_gate_models_stay_out_of_model_choices(
+    cli: Any, args: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(args)
+    assert exit_info.value.code == 2
+    assert "usage:" in capsys.readouterr().err
+
+
+def _corpus_counts(
+    table: pd.DataFrame, corpus: str
+) -> tuple[pd.DataFrame, dict[str, Any]]:
+    shift = {"cc12m": 0, "yfcc15m": 7, "laion400m": 13}[corpus]
+    counts = (np.arange(len(table)) * 5 + shift) % 61
+    frame = pd.DataFrame(
+        {
+            "concept": table["concept"],
+            "name": table["concept"],
+            "group": table["group"],
+            "count": counts,
+            "log_count": np.log1p(counts),
+        }
+    )
+    return frame, {
+        "duplicates": {},
+        "count_conflicts": {"item 1": {corpus: shift}},
+    }
+
+
+def test_gates_write_both_gates_and_the_decision(
+    cli: Any, workspace: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    primary_counts = concepts.load_counts
+    loads: list[tuple[str, str]] = []
+
+    def load_counts(
+        path: Path, kind: str, *, corpus: str = "laion400m", datasets=None
+    ) -> tuple[pd.DataFrame, dict[str, Any]]:
+        table, report = primary_counts(path, kind)
+        loads.append((kind, corpus))
+        if kind != "lowercased":
+            return table, report
+        assert tuple(datasets) == fetch.GATE_DATASETS
+        return _corpus_counts(table, corpus)
+
+    monkeypatch.setattr(concepts, "load_counts", load_counts)
+    monkeypatch.setattr(gates, "BOOTSTRAP_RESAMPLES", 20)
+    assert cli.main(["gates", "--device", "cpu", "--seed", "3"]) == 0
+
+    word = _artifact("gates", "wordfreq")
+    assert word["count_kind"] == "integrated_tlemmatized_i0.7"
+    assert word["model_spec"]["name"] == "b32-laion400m-e32"
+    assert word["seeds"] == {"seed": 3}
+    assert word["inputs"]["template"] == "photo"
+    assert word["inputs"]["method"] == "ridge"
+    assert word["inputs"]["scheme"] == "logo"
+    assert word["inputs"]["grouping"] == "dataset"
+    assert word["inputs"]["wordfreq_version"] == metadata.version("wordfreq")
+    assert word["metrics"]["control_names"][-2:] == [
+        "word_frequency",
+        "has_word_frequency",
+    ]
+    assert {item["name"] for item in word["metrics"]["conditions"]} == {
+        "partial_spearman",
+        "beats_word_frequency",
+    }
+
+    specificity = _artifact("gates", "specificity")
+    metrics = specificity["metrics"]
+    assert specificity["count_kind"] == "lowercased"
+    assert metrics["models"] == [
+        "rn50-cc12m",
+        "rn50-yfcc15m",
+        "b32-laion400m-e32",
+    ]
+    assert set(specificity["model_spec"]) == set(metrics["models"])
+    assert metrics["corpora"] == ["cc12m", "yfcc15m", "laion400m"]
+    assert np.asarray(metrics["matrix"], dtype=float).shape == (3, 3)
+    assert len(metrics["bootstrap_samples"]) == 20
+    assert "fit variance is not resampled" in metrics["note"]
+    inputs = specificity["inputs"]
+    assert inputs["datasets"] == list(fetch.GATE_DATASETS)
+    assert inputs["group_corpus"] == "laion400m"
+    assert inputs["concepts"] == 60
+    assert inputs["count_report"]["corpora"]["yfcc15m"]["count_conflicts"] == {
+        "item 1": {"yfcc15m": 7}
+    }
+    assert set(inputs["embedding_caches"]) == set(metrics["models"])
+    assert all(
+        Path(path).is_file() for path in inputs["embedding_caches"].values()
+    )
+    assert {corpus for kind, corpus in loads if kind == "lowercased"} == {
+        "cc12m",
+        "yfcc15m",
+        "laion400m",
+    }
+
+    verdict = _artifact("gates", "gates")
+    result = verdict["metrics"]
+    assert set(verdict["model_spec"]) == set(metrics["models"])
+    assert verdict["inputs"]["count_kinds"] == {
+        "wordfreq": "integrated_tlemmatized_i0.7",
+        "specificity": "lowercased",
+    }
+    assert verdict["inputs"]["thresholds"] == {
+        "min_partial_spearman": 0.15,
+        "interval_level": 0.95,
+        "bootstrap_resamples": 20,
+        "min_group_size": 20,
+    }
+    failed = [item for item in result["conditions"] if not item["passed"]]
+    assert result["decision"] == "move to P3"
+    assert {"diagonal_maxima"} <= {item["name"] for item in failed}
+    assert len(result["reasons"]) == len(failed)
+    summary = Path("results/gates/summary.md").read_text(encoding="utf-8")
+    assert "Decision: **move to P3**" in summary
+    for reason in result["reasons"]:
+        assert f"- {reason}" in summary
+    for step in ("wordfreq", "specificity", "gates"):
+        assert f"[{step}.json]({step}.json)" in summary
+    assert [call[1] for call in workspace if call[0] == "model"] == [
+        "b32-laion400m-e32",
+        "rn50-cc12m",
+        "rn50-yfcc15m",
+    ]

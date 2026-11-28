@@ -44,6 +44,18 @@ class _Result(Protocol):
     def to_dict(self) -> dict[str, object]: ...
 
 
+class Verdict(Protocol):
+    """A run decision and the reasons listed under it in the summary."""
+
+    @property
+    def decision(self) -> str:
+        """The decision label."""
+
+    @property
+    def reasons(self) -> tuple[str, ...]:
+        """One sentence per reason."""
+
+
 @dataclasses.dataclass(frozen=True)
 class PilotDecision:
     """A pilot verdict and the evidence behind it."""
@@ -329,7 +341,7 @@ def write_step(
 
 
 def write_summary(
-    results_dir: Path, run: str, decision: PilotDecision | None = None
+    results_dir: Path, run: str, decision: Verdict | None = None
 ) -> Path:
     """Write the run's short Markdown summary and links to step artifacts.
 

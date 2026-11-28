@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 
 import pandas as pd
+import wordfreq
 
 from clipfam import features
 
@@ -65,3 +66,20 @@ def test_wordnet_downloads_to_configured_directory_on_first_use(
     features._load_wordnet(tmp_path)
     assert calls == [("wordnet", str(tmp_path), True, True)]
     assert features.nltk.data.path == [str(tmp_path)]
+
+
+def test_word_frequency_uses_zipf_scale_with_phrase_handling():
+    table = features.word_frequency(["dog", "blue jay", "qzxqzxv"])
+    assert table.columns.tolist() == ["word_frequency", "has_word_frequency"]
+    assert table["word_frequency"].tolist() == [
+        wordfreq.zipf_frequency("dog", "en"),
+        wordfreq.zipf_frequency("blue jay", "en"),
+        0.0,
+    ]
+    assert table["word_frequency"].iloc[0] > table["word_frequency"].iloc[1]
+    assert table["word_frequency"].iloc[1] > 0
+    assert table["has_word_frequency"].tolist() == [True, True, False]
+    assert table.dtypes.to_dict() == {
+        "word_frequency": "float64",
+        "has_word_frequency": "bool",
+    }

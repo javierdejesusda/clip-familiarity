@@ -48,6 +48,44 @@ To populate embedding caches without running statistics, use
 model options. A rerun reuses matching embedding caches but recomputes
 its statistical results.
 
+## Exposure gates
+
+Two pre-registered gates decide between continuing with P2 prime (label-free
+exposure estimation) and moving to P3. Fetch their extra inputs once, then
+run both gates:
+
+```bash
+uv run --no-sync clipfam fetch --gates
+uv run --no-sync clipfam gates --device cuda
+```
+
+`fetch --gates` downloads the caption (`lowercased`) count files of CC12M,
+YFCC-15M and LAION-400M for the nine datasets counted in all three (27 small
+files) and the two RN50 checkpoints trained on CC12M and YFCC-15M (about
+400 MB each). The gates also need the pilot counts and the B/32 LAION-400M
+checkpoint from `fetch --all`. `gates` accepts `--device`, `--seed`, `--run`
+(default `gates`) and `--batch-size`, and writes:
+
+- `wordfreq.json`, gate A, on the primary text setting (B/32 LAION-400M,
+  `integrated_tlemmatized_i0.7`, `photo`, ridge, leave-one-dataset-out). It
+  reports the within-group Spearman of wordfreq's Zipf frequency alone and
+  the partial Spearman of the held-out direction after all pilot controls
+  plus `word_frequency` and `has_word_frequency`. It passes if that partial
+  Spearman is at least 0.15 and the direction's within-group Spearman
+  exceeds the absolute within-group Spearman of word frequency.
+- `specificity.json`, gate B. The matrix R holds the held-out within-group
+  Spearman of each model (rows) against each corpus's counts (columns), on
+  the concepts counted in all three corpora, grouped by their LAION-400M
+  dataset. D is the diagonal mean minus the off-diagonal mean, with a 95%
+  interval from 1,000 resamples of concepts within groups. The out-of-fold
+  scores stay fixed, so fit variance is not resampled. It passes if the
+  interval's lower bound is above 0 and every row and column maximum of R
+  is on the diagonal.
+- `gates.json` and `summary.md`, with the decision: "continue with P2
+  prime" only if both gates pass, otherwise "move to P3", listing every
+  failed condition. The thresholds are constants in
+  `src/clipfam/analysis/gates.py`.
+
 ## Storage and time
 
 The full input set is about 11 GB: 0.4 MB of count and class-list files, 6.1 GB

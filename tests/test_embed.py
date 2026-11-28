@@ -10,6 +10,8 @@ from clipfam import models
 
 
 class _StubTower:
+    embed_dim = 2
+
     def encode_text(self, text, normalize=False):
         assert not normalize
         return text.to(torch.float64)
@@ -39,7 +41,6 @@ def handle():
         lambda image: torch.tensor(image.getpixel((0, 0))),
         _StubTokenizer(),
         100.0,
-        embedding_dim=2,
     )
 
 
@@ -78,6 +79,11 @@ def test_image_embeddings_stream_images_and_keep_raw_projections(handle):
     raw = embed.embed_images(handle, images, batch_size=2)
     assert raw.dtype == np.float32
     np.testing.assert_array_equal(raw, [[4, 10], [2, 10], [1, 10]])
+
+
+def test_empty_inputs_keep_the_model_projection_width(handle):
+    assert embed.embed_texts(handle, ()).shape == (0, 2)
+    assert embed.embed_images(handle, ()).shape == (0, 2)
 
 
 def test_token_counts_count_body_id_zero_without_special_tokens(handle):
