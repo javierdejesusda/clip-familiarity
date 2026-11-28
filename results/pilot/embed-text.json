@@ -1,0 +1,505 @@
+{
+  "count_kind": "integrated_tlemmatized_i0.7",
+  "git_dirty": false,
+  "git_sha": "442087bc44fd3d0a3f7a857a688ab25502665945",
+  "inputs": {
+    "count_kinds": [
+      "lemmatized",
+      "rampp0.7",
+      "integrated_tlemmatized_i0.7"
+    ],
+    "counts_dir": "data/counts",
+    "counts_revision": "11ef009f9d0d9c0d190b4ede58e07d378ef79d32",
+    "device": "cuda",
+    "smoke": false,
+    "templates": [
+      "photo",
+      "raw",
+      "ensemble"
+    ]
+  },
+  "metrics": {
+    "integrated_tlemmatized_i0.7": {
+      "ensemble": {
+        "cache": "cache/b32-laion400m-e32/concepts-ensemble-082730063978e5a0ab28.npz",
+        "concepts": 3797,
+        "count_conflicts": {
+          "basset hound": {
+            "imagenet-r": 1096,
+            "oxfordpets": 330
+          },
+          "candy store": {
+            "imagenet": 65,
+            "imagenet-sketch": 65,
+            "sun397": 63
+          },
+          "electric guitar": {
+            "caltech101": 3119,
+            "imagenet": 2958,
+            "imagenet-r": 2958,
+            "imagenet-sketch": 2958
+          },
+          "grand piano": {
+            "caltech101": 82,
+            "imagenet": 81,
+            "imagenet-r": 81,
+            "imagenet-sketch": 81
+          },
+          "hot dog": {
+            "food101": 173,
+            "imagenet": 172,
+            "imagenet-sketch": 172
+          },
+          "ice cream": {
+            "food101": 38221,
+            "imagenet": 37679,
+            "imagenet-r": 37679,
+            "imagenet-sketch": 37679
+          },
+          "lawn mower": {
+            "cifar100": 5308,
+            "imagenet": 5337,
+            "imagenet-r": 5337,
+            "imagenet-sketch": 5337
+          },
+          "pickup truck": {
+            "cifar100": 5629,
+            "imagenet": 5564,
+            "imagenet-r": 5564,
+            "imagenet-sketch": 5564
+          },
+          "saint bernard": {
+            "imagenet-r": 240,
+            "oxfordpets": 19
+          },
+          "soccer ball": {
+            "caltech101": 35987,
+            "imagenet": 35284,
+            "imagenet-r": 35284,
+            "imagenet-sketch": 35284
+          },
+          "water tower": {
+            "imagenet": 2522,
+            "imagenet-sketch": 2522,
+            "sun397": 2540
+          },
+          "yorkshire terrier": {
+            "imagenet-r": 2,
+            "oxfordpets": 1
+          }
+        },
+        "representation": "normalized_ensemble"
+      },
+      "photo": {
+        "cache": "cache/b32-laion400m-e32/concepts-photo-36c07437f9fd8ac0ec4b.npz",
+        "concepts": 3797,
+        "count_conflicts": {
+          "basset hound": {
+            "imagenet-r": 1096,
+            "oxfordpets": 330
+          },
+          "candy store": {
+            "imagenet": 65,
+            "imagenet-sketch": 65,
+            "sun397": 63
+          },
+          "electric guitar": {
+            "caltech101": 3119,
+            "imagenet": 2958,
+            "imagenet-r": 2958,
+            "imagenet-sketch": 2958
+          },
+          "grand piano": {
+            "caltech101": 82,
+            "imagenet": 81,
+            "imagenet-r": 81,
+            "imagenet-sketch": 81
+          },
+          "hot dog": {
+            "food101": 173,
+            "imagenet": 172,
+            "imagenet-sketch": 172
+          },
+          "ice cream": {
+            "food101": 38221,
+            "imagenet": 37679,
+            "imagenet-r": 37679,
+            "imagenet-sketch": 37679
+          },
+          "lawn mower": {
+            "cifar100": 5308,
+            "imagenet": 5337,
+            "imagenet-r": 5337,
+            "imagenet-sketch": 5337
+          },
+          "pickup truck": {
+            "cifar100": 5629,
+            "imagenet": 5564,
+            "imagenet-r": 5564,
+            "imagenet-sketch": 5564
+          },
+          "saint bernard": {
+            "imagenet-r": 240,
+            "oxfordpets": 19
+          },
+          "soccer ball": {
+            "caltech101": 35987,
+            "imagenet": 35284,
+            "imagenet-r": 35284,
+            "imagenet-sketch": 35284
+          },
+          "water tower": {
+            "imagenet": 2522,
+            "imagenet-sketch": 2522,
+            "sun397": 2540
+          },
+          "yorkshire terrier": {
+            "imagenet-r": 2,
+            "oxfordpets": 1
+          }
+        },
+        "representation": "raw_single_template"
+      },
+      "raw": {
+        "cache": "cache/b32-laion400m-e32/concepts-raw-36c07437f9fd8ac0ec4b.npz",
+        "concepts": 3797,
+        "count_conflicts": {
+          "basset hound": {
+            "imagenet-r": 1096,
+            "oxfordpets": 330
+          },
+          "candy store": {
+            "imagenet": 65,
+            "imagenet-sketch": 65,
+            "sun397": 63
+          },
+          "electric guitar": {
+            "caltech101": 3119,
+            "imagenet": 2958,
+            "imagenet-r": 2958,
+            "imagenet-sketch": 2958
+          },
+          "grand piano": {
+            "caltech101": 82,
+            "imagenet": 81,
+            "imagenet-r": 81,
+            "imagenet-sketch": 81
+          },
+          "hot dog": {
+            "food101": 173,
+            "imagenet": 172,
+            "imagenet-sketch": 172
+          },
+          "ice cream": {
+            "food101": 38221,
+            "imagenet": 37679,
+            "imagenet-r": 37679,
+            "imagenet-sketch": 37679
+          },
+          "lawn mower": {
+            "cifar100": 5308,
+            "imagenet": 5337,
+            "imagenet-r": 5337,
+            "imagenet-sketch": 5337
+          },
+          "pickup truck": {
+            "cifar100": 5629,
+            "imagenet": 5564,
+            "imagenet-r": 5564,
+            "imagenet-sketch": 5564
+          },
+          "saint bernard": {
+            "imagenet-r": 240,
+            "oxfordpets": 19
+          },
+          "soccer ball": {
+            "caltech101": 35987,
+            "imagenet": 35284,
+            "imagenet-r": 35284,
+            "imagenet-sketch": 35284
+          },
+          "water tower": {
+            "imagenet": 2522,
+            "imagenet-sketch": 2522,
+            "sun397": 2540
+          },
+          "yorkshire terrier": {
+            "imagenet-r": 2,
+            "oxfordpets": 1
+          }
+        },
+        "representation": "raw_single_template"
+      }
+    },
+    "lemmatized": {
+      "ensemble": {
+        "cache": "cache/b32-laion400m-e32/concepts-ensemble-082730063978e5a0ab28.npz",
+        "concepts": 3797,
+        "count_conflicts": {},
+        "representation": "normalized_ensemble"
+      },
+      "photo": {
+        "cache": "cache/b32-laion400m-e32/concepts-photo-36c07437f9fd8ac0ec4b.npz",
+        "concepts": 3797,
+        "count_conflicts": {},
+        "representation": "raw_single_template"
+      },
+      "raw": {
+        "cache": "cache/b32-laion400m-e32/concepts-raw-36c07437f9fd8ac0ec4b.npz",
+        "concepts": 3797,
+        "count_conflicts": {},
+        "representation": "raw_single_template"
+      }
+    },
+    "rampp0.7": {
+      "ensemble": {
+        "cache": "cache/b32-laion400m-e32/concepts-ensemble-082730063978e5a0ab28.npz",
+        "concepts": 3797,
+        "count_conflicts": {
+          "basset hound": {
+            "imagenet-r": 735133,
+            "oxfordpets": 12392
+          },
+          "candy store": {
+            "imagenet": 1738,
+            "imagenet-sketch": 1738,
+            "sun397": 1811
+          },
+          "electric guitar": {
+            "caltech101": 775485,
+            "imagenet": 555745,
+            "imagenet-r": 555745,
+            "imagenet-sketch": 555745
+          },
+          "grand piano": {
+            "caltech101": 256237,
+            "imagenet": 250414,
+            "imagenet-r": 250414,
+            "imagenet-sketch": 250414
+          },
+          "hot dog": {
+            "food101": 220688,
+            "imagenet": 211634,
+            "imagenet-sketch": 211634
+          },
+          "ice cream": {
+            "food101": 442229,
+            "imagenet": 415414,
+            "imagenet-r": 415414,
+            "imagenet-sketch": 415414
+          },
+          "lawn mower": {
+            "cifar100": 130355,
+            "imagenet": 131833,
+            "imagenet-r": 131833,
+            "imagenet-sketch": 131833
+          },
+          "pickup truck": {
+            "cifar100": 1168748,
+            "imagenet": 1125745,
+            "imagenet-r": 1125745,
+            "imagenet-sketch": 1125745
+          },
+          "saint bernard": {
+            "imagenet-r": 1554166,
+            "oxfordpets": 562
+          },
+          "scottish terrier": {
+            "imagenet-r": 1165828,
+            "oxfordpets": 1563
+          },
+          "soccer ball": {
+            "caltech101": 573680,
+            "imagenet": 528433,
+            "imagenet-r": 528433,
+            "imagenet-sketch": 528433
+          },
+          "water tower": {
+            "imagenet": 35304,
+            "imagenet-sketch": 35304,
+            "sun397": 38650
+          },
+          "yorkshire terrier": {
+            "imagenet-r": 1190478,
+            "oxfordpets": 3722
+          }
+        },
+        "representation": "normalized_ensemble"
+      },
+      "photo": {
+        "cache": "cache/b32-laion400m-e32/concepts-photo-36c07437f9fd8ac0ec4b.npz",
+        "concepts": 3797,
+        "count_conflicts": {
+          "basset hound": {
+            "imagenet-r": 735133,
+            "oxfordpets": 12392
+          },
+          "candy store": {
+            "imagenet": 1738,
+            "imagenet-sketch": 1738,
+            "sun397": 1811
+          },
+          "electric guitar": {
+            "caltech101": 775485,
+            "imagenet": 555745,
+            "imagenet-r": 555745,
+            "imagenet-sketch": 555745
+          },
+          "grand piano": {
+            "caltech101": 256237,
+            "imagenet": 250414,
+            "imagenet-r": 250414,
+            "imagenet-sketch": 250414
+          },
+          "hot dog": {
+            "food101": 220688,
+            "imagenet": 211634,
+            "imagenet-sketch": 211634
+          },
+          "ice cream": {
+            "food101": 442229,
+            "imagenet": 415414,
+            "imagenet-r": 415414,
+            "imagenet-sketch": 415414
+          },
+          "lawn mower": {
+            "cifar100": 130355,
+            "imagenet": 131833,
+            "imagenet-r": 131833,
+            "imagenet-sketch": 131833
+          },
+          "pickup truck": {
+            "cifar100": 1168748,
+            "imagenet": 1125745,
+            "imagenet-r": 1125745,
+            "imagenet-sketch": 1125745
+          },
+          "saint bernard": {
+            "imagenet-r": 1554166,
+            "oxfordpets": 562
+          },
+          "scottish terrier": {
+            "imagenet-r": 1165828,
+            "oxfordpets": 1563
+          },
+          "soccer ball": {
+            "caltech101": 573680,
+            "imagenet": 528433,
+            "imagenet-r": 528433,
+            "imagenet-sketch": 528433
+          },
+          "water tower": {
+            "imagenet": 35304,
+            "imagenet-sketch": 35304,
+            "sun397": 38650
+          },
+          "yorkshire terrier": {
+            "imagenet-r": 1190478,
+            "oxfordpets": 3722
+          }
+        },
+        "representation": "raw_single_template"
+      },
+      "raw": {
+        "cache": "cache/b32-laion400m-e32/concepts-raw-36c07437f9fd8ac0ec4b.npz",
+        "concepts": 3797,
+        "count_conflicts": {
+          "basset hound": {
+            "imagenet-r": 735133,
+            "oxfordpets": 12392
+          },
+          "candy store": {
+            "imagenet": 1738,
+            "imagenet-sketch": 1738,
+            "sun397": 1811
+          },
+          "electric guitar": {
+            "caltech101": 775485,
+            "imagenet": 555745,
+            "imagenet-r": 555745,
+            "imagenet-sketch": 555745
+          },
+          "grand piano": {
+            "caltech101": 256237,
+            "imagenet": 250414,
+            "imagenet-r": 250414,
+            "imagenet-sketch": 250414
+          },
+          "hot dog": {
+            "food101": 220688,
+            "imagenet": 211634,
+            "imagenet-sketch": 211634
+          },
+          "ice cream": {
+            "food101": 442229,
+            "imagenet": 415414,
+            "imagenet-r": 415414,
+            "imagenet-sketch": 415414
+          },
+          "lawn mower": {
+            "cifar100": 130355,
+            "imagenet": 131833,
+            "imagenet-r": 131833,
+            "imagenet-sketch": 131833
+          },
+          "pickup truck": {
+            "cifar100": 1168748,
+            "imagenet": 1125745,
+            "imagenet-r": 1125745,
+            "imagenet-sketch": 1125745
+          },
+          "saint bernard": {
+            "imagenet-r": 1554166,
+            "oxfordpets": 562
+          },
+          "scottish terrier": {
+            "imagenet-r": 1165828,
+            "oxfordpets": 1563
+          },
+          "soccer ball": {
+            "caltech101": 573680,
+            "imagenet": 528433,
+            "imagenet-r": 528433,
+            "imagenet-sketch": 528433
+          },
+          "water tower": {
+            "imagenet": 35304,
+            "imagenet-sketch": 35304,
+            "sun397": 38650
+          },
+          "yorkshire terrier": {
+            "imagenet-r": 1190478,
+            "oxfordpets": 3722
+          }
+        },
+        "representation": "raw_single_template"
+      }
+    }
+  },
+  "model_spec": {
+    "architecture": "ViT-B-32",
+    "filename": "open_clip_model.safetensors",
+    "name": "b32-laion400m-e32",
+    "pretrained_tag": "laion400m_e32",
+    "repo_id": "timm/vit_base_patch32_clip_224.laion400m_e32",
+    "revision": "faf88d716a164f74a5eaf785acf215a1bb7cfccd",
+    "samples_seen": 12800000000
+  },
+  "package_versions": {
+    "clipfam": "0.1.0",
+    "huggingface-hub": "2.5.0",
+    "nltk": "3.10.4",
+    "numpy": "2.5.5",
+    "open-clip-torch": "4.2.2",
+    "pandas": "3.1.1",
+    "pillow": "13.0.0",
+    "pyarrow": "26.0.1",
+    "python": "3.12.3",
+    "scikit-learn": "1.9.1",
+    "scipy": "1.18.1",
+    "torch": "2.14.1+cu130"
+  },
+  "seeds": {
+    "seed": 0
+  }
+}

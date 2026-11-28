@@ -1,0 +1,367 @@
+{
+  "count_kind": null,
+  "git_dirty": false,
+  "git_sha": "442087bc44fd3d0a3f7a857a688ab25502665945",
+  "inputs": {
+    "counts_revision": "11ef009f9d0d9c0d190b4ede58e07d378ef79d32",
+    "device": "cpu",
+    "selected": [
+      "counts",
+      "b32-laion400m-e32",
+      "b32-400m-3b",
+      "b32-400m-13b",
+      "b32-400m-34b",
+      "let-it-wag",
+      "cifar100"
+    ]
+  },
+  "metrics": {
+    "assets": {
+      "b32-400m-13b": [
+        {
+          "bytes": 1815701409,
+          "path": "/root/.cache/huggingface/hub/models--laion--scaling-laws-openclip/snapshots/ff857939164def1f6a27e2403ad5b978e1a8f839/Model-B-32_Data-400M_Samples-13B_lr-1e-3_bs-86k.pt"
+        }
+      ],
+      "b32-400m-34b": [
+        {
+          "bytes": 1815701793,
+          "path": "/root/.cache/huggingface/hub/models--laion--scaling-laws-openclip/snapshots/ff857939164def1f6a27e2403ad5b978e1a8f839/Model-B-32_Data-400M_Samples-34B_lr-5e-4_bs-32k.pt"
+        }
+      ],
+      "b32-400m-3b": [
+        {
+          "bytes": 1815625965,
+          "path": "/root/.cache/huggingface/hub/models--laion--scaling-laws-openclip/snapshots/ff857939164def1f6a27e2403ad5b978e1a8f839/Model-B-32_Data-400M_Samples-3B_lr-1e-3_bs-88k.pt"
+        }
+      ],
+      "b32-laion400m-e32": [
+        {
+          "bytes": 605143284,
+          "path": "/root/.cache/huggingface/hub/models--timm--vit_base_patch32_clip_224.laion400m_e32/snapshots/faf88d716a164f74a5eaf785acf215a1bb7cfccd/open_clip_model.safetensors"
+        }
+      ],
+      "cifar100": [
+        {
+          "bytes": 23772751,
+          "path": "/root/.cache/huggingface/hub/datasets--uoft-cs--cifar100/snapshots/aadb3af77e9048adbea6b47c21a81e47dd092ae5/cifar100/test-00000-of-00001.parquet"
+        }
+      ],
+      "counts": [
+        {
+          "bytes": 13624,
+          "path": "data/counts/birdsnap_laion400m_lemmatized_search_counts.json"
+        },
+        {
+          "bytes": 14117,
+          "path": "data/counts/birdsnap_laion400m_rampp0.7_search_counts.json"
+        },
+        {
+          "bytes": 13438,
+          "path": "data/counts/birdsnap_laion400m_integrated_tlemmatized_i0.7_search_counts.json"
+        },
+        {
+          "bytes": 2222,
+          "path": "data/counts/caltech101_laion400m_lemmatized_search_counts.json"
+        },
+        {
+          "bytes": 2334,
+          "path": "data/counts/caltech101_laion400m_rampp0.7_search_counts.json"
+        },
+        {
+          "bytes": 2178,
+          "path": "data/counts/caltech101_laion400m_integrated_tlemmatized_i0.7_search_counts.json"
+        },
+        {
+          "bytes": 5628,
+          "path": "data/counts/caltech256_laion400m_lemmatized_search_counts.json"
+        },
+        {
+          "bytes": 6243,
+          "path": "data/counts/caltech256_laion400m_rampp0.7_search_counts.json"
+        },
+        {
+          "bytes": 5567,
+          "path": "data/counts/caltech256_laion400m_integrated_tlemmatized_i0.7_search_counts.json"
+        },
+        {
+          "bytes": 2156,
+          "path": "data/counts/cifar100_laion400m_lemmatized_search_counts.json"
+        },
+        {
+          "bytes": 2237,
+          "path": "data/counts/cifar100_laion400m_rampp0.7_search_counts.json"
+        },
+        {
+          "bytes": 2113,
+          "path": "data/counts/cifar100_laion400m_integrated_tlemmatized_i0.7_search_counts.json"
+        },
+        {
+          "bytes": 204,
+          "path": "data/counts/cifar10_laion400m_lemmatized_search_counts.json"
+        },
+        {
+          "bytes": 212,
+          "path": "data/counts/cifar10_laion400m_rampp0.7_search_counts.json"
+        },
+        {
+          "bytes": 202,
+          "path": "data/counts/cifar10_laion400m_integrated_tlemmatized_i0.7_search_counts.json"
+        },
+        {
+          "bytes": 15046,
+          "path": "data/counts/coco_laion400m_lemmatized_search_counts.json"
+        },
+        {
+          "bytes": 15617,
+          "path": "data/counts/coco_laion400m_rampp0.7_search_counts.json"
+        },
+        {
+          "bytes": 14485,
+          "path": "data/counts/coco_laion400m_integrated_tlemmatized_i0.7_search_counts.json"
+        },
+        {
+          "bytes": 4726,
+          "path": "data/counts/country211_laion400m_lemmatized_search_counts.json"
+        },
+        {
+          "bytes": 4656,
+          "path": "data/counts/country211_laion400m_rampp0.7_search_counts.json"
+        },
+        {
+          "bytes": 4269,
+          "path": "data/counts/country211_laion400m_integrated_tlemmatized_i0.7_search_counts.json"
+        },
+        {
+          "bytes": 5428,
+          "path": "data/counts/cub_laion400m_lemmatized_search_counts.json"
+        },
+        {
+          "bytes": 5613,
+          "path": "data/counts/cub_laion400m_rampp0.7_search_counts.json"
+        },
+        {
+          "bytes": 5362,
+          "path": "data/counts/cub_laion400m_integrated_tlemmatized_i0.7_search_counts.json"
+        },
+        {
+          "bytes": 898,
+          "path": "data/counts/dtd_laion400m_lemmatized_search_counts.json"
+        },
+        {
+          "bytes": 1079,
+          "path": "data/counts/dtd_laion400m_rampp0.7_search_counts.json"
+        },
+        {
+          "bytes": 886,
+          "path": "data/counts/dtd_laion400m_integrated_tlemmatized_i0.7_search_counts.json"
+        },
+        {
+          "bytes": 275,
+          "path": "data/counts/eurosat_laion400m_lemmatized_search_counts.json"
+        },
+        {
+          "bytes": 303,
+          "path": "data/counts/eurosat_laion400m_rampp0.7_search_counts.json"
+        },
+        {
+          "bytes": 274,
+          "path": "data/counts/eurosat_laion400m_integrated_tlemmatized_i0.7_search_counts.json"
+        },
+        {
+          "bytes": 1917,
+          "path": "data/counts/fgvcaircraft_laion400m_lemmatized_search_counts.json"
+        },
+        {
+          "bytes": 2180,
+          "path": "data/counts/fgvcaircraft_laion400m_rampp0.7_search_counts.json"
+        },
+        {
+          "bytes": 1861,
+          "path": "data/counts/fgvcaircraft_laion400m_integrated_tlemmatized_i0.7_search_counts.json"
+        },
+        {
+          "bytes": 4936,
+          "path": "data/counts/flickr_laion400m_lemmatized_search_counts.json"
+        },
+        {
+          "bytes": 5138,
+          "path": "data/counts/flickr_laion400m_rampp0.7_search_counts.json"
+        },
+        {
+          "bytes": 4770,
+          "path": "data/counts/flickr_laion400m_integrated_tlemmatized_i0.7_search_counts.json"
+        },
+        {
+          "bytes": 2499,
+          "path": "data/counts/flowers102_laion400m_lemmatized_search_counts.json"
+        },
+        {
+          "bytes": 2572,
+          "path": "data/counts/flowers102_laion400m_rampp0.7_search_counts.json"
+        },
+        {
+          "bytes": 2404,
+          "path": "data/counts/flowers102_laion400m_integrated_tlemmatized_i0.7_search_counts.json"
+        },
+        {
+          "bytes": 2383,
+          "path": "data/counts/food101_laion400m_lemmatized_search_counts.json"
+        },
+        {
+          "bytes": 2534,
+          "path": "data/counts/food101_laion400m_rampp0.7_search_counts.json"
+        },
+        {
+          "bytes": 2334,
+          "path": "data/counts/food101_laion400m_integrated_tlemmatized_i0.7_search_counts.json"
+        },
+        {
+          "bytes": 4618,
+          "path": "data/counts/imagenet-r_laion400m_lemmatized_search_counts.json"
+        },
+        {
+          "bytes": 4889,
+          "path": "data/counts/imagenet-r_laion400m_rampp0.7_search_counts.json"
+        },
+        {
+          "bytes": 4536,
+          "path": "data/counts/imagenet-r_laion400m_integrated_tlemmatized_i0.7_search_counts.json"
+        },
+        {
+          "bytes": 24383,
+          "path": "data/counts/imagenet-sketch_laion400m_lemmatized_search_counts.json"
+        },
+        {
+          "bytes": 25541,
+          "path": "data/counts/imagenet-sketch_laion400m_rampp0.7_search_counts.json"
+        },
+        {
+          "bytes": 23740,
+          "path": "data/counts/imagenet-sketch_laion400m_integrated_tlemmatized_i0.7_search_counts.json"
+        },
+        {
+          "bytes": 24383,
+          "path": "data/counts/imagenet_laion400m_lemmatized_search_counts.json"
+        },
+        {
+          "bytes": 25541,
+          "path": "data/counts/imagenet_laion400m_rampp0.7_search_counts.json"
+        },
+        {
+          "bytes": 23740,
+          "path": "data/counts/imagenet_laion400m_integrated_tlemmatized_i0.7_search_counts.json"
+        },
+        {
+          "bytes": 909,
+          "path": "data/counts/oxfordpets_laion400m_lemmatized_search_counts.json"
+        },
+        {
+          "bytes": 937,
+          "path": "data/counts/oxfordpets_laion400m_rampp0.7_search_counts.json"
+        },
+        {
+          "bytes": 873,
+          "path": "data/counts/oxfordpets_laion400m_integrated_tlemmatized_i0.7_search_counts.json"
+        },
+        {
+          "bytes": 7632,
+          "path": "data/counts/stanfordcars_laion400m_lemmatized_search_counts.json"
+        },
+        {
+          "bytes": 7648,
+          "path": "data/counts/stanfordcars_laion400m_rampp0.7_search_counts.json"
+        },
+        {
+          "bytes": 7429,
+          "path": "data/counts/stanfordcars_laion400m_integrated_tlemmatized_i0.7_search_counts.json"
+        },
+        {
+          "bytes": 10026,
+          "path": "data/counts/sun397_laion400m_lemmatized_search_counts.json"
+        },
+        {
+          "bytes": 10509,
+          "path": "data/counts/sun397_laion400m_rampp0.7_search_counts.json"
+        },
+        {
+          "bytes": 9728,
+          "path": "data/counts/sun397_laion400m_integrated_tlemmatized_i0.7_search_counts.json"
+        },
+        {
+          "bytes": 2410,
+          "path": "data/counts/ucf101_laion400m_lemmatized_search_counts.json"
+        },
+        {
+          "bytes": 2629,
+          "path": "data/counts/ucf101_laion400m_rampp0.7_search_counts.json"
+        },
+        {
+          "bytes": 2365,
+          "path": "data/counts/ucf101_laion400m_integrated_tlemmatized_i0.7_search_counts.json"
+        },
+        {
+          "bytes": 4912,
+          "path": "data/counts/let_it_wag_class_list.txt"
+        }
+      ],
+      "let-it-wag": [
+        {
+          "bytes": 527077062,
+          "path": "/root/.cache/huggingface/hub/datasets--bethgelab--Let-It-Wag/snapshots/e052bb4994db06c9dd44d6e2e17ed5cb2a6001fe/data/train-00000-of-00009-c0b32a3397a20a0f.parquet"
+        },
+        {
+          "bytes": 516489267,
+          "path": "/root/.cache/huggingface/hub/datasets--bethgelab--Let-It-Wag/snapshots/e052bb4994db06c9dd44d6e2e17ed5cb2a6001fe/data/train-00001-of-00009-bcdb291828e80ab7.parquet"
+        },
+        {
+          "bytes": 512301096,
+          "path": "/root/.cache/huggingface/hub/datasets--bethgelab--Let-It-Wag/snapshots/e052bb4994db06c9dd44d6e2e17ed5cb2a6001fe/data/train-00002-of-00009-43d57420dc4ddf9e.parquet"
+        },
+        {
+          "bytes": 547979018,
+          "path": "/root/.cache/huggingface/hub/datasets--bethgelab--Let-It-Wag/snapshots/e052bb4994db06c9dd44d6e2e17ed5cb2a6001fe/data/train-00003-of-00009-752797a4631733c8.parquet"
+        },
+        {
+          "bytes": 522922536,
+          "path": "/root/.cache/huggingface/hub/datasets--bethgelab--Let-It-Wag/snapshots/e052bb4994db06c9dd44d6e2e17ed5cb2a6001fe/data/train-00004-of-00009-af74bfa50a49bf73.parquet"
+        },
+        {
+          "bytes": 521960156,
+          "path": "/root/.cache/huggingface/hub/datasets--bethgelab--Let-It-Wag/snapshots/e052bb4994db06c9dd44d6e2e17ed5cb2a6001fe/data/train-00005-of-00009-3a75a4d76177d499.parquet"
+        },
+        {
+          "bytes": 553025505,
+          "path": "/root/.cache/huggingface/hub/datasets--bethgelab--Let-It-Wag/snapshots/e052bb4994db06c9dd44d6e2e17ed5cb2a6001fe/data/train-00006-of-00009-26ea1b6aabe74a51.parquet"
+        },
+        {
+          "bytes": 576281392,
+          "path": "/root/.cache/huggingface/hub/datasets--bethgelab--Let-It-Wag/snapshots/e052bb4994db06c9dd44d6e2e17ed5cb2a6001fe/data/train-00007-of-00009-b8faff867192e998.parquet"
+        },
+        {
+          "bytes": 633878953,
+          "path": "/root/.cache/huggingface/hub/datasets--bethgelab--Let-It-Wag/snapshots/e052bb4994db06c9dd44d6e2e17ed5cb2a6001fe/data/train-00008-of-00009-cb22c58c345281ed.parquet"
+        }
+      ]
+    },
+    "total_bytes": 10988276485
+  },
+  "model_spec": null,
+  "package_versions": {
+    "clipfam": "0.1.0",
+    "huggingface-hub": "2.5.0",
+    "nltk": "3.10.4",
+    "numpy": "2.5.5",
+    "open-clip-torch": "4.2.2",
+    "pandas": "3.1.1",
+    "pillow": "13.0.0",
+    "pyarrow": "26.0.1",
+    "python": "3.12.3",
+    "scikit-learn": "1.9.1",
+    "scipy": "1.18.1",
+    "torch": "2.14.1+cu130"
+  },
+  "seeds": {
+    "seed": 0
+  }
+}
