@@ -150,7 +150,7 @@ def test_word_frequency_gate_compares_against_absolute_frequency_rho():
     }
     failed = next(item for item in result.conditions if not item.passed)
     assert "does not exceed the absolute word frequency" in failed.detail
-    assert f"{abs(word):.3f}" in failed.detail
+    assert f"rho {abs(word):.3f}." in failed.detail
 
 
 def _corpus_targets(rng, n, specific):
@@ -237,21 +237,15 @@ def test_specificity_fails_when_an_off_diagonal_cell_is_a_maximum():
 def test_specificity_fails_on_a_column_only_off_diagonal_maximum():
     rng = np.random.default_rng(8)
     targets = _corpus_targets(rng, 180, 1.0)
-    noise = [[2.0, None, None], [0.8, 0.3, None], [None, None, 0.5]]
-    scores = np.stack(
-        [
-            np.stack(
-                [
-                    rng.normal(size=180)
-                    if scale is None
-                    else targets[c] + scale * rng.normal(size=180)
-                    for c, scale in enumerate(row)
-                ]
-            )
-            for row in noise
-        ]
-    )
-    result = _specificity(scores, targets)
+    scores = rng.normal(size=(3, 3, 180))
+    for (m, c), scale in {
+        (0, 0): 2.0,
+        (1, 0): 0.8,
+        (1, 1): 0.3,
+        (2, 2): 0.5,
+    }.items():
+        scores[m, c] = targets[c] + scale * scores[m, c]
+    result = _specificity(scores, targets, n_resamples=100)
     matrix = np.asarray(result.matrix)
     assert np.all(np.argmax(matrix, axis=1) == np.arange(3))
     assert np.argmax(matrix[:, 0]) == 1
