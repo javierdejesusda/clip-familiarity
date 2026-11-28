@@ -82,7 +82,7 @@ class WordFrequencyGate:
         return all(item.passed for item in self.conditions)
 
     def to_dict(self) -> dict[str, object]:
-        """Export statistics and conditions for JSON."""
+        """Returns the statistics and conditions as a JSON-ready dict."""
         return {**dataclasses.asdict(self), "passed": self.passed}
 
 
@@ -214,7 +214,7 @@ class SpecificityGate:
         return all(item.passed for item in self.conditions)
 
     def to_dict(self) -> dict[str, object]:
-        """Export the matrix, statistic and conditions for JSON."""
+        """Returns the matrix, statistic and conditions as a JSON-ready dict."""
         return {**dataclasses.asdict(self), "passed": self.passed}
 
 
@@ -451,7 +451,7 @@ class GatesDecision:
     conditions: tuple[Condition, ...]
 
     def to_dict(self) -> dict[str, object]:
-        """Export the decision, reasons and conditions for JSON."""
+        """Returns the decision, reasons and conditions as a JSON-ready dict."""
         return {
             "decision": self.decision,
             "reasons": list(self.reasons),
