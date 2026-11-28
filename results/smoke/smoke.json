@@ -1,0 +1,47 @@
+{
+  "count_kind": "integrated_tlemmatized_i0.7",
+  "git_dirty": false,
+  "git_sha": "11ab91e293a5330a7324bce1ebeaeed4a4485e0d",
+  "inputs": {
+    "device": "cuda",
+    "image_count_kind": "rampp0.7",
+    "known": "known.json",
+    "known_dataset": "let-it-wag",
+    "seen": "seen.json",
+    "seen_template": "photo",
+    "smoke": true
+  },
+  "metrics": {
+    "decision": "kill",
+    "reasons": [
+      "Held-out within-group rho 0.293 is below 0.30.",
+      "Best text stack adds -0.009 AUROC over MSP+norm (less than 0.01); its cosine with known does not exceed both the covariance-matched and class-level null bands."
+    ]
+  },
+  "model_spec": {
+    "architecture": "ViT-B-32",
+    "filename": "open_clip_model.safetensors",
+    "name": "b32-laion400m-e32",
+    "pretrained_tag": "laion400m_e32",
+    "repo_id": "timm/vit_base_patch32_clip_224.laion400m_e32",
+    "revision": "faf88d716a164f74a5eaf785acf215a1bb7cfccd",
+    "samples_seen": 12800000000
+  },
+  "package_versions": {
+    "clipfam": "0.1.0",
+    "huggingface-hub": "2.5.0",
+    "nltk": "3.10.4",
+    "numpy": "2.5.5",
+    "open-clip-torch": "4.2.2",
+    "pandas": "3.1.1",
+    "pillow": "13.0.0",
+    "pyarrow": "26.0.1",
+    "python": "3.12.6",
+    "scikit-learn": "1.9.1",
+    "scipy": "1.18.1",
+    "torch": "2.14.1+cu130"
+  },
+  "seeds": {
+    "seed": 0
+  }
+}
