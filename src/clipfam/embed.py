@@ -91,7 +91,7 @@ def embed_texts(
                 projections = torch.nn.functional.normalize(projections, dim=-1)
             batches.append(_raw_array(projections))
     if not batches:
-        return np.empty((0, handle.embedding_dim), dtype=np.float32)
+        return np.empty((0, handle.model.embed_dim), dtype=np.float32)
     raw = np.concatenate(batches)
     if len(prompt_set) == 1:
         return raw
@@ -133,7 +133,7 @@ def embed_images(
                 )
             )
     if not batches:
-        return np.empty((0, handle.embedding_dim), dtype=np.float32)
+        return np.empty((0, handle.model.embed_dim), dtype=np.float32)
     return np.concatenate(batches)
 
 

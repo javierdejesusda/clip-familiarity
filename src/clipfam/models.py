@@ -41,7 +41,13 @@ class ModelSpec:
 
 
 class ClipTower(Protocol):
-    """Projected CLIP encoding operations used by the embedding pipeline."""
+    """Projected CLIP encoding operations used by the embedding pipeline.
+
+    Attributes:
+        embed_dim: Projection width shared by both towers.
+    """
+
+    embed_dim: int
 
     def encode_text(
         self, text: torch.Tensor, normalize: bool = False
@@ -74,7 +80,6 @@ class ModelHandle:
         tokenizer: CLIP text tokenizer.
         logit_scale: Exponentiated scale for cosine logits.
         device: Device that receives input batches.
-        embedding_dim: Projection width, used for empty batches.
     """
 
     model: ClipTower
@@ -82,7 +87,6 @@ class ModelHandle:
     tokenizer: ClipTokenizer
     logit_scale: float
     device: str | torch.device = "cpu"
-    embedding_dim: int = 512
 
 
 def _ladder(samples: int, training_config: str) -> ModelSpec:
@@ -199,5 +203,4 @@ def load_model(spec: ModelSpec, device: str | torch.device) -> ModelHandle:
         tokenizer=open_clip.get_tokenizer(spec.architecture),
         logit_scale=float(model.logit_scale.detach().exp().item()),
         device=device,
-        embedding_dim=int(model.text_projection.shape[1]),
     )
