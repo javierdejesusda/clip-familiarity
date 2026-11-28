@@ -199,4 +199,5 @@ def load_model(spec: ModelSpec, device: str | torch.device) -> ModelHandle:
         tokenizer=open_clip.get_tokenizer(spec.architecture),
         logit_scale=float(model.logit_scale.detach().exp().item()),
         device=device,
+        embedding_dim=int(model.text_projection.shape[1]),
     )

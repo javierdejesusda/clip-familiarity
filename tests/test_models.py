@@ -42,6 +42,7 @@ def test_load_model_uses_eval_mode_and_exponentiated_scale(monkeypatch):
     calls = []
     tower = torch.nn.Module()
     tower.logit_scale = torch.nn.Parameter(torch.tensor(2.0))
+    tower.text_projection = torch.nn.Parameter(torch.zeros(512, 512))
     monkeypatch.setattr(
         models.fetch, "fetch_model_weights", lambda *_: "weights"
     )
@@ -102,6 +103,7 @@ def test_pinned_ladder_loads_numpy_metrics_without_unsafe_unpickling(
 
     tower = torch.nn.Module()
     tower.logit_scale = torch.nn.Parameter(torch.tensor(2.0))
+    tower.text_projection = torch.nn.Parameter(torch.zeros(512, 512))
 
     def create(*args, pretrained, weights_only, **kwargs):
         assert weights_only
@@ -172,6 +174,7 @@ def test_gate_model_loads_with_its_tag_preprocessing(monkeypatch):
     calls = []
     tower = torch.nn.Module()
     tower.logit_scale = torch.nn.Parameter(torch.tensor(1.0))
+    tower.text_projection = torch.nn.Parameter(torch.zeros(512, 1024))
     monkeypatch.setattr(
         models.fetch, "fetch_model_weights", lambda *args: ("weights", args)
     )
@@ -192,6 +195,7 @@ def test_gate_model_loads_with_its_tag_preprocessing(monkeypatch):
     assert options["image_resize_mode"] == "shortest"
     assert "timm/resnet50_clip.yfcc15m" in options["pretrained"]
     assert handle.tokenizer == "RN50-quickgelu"
+    assert handle.embedding_dim == 1024
 
 
 @pytest.mark.filterwarnings("ignore:.*cache-system uses symlinks.*:UserWarning")
@@ -203,6 +207,7 @@ def test_gate_checkpoint_embeds_related_prompts_closer(name):
     path = models.fetch_model(spec)
     handle = models.load_model(spec, "cpu")
     assert handle.model.text_projection.shape == (512, 1024)
+    assert handle.embedding_dim == 1024
     raw = embed.embed_texts(handle, ("dog", "puppy", "truck"), "photo", 3)
     unit = raw / np.linalg.norm(raw, axis=1, keepdims=True)
     assert unit[0] @ unit[1] > unit[0] @ unit[2]
