@@ -1,0 +1,209 @@
+{
+  "count_kind": "integrated_tlemmatized_i0.7",
+  "git_dirty": false,
+  "git_sha": "9ecfa6c07c08908121db16c6c329b82cc67b0602",
+  "inputs": {
+    "concepts": 3797,
+    "count_conflicts": {
+      "basset hound": {
+        "imagenet-r": 1096,
+        "oxfordpets": 330
+      },
+      "candy store": {
+        "imagenet": 65,
+        "imagenet-sketch": 65,
+        "sun397": 63
+      },
+      "electric guitar": {
+        "caltech101": 3119,
+        "imagenet": 2958,
+        "imagenet-r": 2958,
+        "imagenet-sketch": 2958
+      },
+      "grand piano": {
+        "caltech101": 82,
+        "imagenet": 81,
+        "imagenet-r": 81,
+        "imagenet-sketch": 81
+      },
+      "hot dog": {
+        "food101": 173,
+        "imagenet": 172,
+        "imagenet-sketch": 172
+      },
+      "ice cream": {
+        "food101": 38221,
+        "imagenet": 37679,
+        "imagenet-r": 37679,
+        "imagenet-sketch": 37679
+      },
+      "lawn mower": {
+        "cifar100": 5308,
+        "imagenet": 5337,
+        "imagenet-r": 5337,
+        "imagenet-sketch": 5337
+      },
+      "pickup truck": {
+        "cifar100": 5629,
+        "imagenet": 5564,
+        "imagenet-r": 5564,
+        "imagenet-sketch": 5564
+      },
+      "saint bernard": {
+        "imagenet-r": 240,
+        "oxfordpets": 19
+      },
+      "soccer ball": {
+        "caltech101": 35987,
+        "imagenet": 35284,
+        "imagenet-r": 35284,
+        "imagenet-sketch": 35284
+      },
+      "water tower": {
+        "imagenet": 2522,
+        "imagenet-sketch": 2522,
+        "sun397": 2540
+      },
+      "yorkshire terrier": {
+        "imagenet-r": 2,
+        "oxfordpets": 1
+      }
+    },
+    "counts_dir": "data\\counts",
+    "counts_revision": "11ef009f9d0d9c0d190b4ede58e07d378ef79d32",
+    "device": "cuda",
+    "embedding_cache": "cache\\b32-laion400m-e32\\concepts-photo-36c07437f9fd8ac0ec4b.npz",
+    "grouping": "dataset",
+    "method": "ridge",
+    "scheme": "logo",
+    "template": "photo",
+    "wordfreq_version": "3.1.1"
+  },
+  "metrics": {
+    "conditions": [
+      {
+        "detail": "Partial Spearman after all controls 0.354 is at least 0.15.",
+        "gate": "A",
+        "name": "partial_spearman",
+        "passed": true
+      },
+      {
+        "detail": "Direction within-group rho 0.417 exceeds the absolute word frequency within-group rho 0.199.",
+        "gate": "A",
+        "name": "beats_word_frequency",
+        "passed": true
+      }
+    ],
+    "control_names": [
+      "norm",
+      "token_count",
+      "wordnet_depth",
+      "polysemy",
+      "has_synset",
+      "has_head_synset",
+      "centroid_proximity",
+      "word_frequency",
+      "has_word_frequency"
+    ],
+    "direction_spearman": 0.7381879060488706,
+    "direction_within_group": {
+      "mean": 0.4166012807552799,
+      "per_group": {
+        "birdsnap": 0.2772135618421182,
+        "caltech101": 0.8135041868796274,
+        "caltech256": 0.4179743211825361,
+        "cifar100": 0.7545833994935751,
+        "coco": 0.35695969335796507,
+        "country211": 0.3220755522961754,
+        "cub": 0.26953630695787373,
+        "dtd": 0.182066727209233,
+        "fgvcaircraft": 0.0913503536812386,
+        "flickr": 0.3974398809508966,
+        "flowers102": 0.4073214117610664,
+        "food101": 0.43213372682240436,
+        "imagenet": 0.6225444665530975,
+        "imagenet-r": 0.7447258832041996,
+        "oxfordpets": 0.5160696697297668,
+        "stanfordcars": 0.12334724275049445,
+        "sun397": 0.5099624232080177,
+        "ucf101": 0.2600142457147527
+      }
+    },
+    "has_word_frequency_within_group": {
+      "mean": 0.07348518633720297,
+      "per_group": {
+        "birdsnap": 0.039957472802498686,
+        "caltech101": null,
+        "caltech256": null,
+        "cifar100": null,
+        "coco": null,
+        "country211": null,
+        "cub": 0.12145083884319814,
+        "dtd": 0.0805549832838455,
+        "fgvcaircraft": 0.04039954348806765,
+        "flickr": null,
+        "flowers102": 0.09024675301052933,
+        "food101": null,
+        "imagenet": 0.157248510081042,
+        "imagenet-r": null,
+        "oxfordpets": null,
+        "stanfordcars": 0.03801021506503479,
+        "sun397": 0.13159683194381872,
+        "ucf101": -0.03809847148320804
+      }
+    },
+    "partial_spearman": 0.3536418927595441,
+    "partial_spearman_existing_controls": 0.3535061581968118,
+    "passed": true,
+    "word_frequency_spearman": 0.4943310212946129,
+    "word_frequency_within_group": {
+      "mean": 0.19870290857097597,
+      "per_group": {
+        "birdsnap": 0.22769948712644097,
+        "caltech101": 0.5439657124323648,
+        "caltech256": -0.26613957543878697,
+        "cifar100": 0.707606819981778,
+        "coco": 0.16839398739713307,
+        "country211": 0.2806617574039915,
+        "cub": 0.2816845017393529,
+        "dtd": 0.2287913210017102,
+        "fgvcaircraft": -0.02109764027391275,
+        "flickr": 0.11284444571647914,
+        "flowers102": -0.034779785490159774,
+        "food101": 0.09931129602693317,
+        "imagenet": 0.279714755579692,
+        "imagenet-r": 0.4087811897709876,
+        "oxfordpets": 0.08216159576536483,
+        "stanfordcars": 0.08548194360415591,
+        "sun397": 0.25128180747922707,
+        "ucf101": 0.14028873445481613
+      }
+    }
+  },
+  "model_spec": {
+    "architecture": "ViT-B-32",
+    "filename": "open_clip_model.safetensors",
+    "name": "b32-laion400m-e32",
+    "pretrained_tag": "laion400m_e32",
+    "repo_id": "timm/vit_base_patch32_clip_224.laion400m_e32",
+    "revision": "faf88d716a164f74a5eaf785acf215a1bb7cfccd",
+    "samples_seen": 12800000000
+  },
+  "package_versions": {
+    "clipfam": "0.1.0",
+    "huggingface-hub": "2.5.0",
+    "nltk": "3.10.4",
+    "numpy": "2.5.5",
+    "open-clip-torch": "4.2.2",
+    "pandas": "3.1.1",
+    "pillow": "13.0.0",
+    "pyarrow": "26.0.1",
+    "python": "3.12.6",
+    "scikit-learn": "1.9.1",
+    "scipy": "1.18.1",
+    "torch": "2.14.1+cu130"
+  },
+  "seeds": {
+    "seed": 0
+  }
+}

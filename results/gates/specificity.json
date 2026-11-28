@@ -1,0 +1,5828 @@
+{
+  "count_kind": "lowercased",
+  "git_dirty": false,
+  "git_sha": "9ecfa6c07c08908121db16c6c329b82cc67b0602",
+  "inputs": {
+    "concepts": 1313,
+    "corpora": [
+      "cc12m",
+      "yfcc15m",
+      "laion400m"
+    ],
+    "count_report": {
+      "corpora": {
+        "cc12m": {
+          "count_conflicts": {},
+          "duplicates": {
+            "Acadian Flycatcher": [
+              "birdsnap",
+              "cub"
+            ],
+            "American Crow": [
+              "birdsnap",
+              "cub"
+            ],
+            "American Goldfinch": [
+              "birdsnap",
+              "cub"
+            ],
+            "American Pipit": [
+              "birdsnap",
+              "cub"
+            ],
+            "American Redstart": [
+              "birdsnap",
+              "cub"
+            ],
+            "American Three toed Woodpecker": [
+              "birdsnap",
+              "cub"
+            ],
+            "Baltimore Oriole": [
+              "birdsnap",
+              "cub"
+            ],
+            "Barn Swallow": [
+              "birdsnap",
+              "cub"
+            ],
+            "Bay breasted Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Belted Kingfisher": [
+              "birdsnap",
+              "cub"
+            ],
+            "Black Tern": [
+              "birdsnap",
+              "cub"
+            ],
+            "Black and white Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Black billed Cuckoo": [
+              "birdsnap",
+              "cub"
+            ],
+            "Black throated Blue Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Black throated Sparrow": [
+              "birdsnap",
+              "cub"
+            ],
+            "Blue Grosbeak": [
+              "birdsnap",
+              "cub"
+            ],
+            "Blue Jay": [
+              "birdsnap",
+              "cub"
+            ],
+            "Blue headed Vireo": [
+              "birdsnap",
+              "cub"
+            ],
+            "Blue winged Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Boat tailed Grackle": [
+              "birdsnap",
+              "cub"
+            ],
+            "Bobolink": [
+              "birdsnap",
+              "cub"
+            ],
+            "Bohemian Waxwing": [
+              "birdsnap",
+              "cub"
+            ],
+            "Bronzed Cowbird": [
+              "birdsnap",
+              "cub"
+            ],
+            "Brown Creeper": [
+              "birdsnap",
+              "cub"
+            ],
+            "Brown Pelican": [
+              "birdsnap",
+              "cub"
+            ],
+            "Brown Thrasher": [
+              "birdsnap",
+              "cub"
+            ],
+            "Cactus Wren": [
+              "birdsnap",
+              "cub"
+            ],
+            "California Gull": [
+              "birdsnap",
+              "cub"
+            ],
+            "Canada Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Cape May Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Carolina Wren": [
+              "birdsnap",
+              "cub"
+            ],
+            "Caspian Tern": [
+              "birdsnap",
+              "cub"
+            ],
+            "Cedar Waxwing": [
+              "birdsnap",
+              "cub"
+            ],
+            "Cerulean Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Chestnut sided Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Chipping Sparrow": [
+              "birdsnap",
+              "cub"
+            ],
+            "Clay colored Sparrow": [
+              "birdsnap",
+              "cub"
+            ],
+            "Cliff Swallow": [
+              "birdsnap",
+              "cub"
+            ],
+            "Common Raven": [
+              "birdsnap",
+              "cub"
+            ],
+            "Common Tern": [
+              "birdsnap",
+              "cub"
+            ],
+            "Common Yellowthroat": [
+              "birdsnap",
+              "cub"
+            ],
+            "Dark eyed Junco": [
+              "birdsnap",
+              "cub"
+            ],
+            "Downy Woodpecker": [
+              "birdsnap",
+              "cub"
+            ],
+            "Eared Grebe": [
+              "birdsnap",
+              "cub"
+            ],
+            "Eastern Towhee": [
+              "birdsnap",
+              "cub"
+            ],
+            "Evening Grosbeak": [
+              "birdsnap",
+              "cub"
+            ],
+            "Field Sparrow": [
+              "birdsnap",
+              "cub"
+            ],
+            "Fish Crow": [
+              "birdsnap",
+              "cub"
+            ],
+            "Forsters Tern": [
+              "birdsnap",
+              "cub"
+            ],
+            "Fox Sparrow": [
+              "birdsnap",
+              "cub"
+            ],
+            "Gadwall": [
+              "birdsnap",
+              "cub"
+            ],
+            "Glaucous winged Gull": [
+              "birdsnap",
+              "cub"
+            ],
+            "Golden winged Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Grasshopper Sparrow": [
+              "birdsnap",
+              "cub"
+            ],
+            "Gray Catbird": [
+              "birdsnap",
+              "cub"
+            ],
+            "Gray Kingbird": [
+              "birdsnap",
+              "cub"
+            ],
+            "Gray crowned Rosy Finch": [
+              "birdsnap",
+              "cub"
+            ],
+            "Great Crested Flycatcher": [
+              "birdsnap",
+              "cub"
+            ],
+            "Green Jay": [
+              "birdsnap",
+              "cub"
+            ],
+            "Green tailed Towhee": [
+              "birdsnap",
+              "cub"
+            ],
+            "Groove billed Ani": [
+              "birdsnap",
+              "cub"
+            ],
+            "Herring Gull": [
+              "birdsnap",
+              "cub"
+            ],
+            "Hooded Merganser": [
+              "birdsnap",
+              "cub"
+            ],
+            "Hooded Oriole": [
+              "birdsnap",
+              "cub"
+            ],
+            "Hooded Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Horned Grebe": [
+              "birdsnap",
+              "cub"
+            ],
+            "Horned Lark": [
+              "birdsnap",
+              "cub"
+            ],
+            "House Sparrow": [
+              "birdsnap",
+              "cub"
+            ],
+            "House Wren": [
+              "birdsnap",
+              "cub"
+            ],
+            "Indigo Bunting": [
+              "birdsnap",
+              "cub"
+            ],
+            "Lazuli Bunting": [
+              "birdsnap",
+              "cub"
+            ],
+            "Least Flycatcher": [
+              "birdsnap",
+              "cub"
+            ],
+            "Least Tern": [
+              "birdsnap",
+              "cub"
+            ],
+            "Loggerhead Shrike": [
+              "birdsnap",
+              "cub"
+            ],
+            "Louisiana Waterthrush": [
+              "birdsnap",
+              "cub"
+            ],
+            "Magnolia Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Mallard": [
+              "birdsnap",
+              "cub"
+            ],
+            "Marsh Wren": [
+              "birdsnap",
+              "cub"
+            ],
+            "Mourning Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Nashville Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Northern Flicker": [
+              "birdsnap",
+              "cub"
+            ],
+            "Northern Waterthrush": [
+              "birdsnap",
+              "cub"
+            ],
+            "Olive sided Flycatcher": [
+              "birdsnap",
+              "cub"
+            ],
+            "Orange crowned Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Orchard Oriole": [
+              "birdsnap",
+              "cub"
+            ],
+            "Ovenbird": [
+              "birdsnap",
+              "cub"
+            ],
+            "Pacific Loon": [
+              "birdsnap",
+              "cub"
+            ],
+            "Painted Bunting": [
+              "birdsnap",
+              "cub"
+            ],
+            "Palm Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Philadelphia Vireo": [
+              "birdsnap",
+              "cub"
+            ],
+            "Pied billed Grebe": [
+              "birdsnap",
+              "cub"
+            ],
+            "Pigeon Guillemot": [
+              "birdsnap",
+              "cub"
+            ],
+            "Pileated Woodpecker": [
+              "birdsnap",
+              "cub"
+            ],
+            "Pine Grosbeak": [
+              "birdsnap",
+              "cub"
+            ],
+            "Pine Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Prairie Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Prothonotary Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Purple Finch": [
+              "birdsnap",
+              "cub"
+            ],
+            "Red bellied Woodpecker": [
+              "birdsnap",
+              "cub"
+            ],
+            "Red breasted Merganser": [
+              "birdsnap",
+              "cub"
+            ],
+            "Red cockaded Woodpecker": [
+              "birdsnap",
+              "cub"
+            ],
+            "Red eyed Vireo": [
+              "birdsnap",
+              "cub"
+            ],
+            "Red headed Woodpecker": [
+              "birdsnap",
+              "cub"
+            ],
+            "Red winged Blackbird": [
+              "birdsnap",
+              "cub"
+            ],
+            "Ring billed Gull": [
+              "birdsnap",
+              "cub"
+            ],
+            "Rock Wren": [
+              "birdsnap",
+              "cub"
+            ],
+            "Rose breasted Grosbeak": [
+              "birdsnap",
+              "cub"
+            ],
+            "Ruby throated Hummingbird": [
+              "birdsnap",
+              "cub"
+            ],
+            "Rufous Hummingbird": [
+              "birdsnap",
+              "cub"
+            ],
+            "Rusty Blackbird": [
+              "birdsnap",
+              "cub"
+            ],
+            "Sage Thrasher": [
+              "birdsnap",
+              "cub"
+            ],
+            "Scarlet Tanager": [
+              "birdsnap",
+              "cub"
+            ],
+            "Scissor tailed Flycatcher": [
+              "birdsnap",
+              "cub"
+            ],
+            "Seaside Sparrow": [
+              "birdsnap",
+              "cub"
+            ],
+            "Song Sparrow": [
+              "birdsnap",
+              "cub"
+            ],
+            "Summer Tanager": [
+              "birdsnap",
+              "cub"
+            ],
+            "Tennessee Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Tree Swallow": [
+              "birdsnap",
+              "cub"
+            ],
+            "Tropical Kingbird": [
+              "birdsnap",
+              "cub"
+            ],
+            "Vermilion Flycatcher": [
+              "birdsnap",
+              "cub"
+            ],
+            "Vesper Sparrow": [
+              "birdsnap",
+              "cub"
+            ],
+            "Warbling Vireo": [
+              "birdsnap",
+              "cub"
+            ],
+            "Western Grebe": [
+              "birdsnap",
+              "cub"
+            ],
+            "Western Gull": [
+              "birdsnap",
+              "cub"
+            ],
+            "Western Meadowlark": [
+              "birdsnap",
+              "cub"
+            ],
+            "Western Wood Pewee": [
+              "birdsnap",
+              "cub"
+            ],
+            "White breasted Nuthatch": [
+              "birdsnap",
+              "cub"
+            ],
+            "White crowned Sparrow": [
+              "birdsnap",
+              "cub"
+            ],
+            "White eyed Vireo": [
+              "birdsnap",
+              "cub"
+            ],
+            "White throated Sparrow": [
+              "birdsnap",
+              "cub"
+            ],
+            "Winter Wren": [
+              "birdsnap",
+              "cub"
+            ],
+            "Worm eating Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Yellow Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Yellow bellied Flycatcher": [
+              "birdsnap",
+              "cub"
+            ],
+            "Yellow billed Cuckoo": [
+              "birdsnap",
+              "cub"
+            ],
+            "Yellow breasted Chat": [
+              "birdsnap",
+              "cub"
+            ],
+            "Yellow headed Blackbird": [
+              "birdsnap",
+              "cub"
+            ],
+            "Yellow throated Vireo": [
+              "birdsnap",
+              "cub"
+            ],
+            "adult": [
+              "coco",
+              "flickr"
+            ],
+            "air": [
+              "coco",
+              "flickr"
+            ],
+            "airplane": [
+              "cifar10",
+              "coco"
+            ],
+            "area": [
+              "coco",
+              "flickr"
+            ],
+            "arm": [
+              "coco",
+              "flickr"
+            ],
+            "art": [
+              "coco",
+              "flickr"
+            ],
+            "baby": [
+              "coco",
+              "flickr"
+            ],
+            "back": [
+              "coco",
+              "flickr"
+            ],
+            "background": [
+              "coco",
+              "flickr"
+            ],
+            "bag": [
+              "coco",
+              "flickr"
+            ],
+            "ball": [
+              "coco",
+              "flickr"
+            ],
+            "bar": [
+              "coco",
+              "flickr"
+            ],
+            "baseball": [
+              "coco",
+              "flickr"
+            ],
+            "beach": [
+              "coco",
+              "flickr"
+            ],
+            "beer": [
+              "coco",
+              "flickr"
+            ],
+            "bench": [
+              "coco",
+              "flickr"
+            ],
+            "bicycle": [
+              "coco",
+              "flickr"
+            ],
+            "bike": [
+              "coco",
+              "flickr"
+            ],
+            "bird": [
+              "cifar10",
+              "coco"
+            ],
+            "black": [
+              "coco",
+              "flickr"
+            ],
+            "boat": [
+              "coco",
+              "flickr"
+            ],
+            "body": [
+              "coco",
+              "flickr"
+            ],
+            "bowl": [
+              "coco",
+              "flickr"
+            ],
+            "box": [
+              "coco",
+              "flickr"
+            ],
+            "boy": [
+              "coco",
+              "flickr"
+            ],
+            "brick": [
+              "coco",
+              "flickr"
+            ],
+            "building": [
+              "coco",
+              "flickr"
+            ],
+            "business": [
+              "coco",
+              "flickr"
+            ],
+            "cafe": [
+              "coco",
+              "flickr"
+            ],
+            "camera": [
+              "coco",
+              "flickr"
+            ],
+            "cap": [
+              "coco",
+              "flickr"
+            ],
+            "car": [
+              "cifar10",
+              "coco",
+              "flickr"
+            ],
+            "cart": [
+              "coco",
+              "flickr"
+            ],
+            "cat": [
+              "cifar10",
+              "coco"
+            ],
+            "cellphone": [
+              "coco",
+              "flickr"
+            ],
+            "chair": [
+              "coco",
+              "flickr"
+            ],
+            "child": [
+              "coco",
+              "flickr"
+            ],
+            "city": [
+              "coco",
+              "flickr"
+            ],
+            "clothe": [
+              "coco",
+              "flickr"
+            ],
+            "clothing": [
+              "coco",
+              "flickr"
+            ],
+            "coat": [
+              "coco",
+              "flickr"
+            ],
+            "coffee": [
+              "coco",
+              "flickr"
+            ],
+            "competition": [
+              "coco",
+              "flickr"
+            ],
+            "construction": [
+              "coco",
+              "flickr"
+            ],
+            "corner": [
+              "coco",
+              "flickr"
+            ],
+            "costume": [
+              "coco",
+              "flickr"
+            ],
+            "couple": [
+              "coco",
+              "flickr"
+            ],
+            "crowd": [
+              "coco",
+              "flickr"
+            ],
+            "cup": [
+              "coco",
+              "flickr"
+            ],
+            "day": [
+              "coco",
+              "flickr"
+            ],
+            "dirt": [
+              "coco",
+              "flickr"
+            ],
+            "distance": [
+              "coco",
+              "flickr"
+            ],
+            "dog": [
+              "cifar10",
+              "coco",
+              "flickr"
+            ],
+            "door": [
+              "coco",
+              "flickr"
+            ],
+            "dress": [
+              "coco",
+              "flickr"
+            ],
+            "drink": [
+              "coco",
+              "flickr"
+            ],
+            "edge": [
+              "coco",
+              "flickr"
+            ],
+            "equipment": [
+              "coco",
+              "flickr"
+            ],
+            "event": [
+              "coco",
+              "flickr"
+            ],
+            "face": [
+              "coco",
+              "flickr"
+            ],
+            "family": [
+              "coco",
+              "flickr"
+            ],
+            "female": [
+              "coco",
+              "flickr"
+            ],
+            "fence": [
+              "coco",
+              "flickr"
+            ],
+            "field": [
+              "coco",
+              "flickr"
+            ],
+            "flag": [
+              "coco",
+              "flickr"
+            ],
+            "floor": [
+              "coco",
+              "flickr"
+            ],
+            "flower": [
+              "coco",
+              "flickr"
+            ],
+            "food": [
+              "coco",
+              "flickr"
+            ],
+            "foot": [
+              "coco",
+              "flickr"
+            ],
+            "forest": [
+              "coco",
+              "flickr"
+            ],
+            "friend": [
+              "coco",
+              "flickr"
+            ],
+            "front": [
+              "coco",
+              "flickr"
+            ],
+            "game": [
+              "coco",
+              "flickr"
+            ],
+            "gear": [
+              "coco",
+              "flickr"
+            ],
+            "gentleman": [
+              "coco",
+              "flickr"
+            ],
+            "girl": [
+              "coco",
+              "flickr"
+            ],
+            "glass": [
+              "coco",
+              "flickr"
+            ],
+            "grass": [
+              "coco",
+              "flickr"
+            ],
+            "green": [
+              "coco",
+              "flickr"
+            ],
+            "ground": [
+              "coco",
+              "flickr"
+            ],
+            "group": [
+              "coco",
+              "flickr"
+            ],
+            "guy": [
+              "coco",
+              "flickr"
+            ],
+            "hair": [
+              "coco",
+              "flickr"
+            ],
+            "hand": [
+              "coco",
+              "flickr"
+            ],
+            "hat": [
+              "coco",
+              "flickr"
+            ],
+            "head": [
+              "coco",
+              "flickr"
+            ],
+            "helmet": [
+              "coco",
+              "flickr"
+            ],
+            "hill": [
+              "coco",
+              "flickr"
+            ],
+            "home": [
+              "coco",
+              "flickr"
+            ],
+            "horse": [
+              "cifar10",
+              "coco",
+              "flickr"
+            ],
+            "house": [
+              "coco",
+              "flickr"
+            ],
+            "item": [
+              "coco",
+              "flickr"
+            ],
+            "jacket": [
+              "coco",
+              "flickr"
+            ],
+            "jean": [
+              "coco",
+              "flickr"
+            ],
+            "jersey": [
+              "coco",
+              "flickr"
+            ],
+            "jump": [
+              "coco",
+              "flickr"
+            ],
+            "kid": [
+              "coco",
+              "flickr"
+            ],
+            "kitchen": [
+              "coco",
+              "flickr"
+            ],
+            "lady": [
+              "coco",
+              "flickr"
+            ],
+            "lake": [
+              "coco",
+              "flickr"
+            ],
+            "lawn": [
+              "coco",
+              "flickr"
+            ],
+            "leg": [
+              "coco",
+              "flickr"
+            ],
+            "light": [
+              "coco",
+              "flickr"
+            ],
+            "line": [
+              "coco",
+              "flickr"
+            ],
+            "lot": [
+              "coco",
+              "flickr"
+            ],
+            "machine": [
+              "coco",
+              "flickr"
+            ],
+            "male": [
+              "coco",
+              "flickr"
+            ],
+            "man": [
+              "coco",
+              "flickr"
+            ],
+            "market": [
+              "coco",
+              "flickr"
+            ],
+            "metal": [
+              "coco",
+              "flickr"
+            ],
+            "middle": [
+              "coco",
+              "flickr"
+            ],
+            "mother": [
+              "coco",
+              "flickr"
+            ],
+            "motorcycle": [
+              "coco",
+              "flickr"
+            ],
+            "mountain": [
+              "coco",
+              "flickr"
+            ],
+            "mouth": [
+              "coco",
+              "flickr"
+            ],
+            "number": [
+              "coco",
+              "flickr"
+            ],
+            "object": [
+              "coco",
+              "flickr"
+            ],
+            "ocean": [
+              "coco",
+              "flickr"
+            ],
+            "officer": [
+              "coco",
+              "flickr"
+            ],
+            "orange": [
+              "coco",
+              "flickr"
+            ],
+            "other": [
+              "coco",
+              "flickr"
+            ],
+            "outfit": [
+              "coco",
+              "flickr"
+            ],
+            "pant": [
+              "coco",
+              "flickr"
+            ],
+            "paper": [
+              "coco",
+              "flickr"
+            ],
+            "park": [
+              "coco",
+              "flickr"
+            ],
+            "path": [
+              "coco",
+              "flickr"
+            ],
+            "people": [
+              "coco",
+              "flickr"
+            ],
+            "person": [
+              "coco",
+              "flickr"
+            ],
+            "phone": [
+              "coco",
+              "flickr"
+            ],
+            "photo": [
+              "coco",
+              "flickr"
+            ],
+            "picture": [
+              "coco",
+              "flickr"
+            ],
+            "piece": [
+              "coco",
+              "flickr"
+            ],
+            "place": [
+              "coco",
+              "flickr"
+            ],
+            "player": [
+              "coco",
+              "flickr"
+            ],
+            "playing": [
+              "coco",
+              "flickr"
+            ],
+            "pole": [
+              "coco",
+              "flickr"
+            ],
+            "pool": [
+              "coco",
+              "flickr"
+            ],
+            "pose": [
+              "coco",
+              "flickr"
+            ],
+            "race": [
+              "coco",
+              "flickr"
+            ],
+            "red": [
+              "coco",
+              "flickr"
+            ],
+            "restaurant": [
+              "coco",
+              "flickr"
+            ],
+            "ride": [
+              "coco",
+              "flickr"
+            ],
+            "rider": [
+              "coco",
+              "flickr"
+            ],
+            "river": [
+              "coco",
+              "flickr"
+            ],
+            "road": [
+              "coco",
+              "flickr"
+            ],
+            "rock": [
+              "coco",
+              "flickr"
+            ],
+            "roof": [
+              "coco",
+              "flickr"
+            ],
+            "room": [
+              "coco",
+              "flickr"
+            ],
+            "rope": [
+              "coco",
+              "flickr"
+            ],
+            "run": [
+              "coco",
+              "flickr"
+            ],
+            "safety": [
+              "coco",
+              "flickr"
+            ],
+            "sand": [
+              "coco",
+              "flickr"
+            ],
+            "sculpture": [
+              "coco",
+              "flickr"
+            ],
+            "set": [
+              "coco",
+              "flickr"
+            ],
+            "setting": [
+              "coco",
+              "flickr"
+            ],
+            "ship": [
+              "cifar10",
+              "coco"
+            ],
+            "shirt": [
+              "coco",
+              "flickr"
+            ],
+            "shoe": [
+              "coco",
+              "flickr"
+            ],
+            "shop": [
+              "coco",
+              "flickr"
+            ],
+            "shopping": [
+              "coco",
+              "flickr"
+            ],
+            "shore": [
+              "coco",
+              "flickr"
+            ],
+            "short": [
+              "coco",
+              "flickr"
+            ],
+            "shoulder": [
+              "coco",
+              "flickr"
+            ],
+            "show": [
+              "coco",
+              "flickr"
+            ],
+            "side": [
+              "coco",
+              "flickr"
+            ],
+            "sidewalk": [
+              "coco",
+              "flickr"
+            ],
+            "sign": [
+              "coco",
+              "flickr"
+            ],
+            "skateboard": [
+              "coco",
+              "flickr"
+            ],
+            "skirt": [
+              "coco",
+              "flickr"
+            ],
+            "sky": [
+              "coco",
+              "flickr"
+            ],
+            "smile": [
+              "coco",
+              "flickr"
+            ],
+            "snow": [
+              "coco",
+              "flickr"
+            ],
+            "soccer": [
+              "coco",
+              "flickr"
+            ],
+            "stand": [
+              "coco",
+              "flickr"
+            ],
+            "step": [
+              "coco",
+              "flickr"
+            ],
+            "stick": [
+              "coco",
+              "flickr"
+            ],
+            "stone": [
+              "coco",
+              "flickr"
+            ],
+            "store": [
+              "coco",
+              "flickr"
+            ],
+            "street": [
+              "coco",
+              "flickr"
+            ],
+            "structure": [
+              "coco",
+              "flickr"
+            ],
+            "suit": [
+              "coco",
+              "flickr"
+            ],
+            "sunglass": [
+              "coco",
+              "flickr"
+            ],
+            "t": [
+              "coco",
+              "flickr"
+            ],
+            "table": [
+              "coco",
+              "flickr"
+            ],
+            "team": [
+              "coco",
+              "flickr"
+            ],
+            "tennis": [
+              "coco",
+              "flickr"
+            ],
+            "tent": [
+              "coco",
+              "flickr"
+            ],
+            "toddler": [
+              "coco",
+              "flickr"
+            ],
+            "tool": [
+              "coco",
+              "flickr"
+            ],
+            "top": [
+              "coco",
+              "flickr"
+            ],
+            "toy": [
+              "coco",
+              "flickr"
+            ],
+            "track": [
+              "coco",
+              "flickr"
+            ],
+            "trail": [
+              "coco",
+              "flickr"
+            ],
+            "train": [
+              "coco",
+              "flickr"
+            ],
+            "tree": [
+              "coco",
+              "flickr"
+            ],
+            "trick": [
+              "coco",
+              "flickr"
+            ],
+            "truck": [
+              "cifar10",
+              "coco"
+            ],
+            "trunk": [
+              "coco",
+              "flickr"
+            ],
+            "type": [
+              "coco",
+              "flickr"
+            ],
+            "umbrella": [
+              "coco",
+              "flickr"
+            ],
+            "uniform": [
+              "coco",
+              "flickr"
+            ],
+            "vehicle": [
+              "coco",
+              "flickr"
+            ],
+            "vest": [
+              "coco",
+              "flickr"
+            ],
+            "view": [
+              "coco",
+              "flickr"
+            ],
+            "wall": [
+              "coco",
+              "flickr"
+            ],
+            "water": [
+              "coco",
+              "flickr"
+            ],
+            "white": [
+              "coco",
+              "flickr"
+            ],
+            "window": [
+              "coco",
+              "flickr"
+            ],
+            "woman": [
+              "coco",
+              "flickr"
+            ],
+            "wood": [
+              "coco",
+              "flickr"
+            ],
+            "work": [
+              "coco",
+              "flickr"
+            ],
+            "worker": [
+              "coco",
+              "flickr"
+            ],
+            "yard": [
+              "coco",
+              "flickr"
+            ]
+          }
+        },
+        "laion400m": {
+          "count_conflicts": {},
+          "duplicates": {
+            "Acadian Flycatcher": [
+              "birdsnap",
+              "cub"
+            ],
+            "American Crow": [
+              "birdsnap",
+              "cub"
+            ],
+            "American Goldfinch": [
+              "birdsnap",
+              "cub"
+            ],
+            "American Pipit": [
+              "birdsnap",
+              "cub"
+            ],
+            "American Redstart": [
+              "birdsnap",
+              "cub"
+            ],
+            "American Three toed Woodpecker": [
+              "birdsnap",
+              "cub"
+            ],
+            "Baltimore Oriole": [
+              "birdsnap",
+              "cub"
+            ],
+            "Barn Swallow": [
+              "birdsnap",
+              "cub"
+            ],
+            "Bay breasted Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Belted Kingfisher": [
+              "birdsnap",
+              "cub"
+            ],
+            "Black Tern": [
+              "birdsnap",
+              "cub"
+            ],
+            "Black and white Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Black billed Cuckoo": [
+              "birdsnap",
+              "cub"
+            ],
+            "Black throated Blue Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Black throated Sparrow": [
+              "birdsnap",
+              "cub"
+            ],
+            "Blue Grosbeak": [
+              "birdsnap",
+              "cub"
+            ],
+            "Blue Jay": [
+              "birdsnap",
+              "cub"
+            ],
+            "Blue headed Vireo": [
+              "birdsnap",
+              "cub"
+            ],
+            "Blue winged Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Boat tailed Grackle": [
+              "birdsnap",
+              "cub"
+            ],
+            "Bobolink": [
+              "birdsnap",
+              "cub"
+            ],
+            "Bohemian Waxwing": [
+              "birdsnap",
+              "cub"
+            ],
+            "Bronzed Cowbird": [
+              "birdsnap",
+              "cub"
+            ],
+            "Brown Creeper": [
+              "birdsnap",
+              "cub"
+            ],
+            "Brown Pelican": [
+              "birdsnap",
+              "cub"
+            ],
+            "Brown Thrasher": [
+              "birdsnap",
+              "cub"
+            ],
+            "Cactus Wren": [
+              "birdsnap",
+              "cub"
+            ],
+            "California Gull": [
+              "birdsnap",
+              "cub"
+            ],
+            "Canada Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Cape May Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Carolina Wren": [
+              "birdsnap",
+              "cub"
+            ],
+            "Caspian Tern": [
+              "birdsnap",
+              "cub"
+            ],
+            "Cedar Waxwing": [
+              "birdsnap",
+              "cub"
+            ],
+            "Cerulean Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Chestnut sided Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Chipping Sparrow": [
+              "birdsnap",
+              "cub"
+            ],
+            "Clay colored Sparrow": [
+              "birdsnap",
+              "cub"
+            ],
+            "Cliff Swallow": [
+              "birdsnap",
+              "cub"
+            ],
+            "Common Raven": [
+              "birdsnap",
+              "cub"
+            ],
+            "Common Tern": [
+              "birdsnap",
+              "cub"
+            ],
+            "Common Yellowthroat": [
+              "birdsnap",
+              "cub"
+            ],
+            "Dark eyed Junco": [
+              "birdsnap",
+              "cub"
+            ],
+            "Downy Woodpecker": [
+              "birdsnap",
+              "cub"
+            ],
+            "Eared Grebe": [
+              "birdsnap",
+              "cub"
+            ],
+            "Eastern Towhee": [
+              "birdsnap",
+              "cub"
+            ],
+            "Evening Grosbeak": [
+              "birdsnap",
+              "cub"
+            ],
+            "Field Sparrow": [
+              "birdsnap",
+              "cub"
+            ],
+            "Fish Crow": [
+              "birdsnap",
+              "cub"
+            ],
+            "Forsters Tern": [
+              "birdsnap",
+              "cub"
+            ],
+            "Fox Sparrow": [
+              "birdsnap",
+              "cub"
+            ],
+            "Gadwall": [
+              "birdsnap",
+              "cub"
+            ],
+            "Glaucous winged Gull": [
+              "birdsnap",
+              "cub"
+            ],
+            "Golden winged Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Grasshopper Sparrow": [
+              "birdsnap",
+              "cub"
+            ],
+            "Gray Catbird": [
+              "birdsnap",
+              "cub"
+            ],
+            "Gray Kingbird": [
+              "birdsnap",
+              "cub"
+            ],
+            "Gray crowned Rosy Finch": [
+              "birdsnap",
+              "cub"
+            ],
+            "Great Crested Flycatcher": [
+              "birdsnap",
+              "cub"
+            ],
+            "Green Jay": [
+              "birdsnap",
+              "cub"
+            ],
+            "Green tailed Towhee": [
+              "birdsnap",
+              "cub"
+            ],
+            "Groove billed Ani": [
+              "birdsnap",
+              "cub"
+            ],
+            "Herring Gull": [
+              "birdsnap",
+              "cub"
+            ],
+            "Hooded Merganser": [
+              "birdsnap",
+              "cub"
+            ],
+            "Hooded Oriole": [
+              "birdsnap",
+              "cub"
+            ],
+            "Hooded Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Horned Grebe": [
+              "birdsnap",
+              "cub"
+            ],
+            "Horned Lark": [
+              "birdsnap",
+              "cub"
+            ],
+            "House Sparrow": [
+              "birdsnap",
+              "cub"
+            ],
+            "House Wren": [
+              "birdsnap",
+              "cub"
+            ],
+            "Indigo Bunting": [
+              "birdsnap",
+              "cub"
+            ],
+            "Lazuli Bunting": [
+              "birdsnap",
+              "cub"
+            ],
+            "Least Flycatcher": [
+              "birdsnap",
+              "cub"
+            ],
+            "Least Tern": [
+              "birdsnap",
+              "cub"
+            ],
+            "Loggerhead Shrike": [
+              "birdsnap",
+              "cub"
+            ],
+            "Louisiana Waterthrush": [
+              "birdsnap",
+              "cub"
+            ],
+            "Magnolia Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Mallard": [
+              "birdsnap",
+              "cub"
+            ],
+            "Marsh Wren": [
+              "birdsnap",
+              "cub"
+            ],
+            "Mourning Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Nashville Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Northern Flicker": [
+              "birdsnap",
+              "cub"
+            ],
+            "Northern Waterthrush": [
+              "birdsnap",
+              "cub"
+            ],
+            "Olive sided Flycatcher": [
+              "birdsnap",
+              "cub"
+            ],
+            "Orange crowned Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Orchard Oriole": [
+              "birdsnap",
+              "cub"
+            ],
+            "Ovenbird": [
+              "birdsnap",
+              "cub"
+            ],
+            "Pacific Loon": [
+              "birdsnap",
+              "cub"
+            ],
+            "Painted Bunting": [
+              "birdsnap",
+              "cub"
+            ],
+            "Palm Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Philadelphia Vireo": [
+              "birdsnap",
+              "cub"
+            ],
+            "Pied billed Grebe": [
+              "birdsnap",
+              "cub"
+            ],
+            "Pigeon Guillemot": [
+              "birdsnap",
+              "cub"
+            ],
+            "Pileated Woodpecker": [
+              "birdsnap",
+              "cub"
+            ],
+            "Pine Grosbeak": [
+              "birdsnap",
+              "cub"
+            ],
+            "Pine Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Prairie Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Prothonotary Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Purple Finch": [
+              "birdsnap",
+              "cub"
+            ],
+            "Red bellied Woodpecker": [
+              "birdsnap",
+              "cub"
+            ],
+            "Red breasted Merganser": [
+              "birdsnap",
+              "cub"
+            ],
+            "Red cockaded Woodpecker": [
+              "birdsnap",
+              "cub"
+            ],
+            "Red eyed Vireo": [
+              "birdsnap",
+              "cub"
+            ],
+            "Red headed Woodpecker": [
+              "birdsnap",
+              "cub"
+            ],
+            "Red winged Blackbird": [
+              "birdsnap",
+              "cub"
+            ],
+            "Ring billed Gull": [
+              "birdsnap",
+              "cub"
+            ],
+            "Rock Wren": [
+              "birdsnap",
+              "cub"
+            ],
+            "Rose breasted Grosbeak": [
+              "birdsnap",
+              "cub"
+            ],
+            "Ruby throated Hummingbird": [
+              "birdsnap",
+              "cub"
+            ],
+            "Rufous Hummingbird": [
+              "birdsnap",
+              "cub"
+            ],
+            "Rusty Blackbird": [
+              "birdsnap",
+              "cub"
+            ],
+            "Sage Thrasher": [
+              "birdsnap",
+              "cub"
+            ],
+            "Scarlet Tanager": [
+              "birdsnap",
+              "cub"
+            ],
+            "Scissor tailed Flycatcher": [
+              "birdsnap",
+              "cub"
+            ],
+            "Seaside Sparrow": [
+              "birdsnap",
+              "cub"
+            ],
+            "Song Sparrow": [
+              "birdsnap",
+              "cub"
+            ],
+            "Summer Tanager": [
+              "birdsnap",
+              "cub"
+            ],
+            "Tennessee Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Tree Swallow": [
+              "birdsnap",
+              "cub"
+            ],
+            "Tropical Kingbird": [
+              "birdsnap",
+              "cub"
+            ],
+            "Vermilion Flycatcher": [
+              "birdsnap",
+              "cub"
+            ],
+            "Vesper Sparrow": [
+              "birdsnap",
+              "cub"
+            ],
+            "Warbling Vireo": [
+              "birdsnap",
+              "cub"
+            ],
+            "Western Grebe": [
+              "birdsnap",
+              "cub"
+            ],
+            "Western Gull": [
+              "birdsnap",
+              "cub"
+            ],
+            "Western Meadowlark": [
+              "birdsnap",
+              "cub"
+            ],
+            "Western Wood Pewee": [
+              "birdsnap",
+              "cub"
+            ],
+            "White breasted Nuthatch": [
+              "birdsnap",
+              "cub"
+            ],
+            "White crowned Sparrow": [
+              "birdsnap",
+              "cub"
+            ],
+            "White eyed Vireo": [
+              "birdsnap",
+              "cub"
+            ],
+            "White throated Sparrow": [
+              "birdsnap",
+              "cub"
+            ],
+            "Winter Wren": [
+              "birdsnap",
+              "cub"
+            ],
+            "Worm eating Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Yellow Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Yellow bellied Flycatcher": [
+              "birdsnap",
+              "cub"
+            ],
+            "Yellow billed Cuckoo": [
+              "birdsnap",
+              "cub"
+            ],
+            "Yellow breasted Chat": [
+              "birdsnap",
+              "cub"
+            ],
+            "Yellow headed Blackbird": [
+              "birdsnap",
+              "cub"
+            ],
+            "Yellow throated Vireo": [
+              "birdsnap",
+              "cub"
+            ],
+            "adult": [
+              "coco",
+              "flickr"
+            ],
+            "air": [
+              "coco",
+              "flickr"
+            ],
+            "airplane": [
+              "cifar10",
+              "coco"
+            ],
+            "area": [
+              "coco",
+              "flickr"
+            ],
+            "arm": [
+              "coco",
+              "flickr"
+            ],
+            "art": [
+              "coco",
+              "flickr"
+            ],
+            "baby": [
+              "coco",
+              "flickr"
+            ],
+            "back": [
+              "coco",
+              "flickr"
+            ],
+            "background": [
+              "coco",
+              "flickr"
+            ],
+            "bag": [
+              "coco",
+              "flickr"
+            ],
+            "ball": [
+              "coco",
+              "flickr"
+            ],
+            "bar": [
+              "coco",
+              "flickr"
+            ],
+            "baseball": [
+              "coco",
+              "flickr"
+            ],
+            "beach": [
+              "coco",
+              "flickr"
+            ],
+            "beer": [
+              "coco",
+              "flickr"
+            ],
+            "bench": [
+              "coco",
+              "flickr"
+            ],
+            "bicycle": [
+              "coco",
+              "flickr"
+            ],
+            "bike": [
+              "coco",
+              "flickr"
+            ],
+            "bird": [
+              "cifar10",
+              "coco"
+            ],
+            "black": [
+              "coco",
+              "flickr"
+            ],
+            "boat": [
+              "coco",
+              "flickr"
+            ],
+            "body": [
+              "coco",
+              "flickr"
+            ],
+            "bowl": [
+              "coco",
+              "flickr"
+            ],
+            "box": [
+              "coco",
+              "flickr"
+            ],
+            "boy": [
+              "coco",
+              "flickr"
+            ],
+            "brick": [
+              "coco",
+              "flickr"
+            ],
+            "building": [
+              "coco",
+              "flickr"
+            ],
+            "business": [
+              "coco",
+              "flickr"
+            ],
+            "cafe": [
+              "coco",
+              "flickr"
+            ],
+            "camera": [
+              "coco",
+              "flickr"
+            ],
+            "cap": [
+              "coco",
+              "flickr"
+            ],
+            "car": [
+              "cifar10",
+              "coco",
+              "flickr"
+            ],
+            "cart": [
+              "coco",
+              "flickr"
+            ],
+            "cat": [
+              "cifar10",
+              "coco"
+            ],
+            "cellphone": [
+              "coco",
+              "flickr"
+            ],
+            "chair": [
+              "coco",
+              "flickr"
+            ],
+            "child": [
+              "coco",
+              "flickr"
+            ],
+            "city": [
+              "coco",
+              "flickr"
+            ],
+            "clothe": [
+              "coco",
+              "flickr"
+            ],
+            "clothing": [
+              "coco",
+              "flickr"
+            ],
+            "coat": [
+              "coco",
+              "flickr"
+            ],
+            "coffee": [
+              "coco",
+              "flickr"
+            ],
+            "competition": [
+              "coco",
+              "flickr"
+            ],
+            "construction": [
+              "coco",
+              "flickr"
+            ],
+            "corner": [
+              "coco",
+              "flickr"
+            ],
+            "costume": [
+              "coco",
+              "flickr"
+            ],
+            "couple": [
+              "coco",
+              "flickr"
+            ],
+            "crowd": [
+              "coco",
+              "flickr"
+            ],
+            "cup": [
+              "coco",
+              "flickr"
+            ],
+            "day": [
+              "coco",
+              "flickr"
+            ],
+            "dirt": [
+              "coco",
+              "flickr"
+            ],
+            "distance": [
+              "coco",
+              "flickr"
+            ],
+            "dog": [
+              "cifar10",
+              "coco",
+              "flickr"
+            ],
+            "door": [
+              "coco",
+              "flickr"
+            ],
+            "dress": [
+              "coco",
+              "flickr"
+            ],
+            "drink": [
+              "coco",
+              "flickr"
+            ],
+            "edge": [
+              "coco",
+              "flickr"
+            ],
+            "equipment": [
+              "coco",
+              "flickr"
+            ],
+            "event": [
+              "coco",
+              "flickr"
+            ],
+            "face": [
+              "coco",
+              "flickr"
+            ],
+            "family": [
+              "coco",
+              "flickr"
+            ],
+            "female": [
+              "coco",
+              "flickr"
+            ],
+            "fence": [
+              "coco",
+              "flickr"
+            ],
+            "field": [
+              "coco",
+              "flickr"
+            ],
+            "flag": [
+              "coco",
+              "flickr"
+            ],
+            "floor": [
+              "coco",
+              "flickr"
+            ],
+            "flower": [
+              "coco",
+              "flickr"
+            ],
+            "food": [
+              "coco",
+              "flickr"
+            ],
+            "foot": [
+              "coco",
+              "flickr"
+            ],
+            "forest": [
+              "coco",
+              "flickr"
+            ],
+            "friend": [
+              "coco",
+              "flickr"
+            ],
+            "front": [
+              "coco",
+              "flickr"
+            ],
+            "game": [
+              "coco",
+              "flickr"
+            ],
+            "gear": [
+              "coco",
+              "flickr"
+            ],
+            "gentleman": [
+              "coco",
+              "flickr"
+            ],
+            "girl": [
+              "coco",
+              "flickr"
+            ],
+            "glass": [
+              "coco",
+              "flickr"
+            ],
+            "grass": [
+              "coco",
+              "flickr"
+            ],
+            "green": [
+              "coco",
+              "flickr"
+            ],
+            "ground": [
+              "coco",
+              "flickr"
+            ],
+            "group": [
+              "coco",
+              "flickr"
+            ],
+            "guy": [
+              "coco",
+              "flickr"
+            ],
+            "hair": [
+              "coco",
+              "flickr"
+            ],
+            "hand": [
+              "coco",
+              "flickr"
+            ],
+            "hat": [
+              "coco",
+              "flickr"
+            ],
+            "head": [
+              "coco",
+              "flickr"
+            ],
+            "helmet": [
+              "coco",
+              "flickr"
+            ],
+            "hill": [
+              "coco",
+              "flickr"
+            ],
+            "home": [
+              "coco",
+              "flickr"
+            ],
+            "horse": [
+              "cifar10",
+              "coco",
+              "flickr"
+            ],
+            "house": [
+              "coco",
+              "flickr"
+            ],
+            "item": [
+              "coco",
+              "flickr"
+            ],
+            "jacket": [
+              "coco",
+              "flickr"
+            ],
+            "jean": [
+              "coco",
+              "flickr"
+            ],
+            "jersey": [
+              "coco",
+              "flickr"
+            ],
+            "jump": [
+              "coco",
+              "flickr"
+            ],
+            "kid": [
+              "coco",
+              "flickr"
+            ],
+            "kitchen": [
+              "coco",
+              "flickr"
+            ],
+            "lady": [
+              "coco",
+              "flickr"
+            ],
+            "lake": [
+              "coco",
+              "flickr"
+            ],
+            "lawn": [
+              "coco",
+              "flickr"
+            ],
+            "leg": [
+              "coco",
+              "flickr"
+            ],
+            "light": [
+              "coco",
+              "flickr"
+            ],
+            "line": [
+              "coco",
+              "flickr"
+            ],
+            "lot": [
+              "coco",
+              "flickr"
+            ],
+            "machine": [
+              "coco",
+              "flickr"
+            ],
+            "male": [
+              "coco",
+              "flickr"
+            ],
+            "man": [
+              "coco",
+              "flickr"
+            ],
+            "market": [
+              "coco",
+              "flickr"
+            ],
+            "metal": [
+              "coco",
+              "flickr"
+            ],
+            "middle": [
+              "coco",
+              "flickr"
+            ],
+            "mother": [
+              "coco",
+              "flickr"
+            ],
+            "motorcycle": [
+              "coco",
+              "flickr"
+            ],
+            "mountain": [
+              "coco",
+              "flickr"
+            ],
+            "mouth": [
+              "coco",
+              "flickr"
+            ],
+            "number": [
+              "coco",
+              "flickr"
+            ],
+            "object": [
+              "coco",
+              "flickr"
+            ],
+            "ocean": [
+              "coco",
+              "flickr"
+            ],
+            "officer": [
+              "coco",
+              "flickr"
+            ],
+            "orange": [
+              "coco",
+              "flickr"
+            ],
+            "other": [
+              "coco",
+              "flickr"
+            ],
+            "outfit": [
+              "coco",
+              "flickr"
+            ],
+            "pant": [
+              "coco",
+              "flickr"
+            ],
+            "paper": [
+              "coco",
+              "flickr"
+            ],
+            "park": [
+              "coco",
+              "flickr"
+            ],
+            "path": [
+              "coco",
+              "flickr"
+            ],
+            "people": [
+              "coco",
+              "flickr"
+            ],
+            "person": [
+              "coco",
+              "flickr"
+            ],
+            "phone": [
+              "coco",
+              "flickr"
+            ],
+            "photo": [
+              "coco",
+              "flickr"
+            ],
+            "picture": [
+              "coco",
+              "flickr"
+            ],
+            "piece": [
+              "coco",
+              "flickr"
+            ],
+            "place": [
+              "coco",
+              "flickr"
+            ],
+            "player": [
+              "coco",
+              "flickr"
+            ],
+            "playing": [
+              "coco",
+              "flickr"
+            ],
+            "pole": [
+              "coco",
+              "flickr"
+            ],
+            "pool": [
+              "coco",
+              "flickr"
+            ],
+            "pose": [
+              "coco",
+              "flickr"
+            ],
+            "race": [
+              "coco",
+              "flickr"
+            ],
+            "red": [
+              "coco",
+              "flickr"
+            ],
+            "restaurant": [
+              "coco",
+              "flickr"
+            ],
+            "ride": [
+              "coco",
+              "flickr"
+            ],
+            "rider": [
+              "coco",
+              "flickr"
+            ],
+            "river": [
+              "coco",
+              "flickr"
+            ],
+            "road": [
+              "coco",
+              "flickr"
+            ],
+            "rock": [
+              "coco",
+              "flickr"
+            ],
+            "roof": [
+              "coco",
+              "flickr"
+            ],
+            "room": [
+              "coco",
+              "flickr"
+            ],
+            "rope": [
+              "coco",
+              "flickr"
+            ],
+            "run": [
+              "coco",
+              "flickr"
+            ],
+            "safety": [
+              "coco",
+              "flickr"
+            ],
+            "sand": [
+              "coco",
+              "flickr"
+            ],
+            "sculpture": [
+              "coco",
+              "flickr"
+            ],
+            "set": [
+              "coco",
+              "flickr"
+            ],
+            "setting": [
+              "coco",
+              "flickr"
+            ],
+            "ship": [
+              "cifar10",
+              "coco"
+            ],
+            "shirt": [
+              "coco",
+              "flickr"
+            ],
+            "shoe": [
+              "coco",
+              "flickr"
+            ],
+            "shop": [
+              "coco",
+              "flickr"
+            ],
+            "shopping": [
+              "coco",
+              "flickr"
+            ],
+            "shore": [
+              "coco",
+              "flickr"
+            ],
+            "short": [
+              "coco",
+              "flickr"
+            ],
+            "shoulder": [
+              "coco",
+              "flickr"
+            ],
+            "show": [
+              "coco",
+              "flickr"
+            ],
+            "side": [
+              "coco",
+              "flickr"
+            ],
+            "sidewalk": [
+              "coco",
+              "flickr"
+            ],
+            "sign": [
+              "coco",
+              "flickr"
+            ],
+            "skateboard": [
+              "coco",
+              "flickr"
+            ],
+            "skirt": [
+              "coco",
+              "flickr"
+            ],
+            "sky": [
+              "coco",
+              "flickr"
+            ],
+            "smile": [
+              "coco",
+              "flickr"
+            ],
+            "snow": [
+              "coco",
+              "flickr"
+            ],
+            "soccer": [
+              "coco",
+              "flickr"
+            ],
+            "stand": [
+              "coco",
+              "flickr"
+            ],
+            "step": [
+              "coco",
+              "flickr"
+            ],
+            "stick": [
+              "coco",
+              "flickr"
+            ],
+            "stone": [
+              "coco",
+              "flickr"
+            ],
+            "store": [
+              "coco",
+              "flickr"
+            ],
+            "street": [
+              "coco",
+              "flickr"
+            ],
+            "structure": [
+              "coco",
+              "flickr"
+            ],
+            "suit": [
+              "coco",
+              "flickr"
+            ],
+            "sunglass": [
+              "coco",
+              "flickr"
+            ],
+            "t": [
+              "coco",
+              "flickr"
+            ],
+            "table": [
+              "coco",
+              "flickr"
+            ],
+            "team": [
+              "coco",
+              "flickr"
+            ],
+            "tennis": [
+              "coco",
+              "flickr"
+            ],
+            "tent": [
+              "coco",
+              "flickr"
+            ],
+            "toddler": [
+              "coco",
+              "flickr"
+            ],
+            "tool": [
+              "coco",
+              "flickr"
+            ],
+            "top": [
+              "coco",
+              "flickr"
+            ],
+            "toy": [
+              "coco",
+              "flickr"
+            ],
+            "track": [
+              "coco",
+              "flickr"
+            ],
+            "trail": [
+              "coco",
+              "flickr"
+            ],
+            "train": [
+              "coco",
+              "flickr"
+            ],
+            "tree": [
+              "coco",
+              "flickr"
+            ],
+            "trick": [
+              "coco",
+              "flickr"
+            ],
+            "truck": [
+              "cifar10",
+              "coco"
+            ],
+            "trunk": [
+              "coco",
+              "flickr"
+            ],
+            "type": [
+              "coco",
+              "flickr"
+            ],
+            "umbrella": [
+              "coco",
+              "flickr"
+            ],
+            "uniform": [
+              "coco",
+              "flickr"
+            ],
+            "vehicle": [
+              "coco",
+              "flickr"
+            ],
+            "vest": [
+              "coco",
+              "flickr"
+            ],
+            "view": [
+              "coco",
+              "flickr"
+            ],
+            "wall": [
+              "coco",
+              "flickr"
+            ],
+            "water": [
+              "coco",
+              "flickr"
+            ],
+            "white": [
+              "coco",
+              "flickr"
+            ],
+            "window": [
+              "coco",
+              "flickr"
+            ],
+            "woman": [
+              "coco",
+              "flickr"
+            ],
+            "wood": [
+              "coco",
+              "flickr"
+            ],
+            "work": [
+              "coco",
+              "flickr"
+            ],
+            "worker": [
+              "coco",
+              "flickr"
+            ],
+            "yard": [
+              "coco",
+              "flickr"
+            ]
+          }
+        },
+        "yfcc15m": {
+          "count_conflicts": {},
+          "duplicates": {
+            "Acadian Flycatcher": [
+              "birdsnap",
+              "cub"
+            ],
+            "American Crow": [
+              "birdsnap",
+              "cub"
+            ],
+            "American Goldfinch": [
+              "birdsnap",
+              "cub"
+            ],
+            "American Pipit": [
+              "birdsnap",
+              "cub"
+            ],
+            "American Redstart": [
+              "birdsnap",
+              "cub"
+            ],
+            "American Three toed Woodpecker": [
+              "birdsnap",
+              "cub"
+            ],
+            "Baltimore Oriole": [
+              "birdsnap",
+              "cub"
+            ],
+            "Barn Swallow": [
+              "birdsnap",
+              "cub"
+            ],
+            "Bay breasted Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Belted Kingfisher": [
+              "birdsnap",
+              "cub"
+            ],
+            "Black Tern": [
+              "birdsnap",
+              "cub"
+            ],
+            "Black and white Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Black billed Cuckoo": [
+              "birdsnap",
+              "cub"
+            ],
+            "Black throated Blue Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Black throated Sparrow": [
+              "birdsnap",
+              "cub"
+            ],
+            "Blue Grosbeak": [
+              "birdsnap",
+              "cub"
+            ],
+            "Blue Jay": [
+              "birdsnap",
+              "cub"
+            ],
+            "Blue headed Vireo": [
+              "birdsnap",
+              "cub"
+            ],
+            "Blue winged Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Boat tailed Grackle": [
+              "birdsnap",
+              "cub"
+            ],
+            "Bobolink": [
+              "birdsnap",
+              "cub"
+            ],
+            "Bohemian Waxwing": [
+              "birdsnap",
+              "cub"
+            ],
+            "Bronzed Cowbird": [
+              "birdsnap",
+              "cub"
+            ],
+            "Brown Creeper": [
+              "birdsnap",
+              "cub"
+            ],
+            "Brown Pelican": [
+              "birdsnap",
+              "cub"
+            ],
+            "Brown Thrasher": [
+              "birdsnap",
+              "cub"
+            ],
+            "Cactus Wren": [
+              "birdsnap",
+              "cub"
+            ],
+            "California Gull": [
+              "birdsnap",
+              "cub"
+            ],
+            "Canada Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Cape May Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Carolina Wren": [
+              "birdsnap",
+              "cub"
+            ],
+            "Caspian Tern": [
+              "birdsnap",
+              "cub"
+            ],
+            "Cedar Waxwing": [
+              "birdsnap",
+              "cub"
+            ],
+            "Cerulean Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Chestnut sided Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Chipping Sparrow": [
+              "birdsnap",
+              "cub"
+            ],
+            "Clay colored Sparrow": [
+              "birdsnap",
+              "cub"
+            ],
+            "Cliff Swallow": [
+              "birdsnap",
+              "cub"
+            ],
+            "Common Raven": [
+              "birdsnap",
+              "cub"
+            ],
+            "Common Tern": [
+              "birdsnap",
+              "cub"
+            ],
+            "Common Yellowthroat": [
+              "birdsnap",
+              "cub"
+            ],
+            "Dark eyed Junco": [
+              "birdsnap",
+              "cub"
+            ],
+            "Downy Woodpecker": [
+              "birdsnap",
+              "cub"
+            ],
+            "Eared Grebe": [
+              "birdsnap",
+              "cub"
+            ],
+            "Eastern Towhee": [
+              "birdsnap",
+              "cub"
+            ],
+            "Evening Grosbeak": [
+              "birdsnap",
+              "cub"
+            ],
+            "Field Sparrow": [
+              "birdsnap",
+              "cub"
+            ],
+            "Fish Crow": [
+              "birdsnap",
+              "cub"
+            ],
+            "Forsters Tern": [
+              "birdsnap",
+              "cub"
+            ],
+            "Fox Sparrow": [
+              "birdsnap",
+              "cub"
+            ],
+            "Gadwall": [
+              "birdsnap",
+              "cub"
+            ],
+            "Glaucous winged Gull": [
+              "birdsnap",
+              "cub"
+            ],
+            "Golden winged Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Grasshopper Sparrow": [
+              "birdsnap",
+              "cub"
+            ],
+            "Gray Catbird": [
+              "birdsnap",
+              "cub"
+            ],
+            "Gray Kingbird": [
+              "birdsnap",
+              "cub"
+            ],
+            "Gray crowned Rosy Finch": [
+              "birdsnap",
+              "cub"
+            ],
+            "Great Crested Flycatcher": [
+              "birdsnap",
+              "cub"
+            ],
+            "Green Jay": [
+              "birdsnap",
+              "cub"
+            ],
+            "Green tailed Towhee": [
+              "birdsnap",
+              "cub"
+            ],
+            "Groove billed Ani": [
+              "birdsnap",
+              "cub"
+            ],
+            "Herring Gull": [
+              "birdsnap",
+              "cub"
+            ],
+            "Hooded Merganser": [
+              "birdsnap",
+              "cub"
+            ],
+            "Hooded Oriole": [
+              "birdsnap",
+              "cub"
+            ],
+            "Hooded Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Horned Grebe": [
+              "birdsnap",
+              "cub"
+            ],
+            "Horned Lark": [
+              "birdsnap",
+              "cub"
+            ],
+            "House Sparrow": [
+              "birdsnap",
+              "cub"
+            ],
+            "House Wren": [
+              "birdsnap",
+              "cub"
+            ],
+            "Indigo Bunting": [
+              "birdsnap",
+              "cub"
+            ],
+            "Lazuli Bunting": [
+              "birdsnap",
+              "cub"
+            ],
+            "Least Flycatcher": [
+              "birdsnap",
+              "cub"
+            ],
+            "Least Tern": [
+              "birdsnap",
+              "cub"
+            ],
+            "Loggerhead Shrike": [
+              "birdsnap",
+              "cub"
+            ],
+            "Louisiana Waterthrush": [
+              "birdsnap",
+              "cub"
+            ],
+            "Magnolia Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Mallard": [
+              "birdsnap",
+              "cub"
+            ],
+            "Marsh Wren": [
+              "birdsnap",
+              "cub"
+            ],
+            "Mourning Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Nashville Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Northern Flicker": [
+              "birdsnap",
+              "cub"
+            ],
+            "Northern Waterthrush": [
+              "birdsnap",
+              "cub"
+            ],
+            "Olive sided Flycatcher": [
+              "birdsnap",
+              "cub"
+            ],
+            "Orange crowned Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Orchard Oriole": [
+              "birdsnap",
+              "cub"
+            ],
+            "Ovenbird": [
+              "birdsnap",
+              "cub"
+            ],
+            "Pacific Loon": [
+              "birdsnap",
+              "cub"
+            ],
+            "Painted Bunting": [
+              "birdsnap",
+              "cub"
+            ],
+            "Palm Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Philadelphia Vireo": [
+              "birdsnap",
+              "cub"
+            ],
+            "Pied billed Grebe": [
+              "birdsnap",
+              "cub"
+            ],
+            "Pigeon Guillemot": [
+              "birdsnap",
+              "cub"
+            ],
+            "Pileated Woodpecker": [
+              "birdsnap",
+              "cub"
+            ],
+            "Pine Grosbeak": [
+              "birdsnap",
+              "cub"
+            ],
+            "Pine Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Prairie Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Prothonotary Warbler": [
+              "birdsnap",
+              "cub"
+            ],
+            "Purple Finch": [
+              "birdsnap",
+              "cub"
+            ],
+            "Red bellied Woodpecker": [
+              "birdsnap",
+              "cub"
+            ],
+            "Red breasted Merganser": [
+              "birdsnap",
+              "cub"
+            ],
+            "Red cockaded Woodpecker": [
+              "birdsnap",
+              "cub"
+            ],
+            "Red eyed Vireo": [
+              "birdsnap",
+              "cub"
+            ],
+            "Red headed Woodpecker": [
+              "birdsnap",
+              "cub"
+            ],
+            "adult": [
+              "coco",
+              "flickr"
+            ],
+            "air": [
+              "coco",
+              "flickr"
+            ],
+            "airplane": [
+              "cifar10",
+              "coco"
+            ],
+            "area": [
+              "coco",
+              "flickr"
+            ],
+            "arm": [
+              "coco",
+              "flickr"
+            ],
+            "art": [
+              "coco",
+              "flickr"
+            ],
+            "baby": [
+              "coco",
+              "flickr"
+            ],
+            "back": [
+              "coco",
+              "flickr"
+            ],
+            "background": [
+              "coco",
+              "flickr"
+            ],
+            "bag": [
+              "coco",
+              "flickr"
+            ],
+            "ball": [
+              "coco",
+              "flickr"
+            ],
+            "bar": [
+              "coco",
+              "flickr"
+            ],
+            "baseball": [
+              "coco",
+              "flickr"
+            ],
+            "beach": [
+              "coco",
+              "flickr"
+            ],
+            "beer": [
+              "coco",
+              "flickr"
+            ],
+            "bench": [
+              "coco",
+              "flickr"
+            ],
+            "bicycle": [
+              "coco",
+              "flickr"
+            ],
+            "bike": [
+              "coco",
+              "flickr"
+            ],
+            "bird": [
+              "cifar10",
+              "coco"
+            ],
+            "black": [
+              "coco",
+              "flickr"
+            ],
+            "boat": [
+              "coco",
+              "flickr"
+            ],
+            "body": [
+              "coco",
+              "flickr"
+            ],
+            "bowl": [
+              "coco",
+              "flickr"
+            ],
+            "box": [
+              "coco",
+              "flickr"
+            ],
+            "boy": [
+              "coco",
+              "flickr"
+            ],
+            "brick": [
+              "coco",
+              "flickr"
+            ],
+            "building": [
+              "coco",
+              "flickr"
+            ],
+            "business": [
+              "coco",
+              "flickr"
+            ],
+            "cafe": [
+              "coco",
+              "flickr"
+            ],
+            "camera": [
+              "coco",
+              "flickr"
+            ],
+            "cap": [
+              "coco",
+              "flickr"
+            ],
+            "car": [
+              "cifar10",
+              "coco",
+              "flickr"
+            ],
+            "cart": [
+              "coco",
+              "flickr"
+            ],
+            "cat": [
+              "cifar10",
+              "coco"
+            ],
+            "cellphone": [
+              "coco",
+              "flickr"
+            ],
+            "chair": [
+              "coco",
+              "flickr"
+            ],
+            "child": [
+              "coco",
+              "flickr"
+            ],
+            "city": [
+              "coco",
+              "flickr"
+            ],
+            "clothe": [
+              "coco",
+              "flickr"
+            ],
+            "clothing": [
+              "coco",
+              "flickr"
+            ],
+            "coat": [
+              "coco",
+              "flickr"
+            ],
+            "coffee": [
+              "coco",
+              "flickr"
+            ],
+            "competition": [
+              "coco",
+              "flickr"
+            ],
+            "construction": [
+              "coco",
+              "flickr"
+            ],
+            "corner": [
+              "coco",
+              "flickr"
+            ],
+            "costume": [
+              "coco",
+              "flickr"
+            ],
+            "couple": [
+              "coco",
+              "flickr"
+            ],
+            "crowd": [
+              "coco",
+              "flickr"
+            ],
+            "cup": [
+              "coco",
+              "flickr"
+            ],
+            "day": [
+              "coco",
+              "flickr"
+            ],
+            "dirt": [
+              "coco",
+              "flickr"
+            ],
+            "distance": [
+              "coco",
+              "flickr"
+            ],
+            "dog": [
+              "cifar10",
+              "coco",
+              "flickr"
+            ],
+            "door": [
+              "coco",
+              "flickr"
+            ],
+            "dress": [
+              "coco",
+              "flickr"
+            ],
+            "drink": [
+              "coco",
+              "flickr"
+            ],
+            "edge": [
+              "coco",
+              "flickr"
+            ],
+            "equipment": [
+              "coco",
+              "flickr"
+            ],
+            "event": [
+              "coco",
+              "flickr"
+            ],
+            "face": [
+              "coco",
+              "flickr"
+            ],
+            "family": [
+              "coco",
+              "flickr"
+            ],
+            "female": [
+              "coco",
+              "flickr"
+            ],
+            "fence": [
+              "coco",
+              "flickr"
+            ],
+            "field": [
+              "coco",
+              "flickr"
+            ],
+            "flag": [
+              "coco",
+              "flickr"
+            ],
+            "floor": [
+              "coco",
+              "flickr"
+            ],
+            "flower": [
+              "coco",
+              "flickr"
+            ],
+            "food": [
+              "coco",
+              "flickr"
+            ],
+            "foot": [
+              "coco",
+              "flickr"
+            ],
+            "forest": [
+              "coco",
+              "flickr"
+            ],
+            "friend": [
+              "coco",
+              "flickr"
+            ],
+            "front": [
+              "coco",
+              "flickr"
+            ],
+            "game": [
+              "coco",
+              "flickr"
+            ],
+            "gear": [
+              "coco",
+              "flickr"
+            ],
+            "gentleman": [
+              "coco",
+              "flickr"
+            ],
+            "girl": [
+              "coco",
+              "flickr"
+            ],
+            "glass": [
+              "coco",
+              "flickr"
+            ],
+            "grass": [
+              "coco",
+              "flickr"
+            ],
+            "green": [
+              "coco",
+              "flickr"
+            ],
+            "ground": [
+              "coco",
+              "flickr"
+            ],
+            "group": [
+              "coco",
+              "flickr"
+            ],
+            "guy": [
+              "coco",
+              "flickr"
+            ],
+            "hair": [
+              "coco",
+              "flickr"
+            ],
+            "hand": [
+              "coco",
+              "flickr"
+            ],
+            "hat": [
+              "coco",
+              "flickr"
+            ],
+            "head": [
+              "coco",
+              "flickr"
+            ],
+            "helmet": [
+              "coco",
+              "flickr"
+            ],
+            "hill": [
+              "coco",
+              "flickr"
+            ],
+            "home": [
+              "coco",
+              "flickr"
+            ],
+            "horse": [
+              "cifar10",
+              "coco",
+              "flickr"
+            ],
+            "house": [
+              "coco",
+              "flickr"
+            ],
+            "item": [
+              "coco",
+              "flickr"
+            ],
+            "jacket": [
+              "coco",
+              "flickr"
+            ],
+            "jean": [
+              "coco",
+              "flickr"
+            ],
+            "jersey": [
+              "coco",
+              "flickr"
+            ],
+            "jump": [
+              "coco",
+              "flickr"
+            ],
+            "kid": [
+              "coco",
+              "flickr"
+            ],
+            "kitchen": [
+              "coco",
+              "flickr"
+            ],
+            "lady": [
+              "coco",
+              "flickr"
+            ],
+            "lake": [
+              "coco",
+              "flickr"
+            ],
+            "lawn": [
+              "coco",
+              "flickr"
+            ],
+            "leg": [
+              "coco",
+              "flickr"
+            ],
+            "light": [
+              "coco",
+              "flickr"
+            ],
+            "line": [
+              "coco",
+              "flickr"
+            ],
+            "lot": [
+              "coco",
+              "flickr"
+            ],
+            "machine": [
+              "coco",
+              "flickr"
+            ],
+            "male": [
+              "coco",
+              "flickr"
+            ],
+            "man": [
+              "coco",
+              "flickr"
+            ],
+            "market": [
+              "coco",
+              "flickr"
+            ],
+            "metal": [
+              "coco",
+              "flickr"
+            ],
+            "middle": [
+              "coco",
+              "flickr"
+            ],
+            "mother": [
+              "coco",
+              "flickr"
+            ],
+            "motorcycle": [
+              "coco",
+              "flickr"
+            ],
+            "mountain": [
+              "coco",
+              "flickr"
+            ],
+            "mouth": [
+              "coco",
+              "flickr"
+            ],
+            "number": [
+              "coco",
+              "flickr"
+            ],
+            "object": [
+              "coco",
+              "flickr"
+            ],
+            "ocean": [
+              "coco",
+              "flickr"
+            ],
+            "officer": [
+              "coco",
+              "flickr"
+            ],
+            "orange": [
+              "coco",
+              "flickr"
+            ],
+            "other": [
+              "coco",
+              "flickr"
+            ],
+            "outfit": [
+              "coco",
+              "flickr"
+            ],
+            "pant": [
+              "coco",
+              "flickr"
+            ],
+            "paper": [
+              "coco",
+              "flickr"
+            ],
+            "park": [
+              "coco",
+              "flickr"
+            ],
+            "path": [
+              "coco",
+              "flickr"
+            ],
+            "people": [
+              "coco",
+              "flickr"
+            ],
+            "person": [
+              "coco",
+              "flickr"
+            ],
+            "phone": [
+              "coco",
+              "flickr"
+            ],
+            "photo": [
+              "coco",
+              "flickr"
+            ],
+            "picture": [
+              "coco",
+              "flickr"
+            ],
+            "piece": [
+              "coco",
+              "flickr"
+            ],
+            "place": [
+              "coco",
+              "flickr"
+            ],
+            "player": [
+              "coco",
+              "flickr"
+            ],
+            "playing": [
+              "coco",
+              "flickr"
+            ],
+            "pole": [
+              "coco",
+              "flickr"
+            ],
+            "pool": [
+              "coco",
+              "flickr"
+            ],
+            "pose": [
+              "coco",
+              "flickr"
+            ],
+            "race": [
+              "coco",
+              "flickr"
+            ],
+            "red": [
+              "coco",
+              "flickr"
+            ],
+            "restaurant": [
+              "coco",
+              "flickr"
+            ],
+            "ride": [
+              "coco",
+              "flickr"
+            ],
+            "rider": [
+              "coco",
+              "flickr"
+            ],
+            "river": [
+              "coco",
+              "flickr"
+            ],
+            "road": [
+              "coco",
+              "flickr"
+            ],
+            "rock": [
+              "coco",
+              "flickr"
+            ],
+            "roof": [
+              "coco",
+              "flickr"
+            ],
+            "room": [
+              "coco",
+              "flickr"
+            ],
+            "rope": [
+              "coco",
+              "flickr"
+            ],
+            "run": [
+              "coco",
+              "flickr"
+            ],
+            "safety": [
+              "coco",
+              "flickr"
+            ],
+            "sand": [
+              "coco",
+              "flickr"
+            ],
+            "sculpture": [
+              "coco",
+              "flickr"
+            ],
+            "set": [
+              "coco",
+              "flickr"
+            ],
+            "setting": [
+              "coco",
+              "flickr"
+            ],
+            "ship": [
+              "cifar10",
+              "coco"
+            ],
+            "shirt": [
+              "coco",
+              "flickr"
+            ],
+            "shoe": [
+              "coco",
+              "flickr"
+            ],
+            "shop": [
+              "coco",
+              "flickr"
+            ],
+            "shopping": [
+              "coco",
+              "flickr"
+            ],
+            "shore": [
+              "coco",
+              "flickr"
+            ],
+            "short": [
+              "coco",
+              "flickr"
+            ],
+            "shoulder": [
+              "coco",
+              "flickr"
+            ],
+            "show": [
+              "coco",
+              "flickr"
+            ],
+            "side": [
+              "coco",
+              "flickr"
+            ],
+            "sidewalk": [
+              "coco",
+              "flickr"
+            ],
+            "sign": [
+              "coco",
+              "flickr"
+            ],
+            "skateboard": [
+              "coco",
+              "flickr"
+            ],
+            "skirt": [
+              "coco",
+              "flickr"
+            ],
+            "sky": [
+              "coco",
+              "flickr"
+            ],
+            "smile": [
+              "coco",
+              "flickr"
+            ],
+            "snow": [
+              "coco",
+              "flickr"
+            ],
+            "soccer": [
+              "coco",
+              "flickr"
+            ],
+            "stand": [
+              "coco",
+              "flickr"
+            ],
+            "step": [
+              "coco",
+              "flickr"
+            ],
+            "stick": [
+              "coco",
+              "flickr"
+            ],
+            "stone": [
+              "coco",
+              "flickr"
+            ],
+            "store": [
+              "coco",
+              "flickr"
+            ],
+            "street": [
+              "coco",
+              "flickr"
+            ],
+            "structure": [
+              "coco",
+              "flickr"
+            ],
+            "suit": [
+              "coco",
+              "flickr"
+            ],
+            "sunglass": [
+              "coco",
+              "flickr"
+            ],
+            "t": [
+              "coco",
+              "flickr"
+            ],
+            "table": [
+              "coco",
+              "flickr"
+            ],
+            "team": [
+              "coco",
+              "flickr"
+            ],
+            "tennis": [
+              "coco",
+              "flickr"
+            ],
+            "tent": [
+              "coco",
+              "flickr"
+            ],
+            "toddler": [
+              "coco",
+              "flickr"
+            ],
+            "tool": [
+              "coco",
+              "flickr"
+            ],
+            "top": [
+              "coco",
+              "flickr"
+            ],
+            "toy": [
+              "coco",
+              "flickr"
+            ],
+            "track": [
+              "coco",
+              "flickr"
+            ],
+            "trail": [
+              "coco",
+              "flickr"
+            ],
+            "train": [
+              "coco",
+              "flickr"
+            ],
+            "tree": [
+              "coco",
+              "flickr"
+            ],
+            "trick": [
+              "coco",
+              "flickr"
+            ],
+            "truck": [
+              "cifar10",
+              "coco"
+            ],
+            "trunk": [
+              "coco",
+              "flickr"
+            ],
+            "type": [
+              "coco",
+              "flickr"
+            ],
+            "umbrella": [
+              "coco",
+              "flickr"
+            ],
+            "uniform": [
+              "coco",
+              "flickr"
+            ],
+            "vehicle": [
+              "coco",
+              "flickr"
+            ],
+            "vest": [
+              "coco",
+              "flickr"
+            ],
+            "view": [
+              "coco",
+              "flickr"
+            ],
+            "wall": [
+              "coco",
+              "flickr"
+            ],
+            "water": [
+              "coco",
+              "flickr"
+            ],
+            "white": [
+              "coco",
+              "flickr"
+            ],
+            "window": [
+              "coco",
+              "flickr"
+            ],
+            "woman": [
+              "coco",
+              "flickr"
+            ],
+            "wood": [
+              "coco",
+              "flickr"
+            ],
+            "work": [
+              "coco",
+              "flickr"
+            ],
+            "worker": [
+              "coco",
+              "flickr"
+            ],
+            "yard": [
+              "coco",
+              "flickr"
+            ]
+          }
+        }
+      },
+      "group_disagreements": {},
+      "not_shared": {
+        "cc12m": [
+          "Basketball Dunk",
+          "Bench Press",
+          "Biking",
+          "Billiards",
+          "Blow Dry Hair",
+          "Blowing Candles",
+          "Body Weight Squats",
+          "Bowling",
+          "Boxing Punching Bag",
+          "Boxing Speed Bag",
+          "Breast Stroke",
+          "Brushing Teeth",
+          "Clean And Jerk",
+          "Cliff Diving",
+          "Cricket Bowling",
+          "Cricket Shot",
+          "Cutting In Kitchen",
+          "DC-10",
+          "DC-3",
+          "DC-6",
+          "DC-8",
+          "DC-9-30",
+          "DH-82",
+          "DHC-1",
+          "DHC-6",
+          "DHC-8-100",
+          "DHC-8-300",
+          "DR-400",
+          "Diving",
+          "Dornier 328",
+          "Drumming",
+          "E-170",
+          "E-190",
+          "E-195",
+          "EMB-120",
+          "ERJ 135",
+          "ERJ 145",
+          "Embraer Legacy 600",
+          "Eurofighter Typhoon",
+          "F-16A/B",
+          "F/A-18",
+          "Falcon 2000",
+          "Falcon 900",
+          "Fencing",
+          "Field Hockey Penalty",
+          "Floor Gymnastics",
+          "Fokker 100",
+          "Fokker 50",
+          "Fokker 70",
+          "Frisbee Catch",
+          "Front Crawl",
+          "Global Express",
+          "Golf Swing",
+          "Gulfstream IV",
+          "Gulfstream V",
+          "Haircut",
+          "Hammer Throw",
+          "Hammering",
+          "Handstand Pushups",
+          "Handstand Walking",
+          "Hawk T1",
+          "Head Massage",
+          "High Jump",
+          "Horse Race",
+          "Horse Riding",
+          "Hula Hoop",
+          "Ice Dancing",
+          "Il-76",
+          "Javelin Throw",
+          "Juggling Balls",
+          "Jump Rope",
+          "Jumping Jack",
+          "Kayaking",
+          "Knitting",
+          "L-1011",
+          "Long Jump",
+          "Lunges",
+          "MD-11",
+          "MD-80",
+          "MD-87",
+          "MD-90",
+          "Metroliner",
+          "Military Parade",
+          "Mixing",
+          "Model B200",
+          "Mopping Floor",
+          "Nunchucks",
+          "PA-28",
+          "Parallel Bars",
+          "Pizza Tossing",
+          "Playing Cello",
+          "Playing Daf",
+          "Playing Dhol",
+          "Playing Flute",
+          "Playing Guitar",
+          "Playing Piano",
+          "Playing Sitar",
+          "Playing Tabla",
+          "Playing Violin",
+          "Pole Vault",
+          "Pommel Horse",
+          "Pull Ups",
+          "Punch",
+          "Push Ups",
+          "Rafting",
+          "Red tailed Hawk",
+          "Red throated Loon",
+          "Reddish Egret",
+          "Redhead",
+          "Ring necked Duck",
+          "Ring necked Pheasant",
+          "Rock Climbing Indoor",
+          "Rock Pigeon",
+          "Rock Ptarmigan",
+          "Rock Sandpiper",
+          "Rope Climbing",
+          "Roseate Tern",
+          "Rosss Goose",
+          "Rough legged Hawk",
+          "Rowing",
+          "Royal Tern",
+          "Ruby crowned Kinglet",
+          "Ruddy Duck",
+          "Ruddy Turnstone",
+          "Ruffed Grouse",
+          "Rufous crowned Sparrow",
+          "SR-20",
+          "Saab 2000",
+          "Saab 340",
+          "Salsa Spin",
+          "Saltmarsh Sparrow",
+          "Sanderling",
+          "Sandhill Crane",
+          "Sandwich Tern",
+          "Says Phoebe",
+          "Scaled Quail",
+          "Scotts Oriole",
+          "Sedge Wren",
+          "Semipalmated Plover",
+          "Semipalmated Sandpiper",
+          "Sharp shinned Hawk",
+          "Sharp tailed Grouse",
+          "Shaving Beard",
+          "Short billed Dowitcher",
+          "Short eared Owl",
+          "Shotput",
+          "Skate Boarding",
+          "Skiing",
+          "Skijet",
+          "Sky Diving",
+          "Snail Kite",
+          "Snow Bunting",
+          "Snow Goose",
+          "Snowy Egret",
+          "Snowy Owl",
+          "Snowy Plover",
+          "Soccer Juggling",
+          "Soccer Penalty",
+          "Solitary Sandpiper",
+          "Sooty Grouse",
+          "Sora",
+          "Spitfire",
+          "Spotted Owl",
+          "Spotted Sandpiper",
+          "Spotted Towhee",
+          "Spruce Grouse",
+          "Stellers Jay",
+          "Still Rings",
+          "Stilt Sandpiper",
+          "Sumo Wrestling",
+          "Surf Scoter",
+          "Surfbird",
+          "Surfing",
+          "Swainsons Hawk",
+          "Swainsons Thrush",
+          "Swallow tailed Kite",
+          "Swamp Sparrow",
+          "Swing",
+          "Table Tennis Shot",
+          "Tai Chi",
+          "Tennis Swing",
+          "Thayers Gull",
+          "Throw Discus",
+          "Tornado",
+          "Townsends Solitaire",
+          "Townsends Warbler",
+          "Trampoline Jumping",
+          "Tricolored Heron",
+          "Trumpeter Swan",
+          "Tu-134",
+          "Tu-154",
+          "Tufted Titmouse",
+          "Tundra Swan",
+          "Turkey Vulture",
+          "Typing",
+          "Uneven Bars",
+          "Upland Sandpiper",
+          "Varied Thrush",
+          "Veery",
+          "Verdin",
+          "Violet green Swallow",
+          "Virginia Rail",
+          "Volleyball Spiking",
+          "Walking With Dog",
+          "Wall Pushups",
+          "Wandering Tattler",
+          "Western Bluebird",
+          "Western Kingbird",
+          "Western Sandpiper",
+          "Western Screech Owl",
+          "Western Scrub Jay",
+          "Western Tanager",
+          "Whimbrel",
+          "White Ibis",
+          "White faced Ibis",
+          "White headed Woodpecker",
+          "White rumped Sandpiper",
+          "White tailed Hawk",
+          "White tailed Kite",
+          "White tailed Ptarmigan",
+          "White throated Swift",
+          "White winged Crossbill",
+          "White winged Dove",
+          "White winged Scoter",
+          "Wild Turkey",
+          "Willet",
+          "Williamsons Sapsucker",
+          "Willow Flycatcher",
+          "Willow Ptarmigan",
+          "Wilsons Phalarope",
+          "Wilsons Plover",
+          "Wilsons Snipe",
+          "Wilsons Warbler",
+          "Wood Stork",
+          "Wood Thrush",
+          "Wrentit",
+          "Writing On Board",
+          "Yak-42",
+          "Yellow bellied Sapsucker",
+          "Yellow billed Magpie",
+          "Yellow crowned Night Heron",
+          "Yellow eyed Junco",
+          "Yellow rumped Warbler",
+          "Yellow throated Warbler",
+          "Yo Yo",
+          "Zone tailed Hawk"
+        ],
+        "laion400m": [
+          "Basketball Dunk",
+          "Bench Press",
+          "Biking",
+          "Billiards",
+          "Blow Dry Hair",
+          "Blowing Candles",
+          "Body Weight Squats",
+          "Bowling",
+          "Boxing Punching Bag",
+          "Boxing Speed Bag",
+          "Breast Stroke",
+          "Brushing Teeth",
+          "Clean And Jerk",
+          "Cliff Diving",
+          "Cricket Bowling",
+          "Cricket Shot",
+          "Cutting In Kitchen",
+          "DC-10",
+          "DC-3",
+          "DC-6",
+          "DC-8",
+          "DC-9-30",
+          "DH-82",
+          "DHC-1",
+          "DHC-6",
+          "DHC-8-100",
+          "DHC-8-300",
+          "DR-400",
+          "Diving",
+          "Dornier 328",
+          "Drumming",
+          "E-170",
+          "E-190",
+          "E-195",
+          "EMB-120",
+          "ERJ 135",
+          "ERJ 145",
+          "Embraer Legacy 600",
+          "Eurofighter Typhoon",
+          "F-16A/B",
+          "F/A-18",
+          "Falcon 2000",
+          "Falcon 900",
+          "Fencing",
+          "Field Hockey Penalty",
+          "Floor Gymnastics",
+          "Fokker 100",
+          "Fokker 50",
+          "Fokker 70",
+          "Frisbee Catch",
+          "Front Crawl",
+          "Global Express",
+          "Golf Swing",
+          "Gulfstream IV",
+          "Gulfstream V",
+          "Haircut",
+          "Hammer Throw",
+          "Hammering",
+          "Handstand Pushups",
+          "Handstand Walking",
+          "Hawk T1",
+          "Head Massage",
+          "High Jump",
+          "Horse Race",
+          "Horse Riding",
+          "Hula Hoop",
+          "Ice Dancing",
+          "Il-76",
+          "Javelin Throw",
+          "Juggling Balls",
+          "Jump Rope",
+          "Jumping Jack",
+          "Kayaking",
+          "Knitting",
+          "L-1011",
+          "Long Jump",
+          "Lunges",
+          "MD-11",
+          "MD-80",
+          "MD-87",
+          "MD-90",
+          "Metroliner",
+          "Military Parade",
+          "Mixing",
+          "Model B200",
+          "Mopping Floor",
+          "Nunchucks",
+          "PA-28",
+          "Parallel Bars",
+          "Pizza Tossing",
+          "Playing Cello",
+          "Playing Daf",
+          "Playing Dhol",
+          "Playing Flute",
+          "Playing Guitar",
+          "Playing Piano",
+          "Playing Sitar",
+          "Playing Tabla",
+          "Playing Violin",
+          "Pole Vault",
+          "Pommel Horse",
+          "Pull Ups",
+          "Punch",
+          "Push Ups",
+          "Rafting",
+          "Red tailed Hawk",
+          "Red throated Loon",
+          "Reddish Egret",
+          "Redhead",
+          "Ring necked Duck",
+          "Ring necked Pheasant",
+          "Rock Climbing Indoor",
+          "Rock Pigeon",
+          "Rock Ptarmigan",
+          "Rock Sandpiper",
+          "Rope Climbing",
+          "Roseate Tern",
+          "Rosss Goose",
+          "Rough legged Hawk",
+          "Rowing",
+          "Royal Tern",
+          "Ruby crowned Kinglet",
+          "Ruddy Duck",
+          "Ruddy Turnstone",
+          "Ruffed Grouse",
+          "Rufous crowned Sparrow",
+          "SR-20",
+          "Saab 2000",
+          "Saab 340",
+          "Salsa Spin",
+          "Saltmarsh Sparrow",
+          "Sanderling",
+          "Sandhill Crane",
+          "Sandwich Tern",
+          "Says Phoebe",
+          "Scaled Quail",
+          "Scotts Oriole",
+          "Sedge Wren",
+          "Semipalmated Plover",
+          "Semipalmated Sandpiper",
+          "Sharp shinned Hawk",
+          "Sharp tailed Grouse",
+          "Shaving Beard",
+          "Short billed Dowitcher",
+          "Short eared Owl",
+          "Shotput",
+          "Skate Boarding",
+          "Skiing",
+          "Skijet",
+          "Sky Diving",
+          "Snail Kite",
+          "Snow Bunting",
+          "Snow Goose",
+          "Snowy Egret",
+          "Snowy Owl",
+          "Snowy Plover",
+          "Soccer Juggling",
+          "Soccer Penalty",
+          "Solitary Sandpiper",
+          "Sooty Grouse",
+          "Sora",
+          "Spitfire",
+          "Spotted Owl",
+          "Spotted Sandpiper",
+          "Spotted Towhee",
+          "Spruce Grouse",
+          "Stellers Jay",
+          "Still Rings",
+          "Stilt Sandpiper",
+          "Sumo Wrestling",
+          "Surf Scoter",
+          "Surfbird",
+          "Surfing",
+          "Swainsons Hawk",
+          "Swainsons Thrush",
+          "Swallow tailed Kite",
+          "Swamp Sparrow",
+          "Swing",
+          "Table Tennis Shot",
+          "Tai Chi",
+          "Tennis Swing",
+          "Thayers Gull",
+          "Throw Discus",
+          "Tornado",
+          "Townsends Solitaire",
+          "Townsends Warbler",
+          "Trampoline Jumping",
+          "Tricolored Heron",
+          "Trumpeter Swan",
+          "Tu-134",
+          "Tu-154",
+          "Tufted Titmouse",
+          "Tundra Swan",
+          "Turkey Vulture",
+          "Typing",
+          "Uneven Bars",
+          "Upland Sandpiper",
+          "Varied Thrush",
+          "Veery",
+          "Verdin",
+          "Violet green Swallow",
+          "Virginia Rail",
+          "Volleyball Spiking",
+          "Walking With Dog",
+          "Wall Pushups",
+          "Wandering Tattler",
+          "Western Bluebird",
+          "Western Kingbird",
+          "Western Sandpiper",
+          "Western Screech Owl",
+          "Western Scrub Jay",
+          "Western Tanager",
+          "Whimbrel",
+          "White Ibis",
+          "White faced Ibis",
+          "White headed Woodpecker",
+          "White rumped Sandpiper",
+          "White tailed Hawk",
+          "White tailed Kite",
+          "White tailed Ptarmigan",
+          "White throated Swift",
+          "White winged Crossbill",
+          "White winged Dove",
+          "White winged Scoter",
+          "Wild Turkey",
+          "Willet",
+          "Williamsons Sapsucker",
+          "Willow Flycatcher",
+          "Willow Ptarmigan",
+          "Wilsons Phalarope",
+          "Wilsons Plover",
+          "Wilsons Snipe",
+          "Wilsons Warbler",
+          "Wood Stork",
+          "Wood Thrush",
+          "Wrentit",
+          "Writing On Board",
+          "Yak-42",
+          "Yellow bellied Sapsucker",
+          "Yellow billed Magpie",
+          "Yellow crowned Night Heron",
+          "Yellow eyed Junco",
+          "Yellow rumped Warbler",
+          "Yellow throated Warbler",
+          "Yo Yo",
+          "Zone tailed Hawk"
+        ],
+        "yfcc15m": []
+      }
+    },
+    "counts_dir": "data\\counts",
+    "counts_revision": "11ef009f9d0d9c0d190b4ede58e07d378ef79d32",
+    "datasets": [
+      "birdsnap",
+      "cifar10",
+      "coco",
+      "cub",
+      "dtd",
+      "eurosat",
+      "fgvcaircraft",
+      "flickr",
+      "ucf101"
+    ],
+    "device": "cuda",
+    "embedding_caches": {
+      "b32-laion400m-e32": "cache\\b32-laion400m-e32\\concepts-photo-8b94c71ad94c2ae925ca.npz",
+      "rn50-cc12m": "cache\\rn50-cc12m\\concepts-photo-8b94c71ad94c2ae925ca.npz",
+      "rn50-yfcc15m": "cache\\rn50-yfcc15m\\concepts-photo-8b94c71ad94c2ae925ca.npz"
+    },
+    "group_corpus": "laion400m",
+    "group_sizes": {
+      "birdsnap": 257,
+      "cifar10": 10,
+      "coco": 499,
+      "cub": 200,
+      "dtd": 47,
+      "eurosat": 10,
+      "fgvcaircraft": 52,
+      "flickr": 230,
+      "ucf101": 8
+    },
+    "method": "ridge",
+    "scheme": "logo",
+    "template": "photo"
+  },
+  "metrics": {
+    "bootstrap_samples": [
+      0.07460727559717226,
+      0.06065382179500656,
+      0.019852705479607602,
+      0.04687971411820932,
+      0.03742239466705166,
+      0.08310529309904699,
+      0.05734454878599088,
+      0.04730044669721134,
+      0.027320185615981818,
+      0.061522679157525684,
+      0.058085538010151205,
+      0.042612778146512736,
+      0.059842722058802256,
+      0.08180316349220276,
+      0.044320573182545286,
+      0.058825842248491994,
+      0.057266010842572435,
+      0.08852334392748479,
+      0.0506899884378913,
+      0.027971956198232062,
+      0.0483611181311826,
+      0.04081314785063339,
+      0.06583782931617246,
+      0.07235861374515759,
+      0.06575855354246421,
+      0.04756870372072036,
+      0.10427244204555278,
+      0.04564070431113304,
+      0.04123761302869544,
+      0.03481461224286486,
+      0.08302734043364346,
+      0.027284899357081838,
+      0.07971387845947364,
+      0.07658912073448723,
+      0.0488089329589384,
+      0.06544878356301237,
+      0.062062863335625884,
+      0.058367939209191366,
+      0.0447438951140757,
+      0.02582308836007985,
+      0.0681649425976015,
+      0.1146667356330314,
+      0.03607848313399248,
+      0.04409091400556264,
+      0.06756115528978585,
+      0.04482398876696114,
+      0.0635394922443206,
+      0.1006796427391147,
+      0.06964164239270257,
+      0.07660466293769763,
+      0.03885469431591865,
+      0.0789833949923184,
+      0.06406092428889826,
+      0.0571707864070794,
+      0.07991009997988643,
+      0.07631753146112,
+      0.062206221486485025,
+      0.04449618889820889,
+      0.07024013221363318,
+      0.05672058240849637,
+      0.05818949689664271,
+      0.05752263663587481,
+      0.09447590897246749,
+      0.06744424270694599,
+      0.03278555887902351,
+      0.040346025535085206,
+      0.0075743428024585,
+      0.046837393494618185,
+      0.06492292445122341,
+      0.06572243474957312,
+      0.04753930933161388,
+      0.03589428026310945,
+      0.07379354779933209,
+      0.06887623445550517,
+      0.05459270078744047,
+      0.033194688262735306,
+      0.0702917686911328,
+      0.04552954929084846,
+      0.03366392995680334,
+      0.03479445555400107,
+      0.020072195218788613,
+      0.05588511032093729,
+      0.08104510194215442,
+      0.038766348435188336,
+      0.07048058323093137,
+      0.0587559977710449,
+      0.08851231116401637,
+      0.05952504522352925,
+      0.06776129229595407,
+      0.047241938810524464,
+      0.041848202313428395,
+      0.05095572569434387,
+      0.06807651942291432,
+      0.04887658941805334,
+      0.04068067337852724,
+      0.04080226492265723,
+      0.07137346063212552,
+      0.026397134071142137,
+      0.05809384364521741,
+      0.05878707916806247,
+      0.021496818076422675,
+      0.032546569037803785,
+      0.07526030104029158,
+      0.048172896977220325,
+      0.09268371275111831,
+      0.024701437505232793,
+      0.07272469867916434,
+      0.006816689168621715,
+      0.051487413548979566,
+      0.03047009546664542,
+      0.05232862575762459,
+      0.02030209221693463,
+      0.02652455531419859,
+      0.07561550733862704,
+      0.057367078096428936,
+      0.03991005213802784,
+      0.03912553042298472,
+      0.07256917716555922,
+      0.07015849698479593,
+      0.04741683844866196,
+      0.0709727110331218,
+      0.06813922310892645,
+      0.0708652936897558,
+      0.09662870458739675,
+      0.03953503302225947,
+      0.03653318675971473,
+      0.06403153442865095,
+      0.0779726460476246,
+      0.03908367552959571,
+      0.036715814214418885,
+      0.07806028438766077,
+      0.08815229038389621,
+      0.07935614003607636,
+      0.04482396715514406,
+      0.054964136646476563,
+      0.04992283606129727,
+      0.05731634103898953,
+      0.022932181167581833,
+      0.02962787077608786,
+      0.05077005495715711,
+      0.050330513531561705,
+      0.05592730977240426,
+      0.06199140043508869,
+      0.016411518052749874,
+      0.061028749182110875,
+      0.04938872628692981,
+      0.08268371977802466,
+      0.07046478757293043,
+      0.029044139607554476,
+      0.08442883739417398,
+      0.013550855031063264,
+      0.046425893698334664,
+      0.09150338317693216,
+      0.08950741821115482,
+      0.0355793477726537,
+      0.05208623266286089,
+      0.06744456238767263,
+      0.07288136494164138,
+      0.05477912393275153,
+      0.02521024833505847,
+      0.06616313810252406,
+      0.05019801831012824,
+      0.08122595713445557,
+      0.026020252561255952,
+      0.06571573137260361,
+      0.05392580141503833,
+      0.07158064063573225,
+      0.02331723463810892,
+      0.05313499207518063,
+      0.044493471145933355,
+      0.07352624513493175,
+      0.09273596459912914,
+      0.0375187417287739,
+      0.05641620735846867,
+      0.07505844213662818,
+      0.016673594840175526,
+      0.08333334743213561,
+      0.09563498681601207,
+      0.0517447869800601,
+      0.05399341913017813,
+      0.08948887371377834,
+      0.05916102503590981,
+      0.07296802534407282,
+      0.10381562152420229,
+      0.03756380209946636,
+      0.06319120941202716,
+      0.03857996943394085,
+      0.05809510544856317,
+      0.04417932585097889,
+      0.07795273132304356,
+      0.0346719246142565,
+      0.03520500728481188,
+      0.04633343875022572,
+      0.07098402342598154,
+      0.02764565527132945,
+      0.06872399131605864,
+      0.0958475322183028,
+      0.08099668951083391,
+      0.05125094730096341,
+      0.09064556899806,
+      0.06880271228764612,
+      0.10300582040429224,
+      0.05693755185337229,
+      0.047485757363626396,
+      0.08941893419358721,
+      0.047195978093517665,
+      0.023630229096219174,
+      0.029468404653135855,
+      0.07957037154839358,
+      0.03979151463867653,
+      0.06738885443880191,
+      0.04936037764911988,
+      0.02710766442721141,
+      0.06241179393405322,
+      0.08672785514454745,
+      0.03876624044853072,
+      0.08755064749451019,
+      0.05933768399045192,
+      0.05718619394657121,
+      0.10303897442162957,
+      0.08189196351444541,
+      0.03216784207826953,
+      0.050205119145091376,
+      0.06037678081663278,
+      0.04329934834508761,
+      -0.0034359424592189103,
+      0.07198621784847464,
+      0.02478993216592229,
+      0.057490044776186244,
+      0.05816452573378597,
+      0.08849314284612286,
+      0.051235747057137404,
+      0.04859225485742724,
+      0.04840463615976601,
+      0.08349573128013368,
+      0.057931644174243485,
+      0.05464901982105716,
+      0.07114612011535709,
+      0.08453581237994867,
+      0.09019887561911938,
+      0.058663659351343156,
+      0.05983673608486595,
+      0.03532543569419333,
+      0.05844536565428743,
+      0.015036454685355527,
+      0.07201315494072008,
+      0.04487470155404774,
+      0.058500711499254815,
+      0.043356573232170625,
+      0.10536369617752375,
+      0.07563992627510907,
+      0.052324517746804605,
+      0.051564697388796404,
+      0.05564518064152724,
+      0.06283545823058412,
+      0.06231645272992217,
+      0.06727642863423405,
+      0.03895157370976987,
+      0.05510026815159397,
+      0.04796860546636156,
+      0.07979640362500273,
+      0.046177333051972025,
+      0.056958305002187265,
+      0.0656731470070594,
+      0.049312353245987095,
+      0.08871099477471675,
+      0.08693658815063982,
+      0.05798227508648479,
+      0.06246226284015047,
+      0.046894709041119476,
+      0.06385827910111971,
+      0.08222238526018222,
+      0.0737443110786114,
+      0.034416752028785275,
+      0.033395543126351485,
+      0.0865954002198629,
+      0.06411150701630497,
+      0.09322036955707294,
+      0.07962048367054658,
+      0.07790852720246791,
+      0.0758447876534126,
+      0.04216432752099464,
+      0.03363663274399031,
+      0.05368913091684782,
+      0.08709632031233613,
+      0.09003313095638563,
+      0.0943010751071395,
+      0.029566695811874044,
+      0.028143629536250686,
+      0.08445236855902355,
+      0.07417417233568654,
+      0.07278915920651124,
+      0.03839353016375263,
+      0.07856043770385301,
+      0.09403466619502412,
+      0.07394138394553929,
+      0.06857776578731195,
+      0.07957393314618152,
+      0.024469104997310087,
+      0.07982944094814229,
+      0.05537008100602195,
+      0.10085177315185115,
+      0.1009934137152407,
+      0.060205010063785036,
+      0.06093389651126535,
+      0.023206910399249825,
+      0.07120853675492947,
+      0.047688309124691686,
+      0.07165120194552163,
+      0.04259955080571609,
+      0.06067335544902322,
+      0.03617272956493883,
+      0.08248382039952062,
+      0.04032807270817729,
+      -0.004904085764180444,
+      0.027488769165044835,
+      0.032379328290371406,
+      0.04079538693534143,
+      0.06772923641495512,
+      0.060668077482570165,
+      0.06712840553610544,
+      0.073959175249869,
+      0.05348935894034579,
+      0.05952531782949971,
+      0.06380307483210773,
+      0.08074882905800251,
+      0.05927904584656904,
+      0.043258898040383575,
+      0.07453368613039715,
+      0.05466695790465628,
+      0.04423617972773669,
+      0.07252131954547691,
+      0.060113274082875146,
+      0.012237339929268232,
+      0.04149016049067089,
+      0.08274972387225821,
+      0.06041309441699533,
+      0.08307240644608238,
+      0.05619696543831712,
+      0.05321844517233362,
+      0.08060728642978349,
+      0.05185513498797581,
+      0.07046891883823825,
+      0.05126448392558636,
+      0.07550044194345129,
+      0.019851799887105948,
+      0.05386379076436032,
+      0.05058984656623103,
+      0.044047707568488526,
+      0.06353990806566426,
+      0.09468107346782889,
+      0.050946013869201,
+      0.056813745623007644,
+      0.06710663137762893,
+      0.07230006422759727,
+      0.023467253543197952,
+      0.07859855336539642,
+      0.06641224971957649,
+      0.04944597791540101,
+      0.0468266816775158,
+      0.06264103865740323,
+      0.12281035333702378,
+      0.08792513763607548,
+      0.05206909237518076,
+      0.04123273061504523,
+      0.06750678231643828,
+      0.06535542926583571,
+      0.03304637656817783,
+      0.08173398961255668,
+      0.0886503400620833,
+      0.10852503488748108,
+      0.06419458633449662,
+      0.0913496164802502,
+      0.008725455977090651,
+      0.05086167620250051,
+      0.04564745073177595,
+      0.043087248602447725,
+      0.038692063879214006,
+      0.08068543673200923,
+      0.03792629510472825,
+      0.07832151511523003,
+      0.03771855444403996,
+      0.08011476705316503,
+      0.0626059425202784,
+      0.06479820944891551,
+      0.050524174824529644,
+      0.049962527244806654,
+      0.07858234549905863,
+      0.06321650600393147,
+      0.07878841807438947,
+      0.04559516033893174,
+      0.07284721525988269,
+      0.05635478324210358,
+      0.04675091704276868,
+      0.058481281649940625,
+      0.07499325678612165,
+      0.06504926858502902,
+      0.07446686627872307,
+      0.04359147604172389,
+      0.08042970806512356,
+      0.06942948243205,
+      0.05433854600974153,
+      0.06818008142209142,
+      0.009513252227369318,
+      0.05104993971773092,
+      0.03193559628025705,
+      0.031418814088752633,
+      0.04982034295014992,
+      0.059295878361630694,
+      0.07835511068466008,
+      0.05707721884351105,
+      0.06635560783919969,
+      0.061568984983109365,
+      0.027367651603089294,
+      0.06657512773667437,
+      0.08096232626077252,
+      0.0402268256613853,
+      0.04220975267879351,
+      0.08974796159053638,
+      0.04543084844742523,
+      0.06662943605201527,
+      0.05923532617480226,
+      0.07077486051659315,
+      0.06137177496417365,
+      0.0701917432332139,
+      0.05466562969531161,
+      0.08170559145143744,
+      0.06927703245282846,
+      0.06982128736351473,
+      0.05622314603064377,
+      0.08503622146026593,
+      0.053986851873315506,
+      0.05132535483453554,
+      0.054220780195652296,
+      0.06257604015556095,
+      0.061884491174012346,
+      0.06629729691017111,
+      0.032910882500163274,
+      0.06181135112399855,
+      0.09084700612015287,
+      0.052909433658038574,
+      0.033727767997278224,
+      0.05276107377662831,
+      0.038820391926308095,
+      0.029864980823658627,
+      0.06825347176444352,
+      0.05082482434557248,
+      0.09057802238004978,
+      0.05875857999897882,
+      0.07421303914070368,
+      0.07312257499344699,
+      0.023134163783949113,
+      0.059512941275378706,
+      0.05286174063236776,
+      0.07147800203937463,
+      0.06216795807678424,
+      0.07510293527709933,
+      0.03982570878580721,
+      0.07896720297466972,
+      0.07001507488593339,
+      0.030265457399837464,
+      0.08085209179388658,
+      0.08259641269685442,
+      0.07058465306013306,
+      0.0597697384618498,
+      0.0415792658337136,
+      0.06360310150869225,
+      0.04794387974969,
+      0.039169574158182674,
+      0.03494818770597963,
+      0.026966008402942998,
+      0.07262494204216124,
+      0.08165572825870149,
+      0.08288889790234058,
+      0.06013238132388221,
+      0.07430521425539566,
+      0.08580401327323711,
+      0.013948580479894335,
+      0.043879288876459144,
+      0.07116188302311413,
+      0.06860222568163848,
+      0.054995681747411596,
+      0.027250600359824517,
+      0.05834239233769434,
+      0.07602270711982914,
+      0.07191219078060318,
+      0.058778464761118115,
+      0.05333752318741944,
+      0.04894640512882123,
+      0.015073940344272896,
+      0.010970679605200817,
+      0.06739167013989975,
+      0.061393115704157425,
+      0.07301623142547259,
+      0.028608510142381888,
+      0.054765020920328145,
+      0.014230633297654782,
+      0.0564746293261707,
+      0.058458373960450005,
+      0.07763294270386306,
+      0.03491464149326021,
+      0.060133766515330866,
+      0.05414902143531253,
+      0.07290535102491014,
+      0.0674264567236939,
+      0.058506432988160356,
+      0.06788005793891677,
+      0.06357435730251976,
+      0.058173684317844976,
+      0.05124833321450223,
+      0.07440825566569048,
+      0.06530289918916143,
+      0.05310523314775345,
+      0.04918649718062429,
+      0.05054993257747678,
+      0.03713276451824707,
+      0.07168926668686493,
+      0.025904520925990382,
+      0.04609851204329643,
+      0.06339124246975389,
+      0.05504437196162182,
+      0.05110353992563854,
+      0.05528762242831714,
+      0.08316726748302147,
+      0.0711253169945448,
+      0.07671046120722327,
+      0.10206082020179322,
+      0.05832213353997884,
+      0.06527335060001882,
+      0.04388239026563312,
+      0.07580228978399356,
+      0.06626500033369534,
+      0.07533094020666598,
+      0.06182262086637974,
+      0.06901299684844098,
+      0.07365661538223844,
+      0.06396083749493786,
+      0.05256783739764154,
+      0.06086669267501055,
+      0.05309923498846997,
+      0.06469820451378983,
+      0.054940393366482404,
+      0.05526404370614402,
+      0.06745454482405533,
+      0.05656033547189912,
+      0.0678177618847392,
+      0.02748768938811419,
+      0.08445511443370496,
+      0.073940119717462,
+      0.06435348636328575,
+      0.03598918868006554,
+      0.05463614058536187,
+      0.05098036833324898,
+      0.061933377317321736,
+      0.06897731619215902,
+      0.07156178879241468,
+      0.02971819041007029,
+      0.0512401469435933,
+      0.05866869763149227,
+      0.05609727558332858,
+      0.09418272745257039,
+      0.06819554723628138,
+      0.060633255966524996,
+      0.08141075233385339,
+      0.08121572530763496,
+      0.02998458152096406,
+      0.08125445334305309,
+      0.03901057588471618,
+      0.07072516080750721,
+      0.0671376890583617,
+      0.10567717836756013,
+      0.07386305650759348,
+      0.05330655904345566,
+      0.05798643457353819,
+      0.060265838084543166,
+      0.06584892200021503,
+      0.06144348364517796,
+      0.06663562164415437,
+      0.05151456170199323,
+      0.07413373015719898,
+      0.06975984415810943,
+      0.04481016740803734,
+      0.0721166669309107,
+      0.02284159419703069,
+      0.13128305029647855,
+      0.05675107102047425,
+      0.03917584807202651,
+      0.056449046011666226,
+      0.08094409008635717,
+      0.07824452635916448,
+      0.028580911608119042,
+      0.026486192405733744,
+      0.07053452287194584,
+      0.05604325624094475,
+      0.0427819545608594,
+      0.028470891990703906,
+      0.062249775655028816,
+      0.04669138199060402,
+      0.06745725750426967,
+      0.06710677465794601,
+      0.09497657536888854,
+      0.03382552036912667,
+      0.05818104110923433,
+      0.05345795727799349,
+      0.015402568324372368,
+      0.05999368890250861,
+      0.08603650035341559,
+      0.05461636931455627,
+      0.020136491321080308,
+      0.09772956232530267,
+      0.0686263642447027,
+      0.06331630929123261,
+      0.0631397695445915,
+      0.05686499214563176,
+      0.09840035303912295,
+      0.02961498728618267,
+      0.029608418358596733,
+      0.06508957340545646,
+      0.05095004223111488,
+      0.03234732960092071,
+      0.045652487138347714,
+      0.06445537098070256,
+      0.03461492727333243,
+      0.08688225656375181,
+      0.0424650293841109,
+      0.03369411107484291,
+      0.05643496610921056,
+      0.07463894196548512,
+      0.061183940287188154,
+      0.08419207512593918,
+      0.06015855921529334,
+      0.06872446023331943,
+      0.06341073816497583,
+      0.09780656506303084,
+      0.03741109391513259,
+      0.06559040220210138,
+      0.04494553225302361,
+      0.0782677744151209,
+      0.08099223604419883,
+      0.053958400946721746,
+      0.04227784966087511,
+      0.06255682432808463,
+      0.0408847200485854,
+      0.05092793928654776,
+      0.04735529543539291,
+      0.09528362334277599,
+      0.0750663984542132,
+      0.07600162444964348,
+      0.05452122965160172,
+      0.0716749300072243,
+      0.07676089806237107,
+      0.059168506847014635,
+      0.06307871374072838,
+      0.01747013959720939,
+      0.05588382778118167,
+      0.06444246933483169,
+      0.05734886687576998,
+      0.07458116417701138,
+      0.02946401253309719,
+      0.07420440124385641,
+      0.06437302124073183,
+      0.060484838367002525,
+      0.05905180596431478,
+      0.06268321921514167,
+      0.059674598849624616,
+      0.07733449729252134,
+      0.05325922248226775,
+      0.07815800427620442,
+      0.024478400989528387,
+      0.07677742770592991,
+      0.05364553677798517,
+      0.06836838005929874,
+      0.06010190069565488,
+      0.06986727262275227,
+      0.037955077427223094,
+      0.09292513642383232,
+      0.05065174826891572,
+      0.07354077355205418,
+      0.06736339727634996,
+      0.03967147845896635,
+      0.03947368480053737,
+      0.07312556762212041,
+      0.03906318922621435,
+      0.05436972223519965,
+      0.057891768140026945,
+      0.04915885718166457,
+      0.042315972188089634,
+      0.046482593680053336,
+      0.0828928206503598,
+      0.04714304970405753,
+      0.04858639467893644,
+      0.041201266689842586,
+      0.044230907371852535,
+      0.08827653615289563,
+      0.09005482293962883,
+      0.0650828557103893,
+      0.04709102273113036,
+      0.04401924997631118,
+      0.06477029081891128,
+      0.05575393849463062,
+      0.06524872305185242,
+      0.048608626991690274,
+      0.06503293374001493,
+      0.09904403389305683,
+      0.06286618340603381,
+      0.04142574338906768,
+      0.09117798308318995,
+      0.05393430883442468,
+      0.03722338228623753,
+      0.023474750147555984,
+      0.04347133852222526,
+      0.09951690941704855,
+      0.06372262406943624,
+      0.09146024932045013,
+      0.05502584850505024,
+      0.027940911657035716,
+      0.07053673509494054,
+      0.059909660423452915,
+      0.01787341043271279,
+      0.06052505069415984,
+      0.04033042512710608,
+      0.04685001081857726,
+      0.06711229791365433,
+      0.06408918741085329,
+      0.04731602263391327,
+      0.022583368825991657,
+      0.03118911224313678,
+      0.024501225558961504,
+      0.06577521720547813,
+      0.06462039759027247,
+      0.030272762325079916,
+      0.026276658254148905,
+      0.07114612255040706,
+      0.058438066961476465,
+      0.09593663662074306,
+      0.05136124043782622,
+      0.03168897400059542,
+      0.08449493989503731,
+      0.04630605443840116,
+      0.05878986862225216,
+      0.04273119289804156,
+      0.07145094066145719,
+      0.05512928985242088,
+      0.056702783488127295,
+      0.054258273469810825,
+      0.05633321006977893,
+      0.048610167271717575,
+      0.06653765606881426,
+      0.040277561292700936,
+      0.06435650303684692,
+      0.059894400954883686,
+      0.055212794672529764,
+      0.03983905245163183,
+      0.014859941935783078,
+      0.06482078076984327,
+      0.0396934793996451,
+      0.09975970513552856,
+      0.04786164599001308,
+      0.0616409624272386,
+      0.05616301833949211,
+      0.03328348251390739,
+      0.04037261028959832,
+      0.03733780313057852,
+      0.06404887849167654,
+      0.10540399211268964,
+      0.03378141817315122,
+      0.038567971109903565,
+      0.07281595852343248,
+      0.061620748821694216,
+      0.028422289326136052,
+      0.08077633255023045,
+      0.08862656473457742,
+      0.03925219070933639,
+      0.09909770750729957,
+      0.0681685109374719,
+      0.06850106271198922,
+      0.041534609369053815,
+      0.04739946155970426,
+      0.0472132177905813,
+      0.09130432406303768,
+      0.038601652897664374,
+      0.009132739227795783,
+      0.03606515353457701,
+      0.021756669338491325,
+      0.05444462292305424,
+      0.06436660367180436,
+      0.06759795734357102,
+      0.08890794846428701,
+      0.05616926590550986,
+      0.038467096407315354,
+      0.09774107406201932,
+      0.07410891860938706,
+      0.06718968718879992,
+      0.05109560530467433,
+      0.06745674196408363,
+      0.05722259898095483,
+      0.027713269106539762,
+      0.06416749588616255,
+      0.07161729431649111,
+      0.08388076530619223,
+      0.06076575418156063,
+      0.05334887097508095,
+      0.06337563548524927,
+      0.03906119102520422,
+      0.06969942480027894,
+      0.06649384858284993,
+      0.043736619800472804,
+      0.028288832430824695,
+      0.0464699771320283,
+      0.038474391914299244,
+      0.05610689553008463,
+      0.043532917669242666,
+      0.03725089325463771,
+      0.06897607267833167,
+      0.0739386066672035,
+      0.08331633306464759,
+      0.06211940237383945,
+      0.08973467449546552,
+      0.06791897411436087,
+      0.05955651578441279,
+      0.039717905226079014,
+      0.07480032001140458,
+      0.09364232790781224,
+      0.049980622524988416,
+      0.10258648328232428,
+      0.05175522832007967,
+      0.0420133623252269,
+      0.08043346424209888,
+      0.039345922278863965,
+      0.05017140354327376,
+      0.05009346801684195,
+      0.061084872505777016,
+      0.0307625033253508,
+      0.059963564844236816,
+      0.0594899937961435,
+      0.054033442283509925,
+      0.07991725090083554,
+      0.08052104621794909,
+      0.04361394440011307,
+      0.06367070644942951,
+      0.04985088320635006,
+      0.05891625008035209,
+      0.06136033190379481,
+      0.061708665176487654,
+      0.06823373402568012,
+      0.027747277381143742,
+      0.04954589934831646,
+      0.02474259401882431,
+      0.03679442696530694,
+      0.08510070837814984,
+      0.05461195199187649,
+      0.044918957743223825,
+      0.057799478353614986,
+      0.06896726126332298,
+      0.0427518919437066,
+      0.021631374769949696,
+      0.03972110699433612,
+      0.07946008736268542,
+      0.05485382236359304,
+      0.06095564445538476,
+      0.0650519101878052,
+      0.04536511578237637,
+      0.0606793772014545,
+      0.09036381108497088,
+      0.06501902939110663,
+      0.07881781892208348,
+      0.046700161462112866,
+      0.04904142856210425,
+      0.04391674036846954,
+      0.06943449771960025,
+      0.030327770002166965,
+      0.009941604530535164,
+      0.056682134535819995,
+      0.059940778959645113,
+      0.035708402449688925,
+      0.04151589470294392,
+      0.06627098868899653,
+      0.02026066032109447,
+      0.05743185396680833,
+      0.07012908233100215,
+      0.07931341740391623,
+      0.057786352864361956,
+      0.03203485558870517,
+      0.06497431590295585,
+      0.06574212570276777,
+      0.040113252994747495,
+      0.07558589403841748,
+      0.04877459791312888,
+      0.06418262116028994,
+      0.07254966572577223,
+      0.06968057105533937,
+      0.045663498990031026,
+      0.03783036263255632,
+      0.04316423899024585,
+      0.06941960697381741,
+      0.0907240256388776,
+      0.06301509299952224,
+      0.062104288547784214,
+      0.04403623656592773,
+      0.04542123009400051,
+      0.06205517588220971,
+      0.057022039561685084,
+      0.07677594183468142,
+      0.052821028036457635,
+      0.057262334752358646,
+      0.0706509500886236,
+      0.05157747759069972,
+      0.057751464337622266,
+      0.05161457873543729,
+      0.036360634742961584,
+      0.03375970043176996,
+      0.079574857997575,
+      0.055453174950060496,
+      0.07280196561379937,
+      0.042557060919486356,
+      0.09616377935864404,
+      0.054494593670616376,
+      0.07916163012175836,
+      0.06467300821944932,
+      0.03145775897478956,
+      0.058926197277852865,
+      0.06892277264794971,
+      0.05704154732574396,
+      0.03691909008427732,
+      0.019165200158393847,
+      0.09465762589355722,
+      0.0388084348916079,
+      0.051736799551861945,
+      0.01480511040224658,
+      0.06408058575270265,
+      0.07687972245306762,
+      0.06867829679001744,
+      0.06418850462846717,
+      0.05885869356793097,
+      0.06317732262146503,
+      0.032166595255516794,
+      0.06663053347481102,
+      0.05360136810823418,
+      0.0846300324694704,
+      0.10615489883465096,
+      0.07980027969936063,
+      0.06345606215402319,
+      0.08313446800070287,
+      0.06414354056085514,
+      0.1154882022369784,
+      0.06449495202607647,
+      0.0706578338305513,
+      0.023496022043149434,
+      0.04714853282472797,
+      0.03432956813738483,
+      0.07603476486972569,
+      0.04148077745317477,
+      0.07927846168809072,
+      0.05654393390255208,
+      0.07601687854181677,
+      0.07270328671282777,
+      0.04878892671075563,
+      0.0708684993803202,
+      0.07778162279768872,
+      0.08694185096444487,
+      0.062129193748542255,
+      0.08098475616287723,
+      0.03810179236984673,
+      0.07064815532333624,
+      0.07025698712736139,
+      0.07884025762980035,
+      0.014690926294339823,
+      0.08003032233171126,
+      0.052292043991097825,
+      0.07298107593789077,
+      0.061255882923090144,
+      0.034074438311994415,
+      0.03444294150414623,
+      0.06858736450142464,
+      0.020679840625307422,
+      0.05546904903549438,
+      0.09413208047683694,
+      0.04657843443462914,
+      0.07251108138040563,
+      0.06849100774766284,
+      0.04634329150085367,
+      0.02839937712614976,
+      0.08777739405480339,
+      0.07803019800471817,
+      0.04323704276848639,
+      0.03747447722723621,
+      0.04571301759006502,
+      0.03363969965092903,
+      0.09025839038923145,
+      0.028036408445663408,
+      0.066401632478503,
+      0.04842331900199931,
+      0.08126686777786163,
+      0.07815566831206955,
+      0.0321944113522446,
+      0.05173480225655902,
+      0.05061436352660864,
+      0.03469065355844059,
+      0.035105091108469266,
+      0.07826259639239477
+    ],
+    "conditions": [
+      {
+        "detail": "D = 0.059; the lower bound of its 95% interval 0.020 is above 0 (upper 0.098).",
+        "gate": "B",
+        "name": "interval_above_zero",
+        "passed": true
+      },
+      {
+        "detail": "Row rn50-cc12m: maximum 0.385 is at laion400m, not on the diagonal (0.330). Column laion400m: maximum 0.385 is at rn50-cc12m, not on the diagonal (0.292).",
+        "gate": "B",
+        "name": "diagonal_maxima",
+        "passed": false
+      }
+    ],
+    "corpora": [
+      "cc12m",
+      "yfcc15m",
+      "laion400m"
+    ],
+    "interval": [
+      0.01985268283979506,
+      0.09772985011872058
+    ],
+    "interval_level": 0.95,
+    "matrix": [
+      [
+        0.3295810770779233,
+        0.2692976516922945,
+        0.38546928396707975
+      ],
+      [
+        0.2030622249548888,
+        0.3183338277996404,
+        0.3098407461754543
+      ],
+      [
+        0.171962669485198,
+        0.18887808986561092,
+        0.29193635102009236
+      ]
+    ],
+    "models": [
+      "rn50-cc12m",
+      "rn50-yfcc15m",
+      "b32-laion400m-e32"
+    ],
+    "n_resamples": 1000,
+    "note": "Concepts are resampled within groups with the out-of-fold scores held fixed, so fit variance is not resampled.",
+    "passed": false,
+    "per_group": {
+      "b32-laion400m-e32": {
+        "cc12m": {
+          "birdsnap": 0.22393904484818972,
+          "coco": 0.33563672765910835,
+          "cub": 0.2097431901093719,
+          "dtd": -0.00647897261458538,
+          "fgvcaircraft": -0.1716790254014111,
+          "flickr": 0.4406150523105146
+        },
+        "laion400m": {
+          "birdsnap": 0.3842400196178076,
+          "coco": 0.337939203708622,
+          "cub": 0.41341499841569335,
+          "dtd": 0.2716425411997818,
+          "fgvcaircraft": -0.04203395028050207,
+          "flickr": 0.38641529345915143
+        },
+        "yfcc15m": {
+          "birdsnap": 0.2913543296758999,
+          "coco": 0.38716873623572495,
+          "cub": 0.3572846980647207,
+          "dtd": -0.06572119979155801,
+          "fgvcaircraft": -0.38799257665931347,
+          "flickr": 0.5511745516681913
+        }
+      },
+      "rn50-cc12m": {
+        "cc12m": {
+          "birdsnap": 0.14566921890217044,
+          "coco": 0.47517998228409003,
+          "cub": 0.28095260414355533,
+          "dtd": 0.24448204825241568,
+          "fgvcaircraft": 0.2268836318684007,
+          "flickr": 0.6043189770169075
+        },
+        "laion400m": {
+          "birdsnap": 0.33270019561757236,
+          "coco": 0.5061306226911654,
+          "cub": 0.3405557761924982,
+          "dtd": 0.40836252244825255,
+          "fgvcaircraft": 0.35347429078755943,
+          "flickr": 0.37159229606543065
+        },
+        "yfcc15m": {
+          "birdsnap": 0.22834814700233746,
+          "coco": 0.4675391715999898,
+          "cub": 0.36403624917940214,
+          "dtd": 0.1686186504971024,
+          "fgvcaircraft": -0.10060986334144495,
+          "flickr": 0.48785355521638035
+        }
+      },
+      "rn50-yfcc15m": {
+        "cc12m": {
+          "birdsnap": -0.017754073257629063,
+          "coco": 0.41556020254778625,
+          "cub": 0.13783334205257838,
+          "dtd": 0.23813529956874022,
+          "fgvcaircraft": 0.08311578593198837,
+          "flickr": 0.36148279288586865
+        },
+        "laion400m": {
+          "birdsnap": 0.31096988343214366,
+          "coco": 0.4047270444503464,
+          "cub": 0.3307932591602634,
+          "dtd": 0.5091920590856956,
+          "fgvcaircraft": 0.04454267569310207,
+          "flickr": 0.2588195552311747
+        },
+        "yfcc15m": {
+          "birdsnap": 0.1531831634325685,
+          "coco": 0.5167893393330627,
+          "cub": 0.36357904087400983,
+          "dtd": 0.07342771946692832,
+          "fgvcaircraft": 0.3040970370410448,
+          "flickr": 0.49892666665022845
+        }
+      }
+    },
+    "seed": 0,
+    "statistic": 0.05853197427579765
+  },
+  "model_spec": {
+    "b32-laion400m-e32": {
+      "architecture": "ViT-B-32",
+      "filename": "open_clip_model.safetensors",
+      "name": "b32-laion400m-e32",
+      "pretrained_tag": "laion400m_e32",
+      "repo_id": "timm/vit_base_patch32_clip_224.laion400m_e32",
+      "revision": "faf88d716a164f74a5eaf785acf215a1bb7cfccd",
+      "samples_seen": 12800000000
+    },
+    "rn50-cc12m": {
+      "architecture": "RN50-quickgelu",
+      "filename": "open_clip_model.safetensors",
+      "name": "rn50-cc12m",
+      "pretrained_tag": "cc12m",
+      "repo_id": "timm/resnet50_clip.cc12m",
+      "revision": "d72a2fdb0278498f216ca970010d730b95249beb",
+      "samples_seen": 0
+    },
+    "rn50-yfcc15m": {
+      "architecture": "RN50-quickgelu",
+      "filename": "open_clip_model.safetensors",
+      "name": "rn50-yfcc15m",
+      "pretrained_tag": "yfcc15m",
+      "repo_id": "timm/resnet50_clip.yfcc15m",
+      "revision": "c94a9e3bde942b58c1cd13bb0a03d3c1ff4cb056",
+      "samples_seen": 0
+    }
+  },
+  "package_versions": {
+    "clipfam": "0.1.0",
+    "huggingface-hub": "2.5.0",
+    "nltk": "3.10.4",
+    "numpy": "2.5.5",
+    "open-clip-torch": "4.2.2",
+    "pandas": "3.1.1",
+    "pillow": "13.0.0",
+    "pyarrow": "26.0.1",
+    "python": "3.12.6",
+    "scikit-learn": "1.9.1",
+    "scipy": "1.18.1",
+    "torch": "2.14.1+cu130"
+  },
+  "seeds": {
+    "seed": 0
+  }
+}

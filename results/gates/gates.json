@@ -1,0 +1,98 @@
+{
+  "count_kind": null,
+  "git_dirty": false,
+  "git_sha": "9ecfa6c07c08908121db16c6c329b82cc67b0602",
+  "inputs": {
+    "count_kinds": {
+      "specificity": "lowercased",
+      "wordfreq": "integrated_tlemmatized_i0.7"
+    },
+    "device": "cuda",
+    "specificity": "specificity.json",
+    "thresholds": {
+      "bootstrap_resamples": 1000,
+      "interval_level": 0.95,
+      "min_group_size": 20,
+      "min_partial_spearman": 0.15
+    },
+    "wordfreq": "wordfreq.json"
+  },
+  "metrics": {
+    "conditions": [
+      {
+        "detail": "Partial Spearman after all controls 0.354 is at least 0.15.",
+        "gate": "A",
+        "name": "partial_spearman",
+        "passed": true
+      },
+      {
+        "detail": "Direction within-group rho 0.417 exceeds the absolute word frequency within-group rho 0.199.",
+        "gate": "A",
+        "name": "beats_word_frequency",
+        "passed": true
+      },
+      {
+        "detail": "D = 0.059; the lower bound of its 95% interval 0.020 is above 0 (upper 0.098).",
+        "gate": "B",
+        "name": "interval_above_zero",
+        "passed": true
+      },
+      {
+        "detail": "Row rn50-cc12m: maximum 0.385 is at laion400m, not on the diagonal (0.330). Column laion400m: maximum 0.385 is at rn50-cc12m, not on the diagonal (0.292).",
+        "gate": "B",
+        "name": "diagonal_maxima",
+        "passed": false
+      }
+    ],
+    "decision": "move to P3",
+    "reasons": [
+      "Gate B: Row rn50-cc12m: maximum 0.385 is at laion400m, not on the diagonal (0.330). Column laion400m: maximum 0.385 is at rn50-cc12m, not on the diagonal (0.292)."
+    ]
+  },
+  "model_spec": {
+    "b32-laion400m-e32": {
+      "architecture": "ViT-B-32",
+      "filename": "open_clip_model.safetensors",
+      "name": "b32-laion400m-e32",
+      "pretrained_tag": "laion400m_e32",
+      "repo_id": "timm/vit_base_patch32_clip_224.laion400m_e32",
+      "revision": "faf88d716a164f74a5eaf785acf215a1bb7cfccd",
+      "samples_seen": 12800000000
+    },
+    "rn50-cc12m": {
+      "architecture": "RN50-quickgelu",
+      "filename": "open_clip_model.safetensors",
+      "name": "rn50-cc12m",
+      "pretrained_tag": "cc12m",
+      "repo_id": "timm/resnet50_clip.cc12m",
+      "revision": "d72a2fdb0278498f216ca970010d730b95249beb",
+      "samples_seen": 0
+    },
+    "rn50-yfcc15m": {
+      "architecture": "RN50-quickgelu",
+      "filename": "open_clip_model.safetensors",
+      "name": "rn50-yfcc15m",
+      "pretrained_tag": "yfcc15m",
+      "repo_id": "timm/resnet50_clip.yfcc15m",
+      "revision": "c94a9e3bde942b58c1cd13bb0a03d3c1ff4cb056",
+      "samples_seen": 0
+    }
+  },
+  "package_versions": {
+    "clipfam": "0.1.0",
+    "huggingface-hub": "2.5.0",
+    "nltk": "3.10.4",
+    "numpy": "2.5.5",
+    "open-clip-torch": "4.2.2",
+    "pandas": "3.1.1",
+    "pillow": "13.0.0",
+    "pyarrow": "26.0.1",
+    "python": "3.12.6",
+    "scikit-learn": "1.9.1",
+    "scipy": "1.18.1",
+    "torch": "2.14.1+cu130"
+  },
+  "seeds": {
+    "seed": 0
+  }
+}
