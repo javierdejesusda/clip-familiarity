@@ -217,3 +217,18 @@ def test_iter_stimuli_renders_the_grid_lazily_in_order():
         assert dotarrays.png_sha256(image) == dotarrays.png_sha256(
             dotarrays.render(p)
         )
+
+
+def test_item_centers_seed_order_is_seed_cell_replicate():
+    p = _cell(1, 0, 0, "dot", replicate=3)
+    assert p.cell != p.replicate
+    rng = np.random.default_rng([p.seed, p.cell, p.replicate])
+    reach = p.field_radius - p.item_radius
+    distance = reach * np.sqrt(rng.random(dotarrays._BATCH))
+    angle = 2 * math.pi * rng.random(dotarrays._BATCH)
+    middle = dotarrays.IMAGE_SIZE / 2
+    expected = [
+        middle + distance[0] * math.cos(angle[0]),
+        middle + distance[0] * math.sin(angle[0]),
+    ]
+    np.testing.assert_allclose(dotarrays.item_centers(p), [expected])

@@ -1,4 +1,4 @@
-"""Synthetic checks of the number-axis readers, shared axis and transfer."""
+"""Synthetic checks of the number-axis measurements M1 to M6 and the S6 rule."""
 
 import dataclasses
 import itertools
@@ -28,7 +28,16 @@ def _axis(index):
     return np.eye(_DIM)[index]
 
 
-def _images(seed, *, kind="number", direction=_SIGNAL, offset=None):
+def _images(
+    seed,
+    *,
+    kind="number",
+    direction=_SIGNAL,
+    offset=None,
+    amplitude=1.0,
+    clean=(),
+    unit=True,
+):
     rng = np.random.default_rng(seed)
     rows = list(
         itertools.product(range(1, 11), range(3), range(3), _SHAPES, range(2))
@@ -38,19 +47,28 @@ def _images(seed, *, kind="number", direction=_SIGNAL, offset=None):
     log_spacing = np.array([row[2] for row in rows], dtype=float)
     shapes = np.array([row[3] for row in rows])
     cells = np.array([f"{row[1]}-{row[2]}" for row in rows])
-    bases = dict(zip(_SHAPES, 0.5 * rng.normal(size=(3, _DIM)), strict=True))
+    base_rows = 0.5 * rng.normal(size=(3, _DIM))
+    base_rows[:, list(clean)] = 0
+    bases = dict(zip(_SHAPES, base_rows, strict=True))
     x = np.stack([bases[shape] for shape in shapes])
     x += 0.15 * rng.normal(size=x.shape)
     log_n = np.log2(n) - np.log2(n).mean()
     if kind == "number":
-        x += np.outer(log_n, _axis(direction))
+        x += amplitude * np.outer(log_n, _axis(direction))
         x += 0.3 * np.outer(log_size - 1, _axis(_SIZE))
         x += 0.3 * np.outer(log_spacing - 1, _axis(_SPACING))
     elif kind == "area":
         x += 0.5 * np.outer(log_n + log_size - 1, _axis(direction))
     elif kind == "plural":
         x += np.outer(n >= 2, _axis(direction))
-    x = _unit(x)
+    elif kind == "single":
+        x -= 2 * np.outer(n == 1, _axis(direction))
+    elif kind == "per_shape":
+        for i, shape in enumerate(_SHAPES):
+            rows = shapes == shape
+            x[rows] += np.outer(log_n[rows], _axis(3 + i))
+    if unit:
+        x = _unit(x)
     if offset is not None:
         x = x + offset
     return number.Images(x, n, shapes, cells, log_size, log_spacing)
@@ -136,13 +154,15 @@ def test_images_reject_misaligned_arrays():
         )
 
 
-def _captions(seed, *, kind="number", direction=_SIGNAL):
+def _captions(seed, *, kind="number", direction=_SIGNAL, clean=()):
     rng = np.random.default_rng(seed)
     rows = list(itertools.product(range(1, 11), _NOUNS, _FORMATS, range(6)))
     n = np.array([row[0] for row in rows])
     nouns = np.array([row[1] for row in rows])
     groups = np.array([f"{row[1]}|{row[2]}" for row in rows])
     bases = {name: 0.5 * rng.normal(size=_DIM) for name in sorted(set(groups))}
+    for base in bases.values():
+        base[list(clean)] = 0
     x = np.stack([bases[group] for group in groups])
     x += 0.15 * rng.normal(size=x.shape)
     log_n = np.log2(n) - np.log2(n).mean()
@@ -151,6 +171,11 @@ def _captions(seed, *, kind="number", direction=_SIGNAL):
     elif kind == "plural":
         x = np.stack([bases[group] for group in groups])
         x += np.outer(n >= 2, _axis(direction))
+    elif kind == "one_on_top":
+        top = np.where(n == 1, log_n.max() + 1, log_n)
+        x += np.outer(top, _axis(direction))
+    elif kind == "identity":
+        x += np.eye(_DIM)[10 + n - 1]
     return number.Captions(_unit(x), n, groups, nouns)
 
 
@@ -830,3 +855,201 @@ def test_decision_to_dict_is_json_ready():
         "passed": True,
         "detail": data["conditions"][0]["detail"],
     }
+
+
+def test_text_permutation_null_is_centred_on_grouped_noise():
+    captions = _captions(14, kind="none")
+    reader = _text_reader(captions, _controls(captions, 15))
+    band = reader.permutation_band
+    samples = np.array(band.within_group_mean_samples, dtype=float)
+    assert abs(samples.mean()) < 0.05
+    assert band.within_group.mean < 0.2
+
+
+def test_text_permutation_null_is_centred_under_a_planted_signal(
+    shared_text_reader,
+):
+    band = shared_text_reader.permutation_band
+    samples = np.array(band.within_group_mean_samples, dtype=float)
+    assert abs(samples.mean()) < 0.05
+    assert band.within_group.mean < 0.2
+
+
+def test_text_reader_with_no_permutations_has_an_empty_band(shared_captions):
+    reader = number.text_reader(
+        shared_captions,
+        _controls(shared_captions, 61),
+        _CONTROL_NAMES,
+        n_permutations=0,
+    )
+    assert reader.permutation_band == seen.SpearmanBand(
+        None, seen.WithinGroup({}, None), (), ()
+    )
+
+
+def test_scale_without_any_defined_d_prime_reports_no_d_prime_fit():
+    n = np.repeat(np.arange(1, 6), 4)
+    result = number.scale_from_scores(n.astype(float), n, n_resamples=10)
+    assert all(pair[2] is None for pair in result.d_prime)
+    assert result.d_prime_ratio is None
+    assert result.d_prime_difference is None
+    assert result.linear.r2 == pytest.approx(1)
+    json.dumps(result.to_dict(), allow_nan=False)
+
+
+def test_zero_shot_counting_rejects_misaligned_or_repeated_classes():
+    images, classes = _one_hot_images()
+    with pytest.raises(ValueError, match="one class text per count"):
+        number.zero_shot_counting(images, classes[:9], 100.0)
+    with pytest.raises(ValueError, match="distinct"):
+        number.zero_shot_counting(
+            images, classes, 100.0, class_n=(1, 2, 3, 4, 5, 6, 7, 8, 9, 9)
+        )
+
+
+def test_z_scoring_beats_centering_when_image_amplitude_is_smaller():
+    # Bases are zeroed on the count axis so group offsets do not swamp the
+    # per-modality spread that z-scoring corrects.
+    captions = _captions(75, clean=(_SIGNAL,))
+    images = _images(62, amplitude=0.25, clean=(_SIGNAL,))
+    result = _transfer(captions, images, _reader(images))
+    calibration = result.calibration
+    assert result.rho > 0.5
+    assert calibration["centered_zscored"].mae < 0.5
+    assert (
+        calibration["centered_zscored"].mae < calibration["centered"].mae - 0.1
+    )
+
+
+def test_plural_comparison_ignores_a_signal_carried_only_by_n_of_one(
+    shared_captions,
+):
+    images = _images(63, kind="single")
+    result = _transfer(shared_captions, images, _reader(images))
+    assert abs(result.plural.rho) < 0.1
+    assert abs(result.plural.plural_rho) < 0.1
+
+
+def test_text_sensitivity_without_one_drops_captions_at_n_of_one():
+    # Captions at N = 1 sit beyond the largest count on the axis, so they
+    # lower rho_X; leave-one-number-out cannot learn a step at N = 1 alone.
+    captions = _captions(64, kind="one_on_top")
+    reader = _text_reader(captions, _controls(captions, 65))
+    assert reader.within_group_without_one.mean > reader.rho + 0.2
+    assert reader.partial_spearman_without_one > 0.2
+
+
+@pytest.mark.parametrize("name", list(number.FEATURE_AXES))
+def test_axis_test_reports_each_planted_axis_as_nearest(name):
+    images = _images(66)
+    features = np.column_stack(
+        (images.log_n, images.log_size, images.log_spacing)
+    )
+    scores = features @ np.array(number.FEATURE_AXES[name])
+    result = number.axis_test(scores, images, n_resamples=50)
+    assert result.nearest == name
+    assert result.angles[name] == pytest.approx(0, abs=1e-5)
+    assert result.passed == (name == "number")
+
+
+def test_axis_test_does_not_read_a_negated_item_area_as_number():
+    images = _images(67)
+    scores = images.log_n - images.log_size
+    result = number.axis_test(scores, images, n_resamples=50)
+    assert result.nearest == "item_area"
+    assert not result.passed
+
+
+def test_axis_test_fails_an_exact_tie_between_number_and_total_area():
+    images = _images(68)
+    slope = np.array([1 + 1 / np.sqrt(2), 1 / np.sqrt(2), 0.0])
+    features = np.column_stack(
+        (images.log_n, images.log_size, images.log_spacing)
+    )
+    result = number.axis_test(features @ slope, images, n_resamples=50)
+    assert result.angles["number"] == pytest.approx(22.5)
+    assert result.angles["total_area"] == pytest.approx(22.5)
+    assert result.nearest is None
+    assert result.fraction == 0
+    assert not result.passed
+
+
+def test_image_reader_holds_out_whole_shapes():
+    images = _images(71, kind="per_shape", clean=(3, 4, 5), unit=False)
+    ridge = _reader(images).fits["ridge"]
+    assert abs(ridge.rho) < 0.3
+    assert ridge.secondary.mean > 0.8
+
+
+def test_text_reader_holds_out_whole_numbers():
+    captions = _captions(70, kind="identity", clean=tuple(range(10, 20)))
+    reader = _text_reader(captions, _controls(captions, 71))
+    assert abs(reader.rho) < 0.3
+    assert reader.fit.secondary.mean > 0.8
+
+
+def test_zero_shot_counting_applies_the_logit_scale():
+    classes = np.eye(_DIM)[:10]
+    near_one = _unit(classes[0] + 0.9 * classes[9])
+    x = np.stack([near_one] * 20 + [classes[1]] * 20)
+    n = np.repeat([1, 2], 20)
+    zeros = np.zeros(40)
+    images = number.Images(
+        x, n, np.repeat(["dot"], 40), np.repeat(["c"], 40), zeros, zeros
+    )
+    sharp = number.zero_shot_counting(images, classes, 100.0, n_resamples=10)
+    flat = number.zero_shot_counting(images, classes, 1.0, n_resamples=10)
+    assert sharp.spearman == pytest.approx(1)
+    assert flat.spearman == pytest.approx(-1)
+
+
+def test_measurement_constants_are_the_specified_values():
+    assert number.NULL_SAMPLES == 100
+    assert number.ISOTROPIC_PAIRS == 10_000
+    assert number.AXIS_RESAMPLES == 1_000
+    assert number.AXIS_MIN_FRACTION == 0.95
+    assert number.SCALE_RESAMPLES == 1_000
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"text": _text_result(rho=0.30)},
+        {"transfer": _transfer_result(rho=0.30)},
+    ],
+)
+def test_kill_floor_is_inclusive_for_rho_x_and_rho_t(overrides):
+    result = _decide(**overrides)
+    assert "K1" not in result.failed
+    assert "K3" not in result.failed
+    assert result.decision == number.HOLD
+
+
+def test_continue_floors_are_inclusive_at_the_thresholds():
+    result = _decide(
+        reader=_image_result(rho=0.50),
+        text=_text_result(rho=0.50),
+        transfer=_transfer_result(rho=0.50, tau=0.50),
+        openai_transfer=_transfer_result(rho=0.50),
+    )
+    assert result.decision == number.CONTINUE
+
+
+def test_axis_fraction_at_the_minimum_passes_k2_and_k4():
+    result = _decide(
+        reader=_image_result(fraction=0.95),
+        transfer=_transfer_result(fraction=0.95),
+    )
+    assert result.decision == number.CONTINUE
+
+
+def test_stratum_centering_is_a_no_op_for_the_real_text_fit(shared_captions):
+    captions = shared_captions
+    folds = captions.n.astype(str)
+    centered = number._stratum_centered_scores(
+        captions.x, captions.log_n[:, None], captions.groups, folds, 0
+    )[:, 0]
+    plain = seen.out_of_fold_scores(
+        captions.x, captions.log_n, folds, "ridge", "logo"
+    )
+    np.testing.assert_allclose(centered, plain, atol=1e-10)

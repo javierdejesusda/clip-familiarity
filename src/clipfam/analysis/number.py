@@ -1,9 +1,11 @@
-"""Number-axis measurements in both CLIP towers.
+"""Number-axis measurements in both CLIP towers and the pre-registered rule.
 
-The image reader (M1), the text reader (M2), the shared axis (M3) and the
-transfer of the caption-built direction to images (M4). Every direction is
-fit to log2 N and points toward larger N; every rank statistic is a Spearman
-against N, and within-group values are equally weighted group means.
+The image reader (M1), the text reader (M2), the shared axis (M3), the
+transfer of the caption-built direction to images (M4), the form of the count
+scale (M5) and zero-shot counting (M6), then the S6 kill, continue or hold
+rule over M1 to M4. Every direction is fit to log2 N and points toward larger
+N; every rank statistic is a Spearman against N, and within-group values are
+equally weighted group means. M5 and M6 carry no threshold.
 """
 
 import collections
@@ -413,6 +415,26 @@ class TextReader:
         return {**data, "rho": self.rho}
 
 
+def _stratum_centered_scores(
+    x: _arrays.FloatArray,
+    targets: _arrays.FloatArray,
+    strata: _Labels,
+    folds: _Labels,
+    seed: int,
+) -> _arrays.FloatArray:
+    # A permutation within a stratum fixes the stratum's target sum, so with
+    # one count held out each stratum's training mean falls as its test mean
+    # rises. Ridge learns the stratum centroids and the null turns negative.
+    # Centering within each stratum of the training fold removes that link.
+    scores = np.empty_like(targets)
+    for train, test in seen._folds(folds, "logo", 0, seed):
+        fold = targets[train].copy()
+        for rows in _arrays.group_indices(strata[train]).values():
+            fold[rows] -= fold[rows].mean(axis=0)
+        scores[test] = x[test] @ seen._directions(x[train], fold, "ridge").T
+    return scores
+
+
 def _permutation_band(
     x: _arrays.FloatArray,
     log_n: _arrays.FloatArray,
@@ -424,8 +446,10 @@ def _permutation_band(
 ) -> seen.SpearmanBand:
     # seen.permutation_null ties its folds to its strata; the text null
     # folds by number but permutes within noun and format.
+    if n_permutations == 0:
+        return seen.SpearmanBand(None, seen.WithinGroup({}, None), (), ())
     permuted = seen._permuted_targets(log_n, strata, n_permutations, seed)
-    scores = seen._oof_matrix(x, permuted, folds, "ridge", "logo", 0, seed)
+    scores = _stratum_centered_scores(x, permuted, strata, folds, seed)
     return seen._band(scores, permuted, strata, min_size)
 
 
@@ -465,6 +489,9 @@ def text_reader(
         raise ValueError("Control columns must match unique control names")
     log_n = captions.log_n
     folds = captions.n.astype(str)
+    # The real fit needs no stratum centering: every stratum holds the same
+    # counts in every training fold, so centering would subtract one
+    # constant that the ridge intercept absorbs.
     fit, scores = _reader_fit(
         captions.x,
         log_n,
@@ -919,8 +946,9 @@ class Scale:
         power: Positions against N ** k.
         d_prime: (smaller N, larger N, d') for every pair of counts, where
             d' is the difference of means over the root mean variance.
-        d_prime_ratio: d' against log2 of the count ratio.
-        d_prime_difference: d' against the count difference.
+        d_prime_ratio: d' against log2 of the count ratio, or None with
+            fewer than two defined d'.
+        d_prime_difference: d' against the count difference, or None.
     """
 
     n_values: tuple[int, ...]
@@ -929,8 +957,8 @@ class Scale:
     log: LineFit
     power: PowerFit
     d_prime: tuple[tuple[int, int, float | None], ...]
-    d_prime_ratio: LineFit
-    d_prime_difference: LineFit
+    d_prime_ratio: LineFit | None
+    d_prime_difference: LineFit | None
 
     def to_dict(self) -> dict[str, object]:
         """Returns the positions, fits and pairwise d' for JSON."""
@@ -982,8 +1010,10 @@ def _d_prime(
 
 def _d_prime_fit(
     pairs: Sequence[tuple[int, int, float | None]], *, ratio: bool
-) -> LineFit:
+) -> LineFit | None:
     defined = [(i, j, d) for i, j, d in pairs if d is not None]
+    if len(defined) < 2:
+        return None
     small, large, d = (
         np.array(column, dtype=np.float64)
         for column in zip(*defined, strict=True)
@@ -1151,10 +1181,15 @@ def zero_shot_counting(
         softmax-expected count and its axis test. No threshold applies.
 
     Raises:
-        ValueError: An image count has no class text, or the scale is not
+        ValueError: An image count has no class text, the class texts and
+            counts differ in length, a count repeats, or the scale is not
             positive and finite.
     """
     counts = np.asarray(class_n)
+    if len(np.asarray(class_text_x)) != len(counts):
+        raise ValueError("class_text_x must hold one class text per count")
+    if len(set(counts.tolist())) != len(counts):
+        raise ValueError("class_n must hold distinct counts")
     index = {int(value): i for i, value in enumerate(counts)}
     if any(int(value) not in index for value in images.n):
         raise ValueError("Every image count needs a class text")
