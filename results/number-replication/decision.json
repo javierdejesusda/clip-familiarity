@@ -1,0 +1,476 @@
+{
+  "count_kind": null,
+  "git_dirty": false,
+  "git_sha": "464ff0101b4091ea8dd38d8bdd1ccf1c797df1ff",
+  "inputs": {
+    "device": "cuda",
+    "families": {
+      "b16-laion400m-e32": "b16",
+      "b16-openai": "b16",
+      "l14-laion400m-e32": "l14",
+      "l14-openai": "l14",
+      "siglip-b16-webli": "siglip"
+    },
+    "method": "difference_of_means",
+    "models": [
+      "b16-laion400m-e32",
+      "b16-openai",
+      "l14-laion400m-e32",
+      "l14-openai",
+      "siglip-b16-webli"
+    ],
+    "primary_max_n": 10,
+    "steps": [
+      "b16-laion400m-e32.json",
+      "b16-openai.json",
+      "l14-laion400m-e32.json",
+      "l14-openai.json",
+      "siglip-b16-webli.json"
+    ],
+    "thresholds": {
+      "axis_min_fraction": 0.95,
+      "continue_rho": 0.5,
+      "continue_tau": 0.5,
+      "kill_rho": 0.3,
+      "min_passing_families": 2,
+      "min_passing_models": 3
+    }
+  },
+  "metrics": {
+    "conditions": [
+      {
+        "detail": "4 of 5 models survive K1 to K5 (minimum 3).",
+        "gate": "kill",
+        "name": "RK1",
+        "passed": true
+      },
+      {
+        "detail": "4 of 5 models pass all K1 to K5 and C1 to C3 (minimum 3).",
+        "gate": "continue",
+        "name": "RC1_models",
+        "passed": true
+      },
+      {
+        "detail": "Continuing models span 3 of 3 families (b16, l14, siglip; minimum 2).",
+        "gate": "continue",
+        "name": "RC2_families",
+        "passed": true
+      }
+    ],
+    "continuing_families": [
+      "b16",
+      "l14",
+      "siglip"
+    ],
+    "continuing_models": [
+      "b16-laion400m-e32",
+      "l14-laion400m-e32",
+      "l14-openai",
+      "siglip-b16-webli"
+    ],
+    "decision": "continue",
+    "failed": [],
+    "families": {
+      "b16-laion400m-e32": "b16",
+      "b16-openai": "b16",
+      "l14-laion400m-e32": "l14",
+      "l14-openai": "l14",
+      "siglip-b16-webli": "siglip"
+    },
+    "models": {
+      "b16-laion400m-e32": {
+        "conditions": [
+          {
+            "detail": "rho_I and rho_X are at least 0.30 and above their random and permutation q95.",
+            "gate": "kill",
+            "name": "K1",
+            "passed": true
+          },
+          {
+            "detail": "number is nearest for the image reader in 100.0% of resamples.",
+            "gate": "kill",
+            "name": "K2",
+            "passed": true
+          },
+          {
+            "detail": "rho_T is at least 0.30 and above its three bands.",
+            "gate": "kill",
+            "name": "K3",
+            "passed": true
+          },
+          {
+            "detail": "number is nearest for the transferred projection in 100.0% of resamples.",
+            "gate": "kill",
+            "name": "K4",
+            "passed": true
+          },
+          {
+            "detail": "rho_T on N >= 2 exceeds the plural direction's transfer.",
+            "gate": "kill",
+            "name": "K5",
+            "passed": true
+          },
+          {
+            "detail": "rho_I and rho_X are at least 0.50.",
+            "gate": "continue",
+            "name": "C1_readers",
+            "passed": true
+          },
+          {
+            "detail": "rho_T is at least 0.50 and tau at least 0.50.",
+            "gate": "continue",
+            "name": "C2_transfer",
+            "passed": true
+          },
+          {
+            "detail": "c is above 0 and above its three cosine bands.",
+            "gate": "continue",
+            "name": "C3_shared_axis",
+            "passed": true
+          }
+        ],
+        "decision": "continue",
+        "failed": [],
+        "reasons": [
+          "K1: rho_I and rho_X are at least 0.30 and above their random and permutation q95.",
+          "K2: number is nearest for the image reader in 100.0% of resamples.",
+          "K3: rho_T is at least 0.30 and above its three bands.",
+          "K4: number is nearest for the transferred projection in 100.0% of resamples.",
+          "K5: rho_T on N >= 2 exceeds the plural direction's transfer.",
+          "C1_readers: rho_I and rho_X are at least 0.50.",
+          "C2_transfer: rho_T is at least 0.50 and tau at least 0.50.",
+          "C3_shared_axis: c is above 0 and above its three cosine bands."
+        ]
+      },
+      "b16-openai": {
+        "conditions": [
+          {
+            "detail": "rho_X = 0.148 is below 0.30. |rho_X| = 0.148 is at or below the random q95 0.497.",
+            "gate": "kill",
+            "name": "K1",
+            "passed": false
+          },
+          {
+            "detail": "number is nearest for the image reader in 100.0% of resamples.",
+            "gate": "kill",
+            "name": "K2",
+            "passed": true
+          },
+          {
+            "detail": "rho_T is at least 0.30 and above its three bands.",
+            "gate": "kill",
+            "name": "K3",
+            "passed": true
+          },
+          {
+            "detail": "number is nearest for the transferred projection in 100.0% of resamples.",
+            "gate": "kill",
+            "name": "K4",
+            "passed": true
+          },
+          {
+            "detail": "rho_T on N >= 2 exceeds the plural direction's transfer.",
+            "gate": "kill",
+            "name": "K5",
+            "passed": true
+          },
+          {
+            "detail": "rho_X = 0.148 is below 0.50.",
+            "gate": "continue",
+            "name": "C1_readers",
+            "passed": false
+          },
+          {
+            "detail": "rho_T is at least 0.50 and tau at least 0.50.",
+            "gate": "continue",
+            "name": "C2_transfer",
+            "passed": true
+          },
+          {
+            "detail": "c is above 0 and above its three cosine bands.",
+            "gate": "continue",
+            "name": "C3_shared_axis",
+            "passed": true
+          }
+        ],
+        "decision": "kill",
+        "failed": [
+          "K1",
+          "C1_readers"
+        ],
+        "reasons": [
+          "K1: rho_X = 0.148 is below 0.30. |rho_X| = 0.148 is at or below the random q95 0.497.",
+          "C1_readers: rho_X = 0.148 is below 0.50."
+        ]
+      },
+      "l14-laion400m-e32": {
+        "conditions": [
+          {
+            "detail": "rho_I and rho_X are at least 0.30 and above their random and permutation q95.",
+            "gate": "kill",
+            "name": "K1",
+            "passed": true
+          },
+          {
+            "detail": "number is nearest for the image reader in 100.0% of resamples.",
+            "gate": "kill",
+            "name": "K2",
+            "passed": true
+          },
+          {
+            "detail": "rho_T is at least 0.30 and above its three bands.",
+            "gate": "kill",
+            "name": "K3",
+            "passed": true
+          },
+          {
+            "detail": "number is nearest for the transferred projection in 100.0% of resamples.",
+            "gate": "kill",
+            "name": "K4",
+            "passed": true
+          },
+          {
+            "detail": "rho_T on N >= 2 exceeds the plural direction's transfer.",
+            "gate": "kill",
+            "name": "K5",
+            "passed": true
+          },
+          {
+            "detail": "rho_I and rho_X are at least 0.50.",
+            "gate": "continue",
+            "name": "C1_readers",
+            "passed": true
+          },
+          {
+            "detail": "rho_T is at least 0.50 and tau at least 0.50.",
+            "gate": "continue",
+            "name": "C2_transfer",
+            "passed": true
+          },
+          {
+            "detail": "c is above 0 and above its three cosine bands.",
+            "gate": "continue",
+            "name": "C3_shared_axis",
+            "passed": true
+          }
+        ],
+        "decision": "continue",
+        "failed": [],
+        "reasons": [
+          "K1: rho_I and rho_X are at least 0.30 and above their random and permutation q95.",
+          "K2: number is nearest for the image reader in 100.0% of resamples.",
+          "K3: rho_T is at least 0.30 and above its three bands.",
+          "K4: number is nearest for the transferred projection in 100.0% of resamples.",
+          "K5: rho_T on N >= 2 exceeds the plural direction's transfer.",
+          "C1_readers: rho_I and rho_X are at least 0.50.",
+          "C2_transfer: rho_T is at least 0.50 and tau at least 0.50.",
+          "C3_shared_axis: c is above 0 and above its three cosine bands."
+        ]
+      },
+      "l14-openai": {
+        "conditions": [
+          {
+            "detail": "rho_I and rho_X are at least 0.30 and above their random and permutation q95.",
+            "gate": "kill",
+            "name": "K1",
+            "passed": true
+          },
+          {
+            "detail": "number is nearest for the image reader in 100.0% of resamples.",
+            "gate": "kill",
+            "name": "K2",
+            "passed": true
+          },
+          {
+            "detail": "rho_T is at least 0.30 and above its three bands.",
+            "gate": "kill",
+            "name": "K3",
+            "passed": true
+          },
+          {
+            "detail": "number is nearest for the transferred projection in 100.0% of resamples.",
+            "gate": "kill",
+            "name": "K4",
+            "passed": true
+          },
+          {
+            "detail": "rho_T on N >= 2 exceeds the plural direction's transfer.",
+            "gate": "kill",
+            "name": "K5",
+            "passed": true
+          },
+          {
+            "detail": "rho_I and rho_X are at least 0.50.",
+            "gate": "continue",
+            "name": "C1_readers",
+            "passed": true
+          },
+          {
+            "detail": "rho_T is at least 0.50 and tau at least 0.50.",
+            "gate": "continue",
+            "name": "C2_transfer",
+            "passed": true
+          },
+          {
+            "detail": "c is above 0 and above its three cosine bands.",
+            "gate": "continue",
+            "name": "C3_shared_axis",
+            "passed": true
+          }
+        ],
+        "decision": "continue",
+        "failed": [],
+        "reasons": [
+          "K1: rho_I and rho_X are at least 0.30 and above their random and permutation q95.",
+          "K2: number is nearest for the image reader in 100.0% of resamples.",
+          "K3: rho_T is at least 0.30 and above its three bands.",
+          "K4: number is nearest for the transferred projection in 100.0% of resamples.",
+          "K5: rho_T on N >= 2 exceeds the plural direction's transfer.",
+          "C1_readers: rho_I and rho_X are at least 0.50.",
+          "C2_transfer: rho_T is at least 0.50 and tau at least 0.50.",
+          "C3_shared_axis: c is above 0 and above its three cosine bands."
+        ]
+      },
+      "siglip-b16-webli": {
+        "conditions": [
+          {
+            "detail": "rho_I and rho_X are at least 0.30 and above their random and permutation q95.",
+            "gate": "kill",
+            "name": "K1",
+            "passed": true
+          },
+          {
+            "detail": "number is nearest for the image reader in 100.0% of resamples.",
+            "gate": "kill",
+            "name": "K2",
+            "passed": true
+          },
+          {
+            "detail": "rho_T is at least 0.30 and above its three bands.",
+            "gate": "kill",
+            "name": "K3",
+            "passed": true
+          },
+          {
+            "detail": "number is nearest for the transferred projection in 100.0% of resamples.",
+            "gate": "kill",
+            "name": "K4",
+            "passed": true
+          },
+          {
+            "detail": "rho_T on N >= 2 exceeds the plural direction's transfer.",
+            "gate": "kill",
+            "name": "K5",
+            "passed": true
+          },
+          {
+            "detail": "rho_I and rho_X are at least 0.50.",
+            "gate": "continue",
+            "name": "C1_readers",
+            "passed": true
+          },
+          {
+            "detail": "rho_T is at least 0.50 and tau at least 0.50.",
+            "gate": "continue",
+            "name": "C2_transfer",
+            "passed": true
+          },
+          {
+            "detail": "c is above 0 and above its three cosine bands.",
+            "gate": "continue",
+            "name": "C3_shared_axis",
+            "passed": true
+          }
+        ],
+        "decision": "continue",
+        "failed": [],
+        "reasons": [
+          "K1: rho_I and rho_X are at least 0.30 and above their random and permutation q95.",
+          "K2: number is nearest for the image reader in 100.0% of resamples.",
+          "K3: rho_T is at least 0.30 and above its three bands.",
+          "K4: number is nearest for the transferred projection in 100.0% of resamples.",
+          "K5: rho_T on N >= 2 exceeds the plural direction's transfer.",
+          "C1_readers: rho_I and rho_X are at least 0.50.",
+          "C2_transfer: rho_T is at least 0.50 and tau at least 0.50.",
+          "C3_shared_axis: c is above 0 and above its three cosine bands."
+        ]
+      }
+    },
+    "reasons": [
+      "RK1: 4 of 5 models survive K1 to K5 (minimum 3).",
+      "RC1_models: 4 of 5 models pass all K1 to K5 and C1 to C3 (minimum 3).",
+      "RC2_families: Continuing models span 3 of 3 families (b16, l14, siglip; minimum 2)."
+    ],
+    "surviving_models": [
+      "b16-laion400m-e32",
+      "l14-laion400m-e32",
+      "l14-openai",
+      "siglip-b16-webli"
+    ]
+  },
+  "model_spec": {
+    "b16-laion400m-e32": {
+      "architecture": "ViT-B-16",
+      "filename": "open_clip_model.safetensors",
+      "name": "b16-laion400m-e32",
+      "pretrained_tag": "laion400m_e32",
+      "repo_id": "timm/vit_base_patch16_clip_224.laion400m_e32",
+      "revision": "f07dd91aded299f886ab2e484b7fb84de65fc46d",
+      "samples_seen": 12800000000
+    },
+    "b16-openai": {
+      "architecture": "ViT-B-16",
+      "filename": "open_clip_model.safetensors",
+      "name": "b16-openai",
+      "pretrained_tag": "openai",
+      "repo_id": "timm/vit_base_patch16_clip_224.openai",
+      "revision": "977e3dd0ec55ab8da155f2fbeb6b5f54948b6e3d",
+      "samples_seen": 0
+    },
+    "l14-laion400m-e32": {
+      "architecture": "ViT-L-14",
+      "filename": "open_clip_model.safetensors",
+      "name": "l14-laion400m-e32",
+      "pretrained_tag": "laion400m_e32",
+      "repo_id": "timm/vit_large_patch14_clip_224.laion400m_e32",
+      "revision": "2fa800248fb235f0c0f7b55efe4ddcf6a397e5ab",
+      "samples_seen": 12800000000
+    },
+    "l14-openai": {
+      "architecture": "ViT-L-14",
+      "filename": "open_clip_model.safetensors",
+      "name": "l14-openai",
+      "pretrained_tag": "openai",
+      "repo_id": "timm/vit_large_patch14_clip_224.openai",
+      "revision": "18d0535469bb561bf468d76c1d73aa35156c922b",
+      "samples_seen": 0
+    },
+    "siglip-b16-webli": {
+      "architecture": "ViT-B-16-SigLIP",
+      "filename": "open_clip_model.safetensors",
+      "name": "siglip-b16-webli",
+      "pretrained_tag": "webli",
+      "repo_id": "timm/ViT-B-16-SigLIP",
+      "revision": "41f575766f40e752fdd1383e9565b7f02388c1c4",
+      "samples_seen": 0
+    }
+  },
+  "package_versions": {
+    "clipfam": "0.1.0",
+    "huggingface-hub": "2.5.0",
+    "nltk": "3.10.4",
+    "numpy": "2.5.5",
+    "open-clip-torch": "4.2.2",
+    "pandas": "3.1.1",
+    "pillow": "13.0.0",
+    "pyarrow": "26.0.1",
+    "python": "3.12.6",
+    "scikit-learn": "1.9.1",
+    "scipy": "1.18.1",
+    "torch": "2.14.1+cu130",
+    "transformers": "5.24.1"
+  },
+  "seeds": {
+    "seed": 0
+  }
+}
