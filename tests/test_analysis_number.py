@@ -3,6 +3,7 @@
 import dataclasses
 import itertools
 import json
+import types
 
 import numpy as np
 import pytest
@@ -339,7 +340,6 @@ def _transfer(captions, images, reader, plural=None, **kwargs):
         images,
         reader,
         _axis(5) if plural is None else plural,
-        n_directions=50,
         n_permutations=50,
         n_covariance=50,
         n_resamples=300,
@@ -1053,3 +1053,236 @@ def test_stratum_centering_is_a_no_op_for_the_real_text_fit(shared_captions):
         captions.x, captions.log_n, folds, "ridge", "logo"
     )
     np.testing.assert_allclose(centered, plain, atol=1e-10)
+
+
+def test_subset_keeps_every_column_aligned(shared_images, shared_captions):
+    rows = shared_images.n <= 3
+    images = shared_images.subset(rows)
+    assert set(images.n.tolist()) == {1, 2, 3}
+    for field in dataclasses.fields(images):
+        np.testing.assert_array_equal(
+            getattr(images, field.name),
+            getattr(shared_images, field.name)[rows],
+        )
+    texts = shared_captions.subset(shared_captions.nouns == "boat")
+    assert set(texts.nouns.tolist()) == {"boat"}
+    assert len(texts.groups) == len(texts.x) == 120
+
+
+def test_captions_reject_misaligned_arrays(shared_captions):
+    with pytest.raises(ValueError, match="one row per caption"):
+        number.Captions(
+            shared_captions.x,
+            shared_captions.n[:-1],
+            shared_captions.groups,
+            shared_captions.nouns,
+        )
+
+
+def test_shared_text_refits_give_the_same_axis_and_transfer(
+    shared_captions, shared_images, shared_reader, shared_transfer
+):
+    text_nulls = number.refit_nulls(
+        shared_captions,
+        shared_captions.groups,
+        "difference_of_means",
+        n_permutations=50,
+        n_covariance=50,
+        seed=0,
+    )
+    assert text_nulls[0].shape == text_nulls[1].shape == (50, _DIM)
+    plain = _shared(shared_captions, shared_images)
+    reused = _shared(shared_captions, shared_images, text_nulls=text_nulls)
+    assert reused.to_dict() == plain.to_dict()
+    again = _transfer(
+        shared_captions, shared_images, shared_reader, text_nulls=text_nulls
+    )
+    assert again.to_dict() == shared_transfer.to_dict()
+
+
+def test_transfer_reuses_the_image_reader_random_band(
+    shared_transfer, shared_reader
+):
+    assert shared_transfer.random_band == shared_reader.random_band
+
+
+def test_gap_projections_use_the_reference_statistics():
+    rng = np.random.default_rng(0)
+    fit = rng.normal(size=(30, 4)) + 2.0
+    phrases = rng.normal(size=(5, 4)) - 1.0
+    images = rng.normal(size=(20, 4)) + 0.5
+    direction = _unit(rng.normal(size=4))
+
+    def project(arm):
+        return number._gap_projections(
+            phrases, images, direction, arm, reference=fit
+        )
+
+    phrase, image = project("none")
+    np.testing.assert_allclose(phrase, phrases @ direction)
+    np.testing.assert_allclose(image, images @ direction)
+    centered_phrases = _unit(phrases - fit.mean(axis=0)) @ direction
+    centered_images = _unit(images - images.mean(axis=0)) @ direction
+    phrase, image = project("centered")
+    np.testing.assert_allclose(phrase, centered_phrases)
+    np.testing.assert_allclose(image, centered_images)
+    reference = _unit(fit - fit.mean(axis=0)) @ direction
+    phrase, image = project("centered_zscored")
+    np.testing.assert_allclose(
+        phrase, (centered_phrases - reference.mean()) / reference.std()
+    )
+    np.testing.assert_allclose(
+        image,
+        (centered_images - centered_images.mean()) / centered_images.std(),
+    )
+    with pytest.raises(ValueError, match="gap arm"):
+        project("other")
+
+
+def test_gap_projections_default_to_their_own_text_statistics():
+    rng = np.random.default_rng(1)
+    texts = rng.normal(size=(30, 4)) + 2.0
+    images = rng.normal(size=(20, 4)) + 0.5
+    direction = _unit(rng.normal(size=4))
+    for arm in number.GAP_ARMS:
+        own = number._gap_projections(texts, images, direction, arm)
+        explicit = number._gap_projections(
+            texts, images, direction, arm, reference=texts
+        )
+        for left, right in zip(own, explicit, strict=True):
+            np.testing.assert_array_equal(left, right)
+
+
+def test_gap_zscore_treats_a_zero_spread_as_zeros():
+    direction = _unit(np.array([1.0, 2.0, 2.0]))
+    phrase, image = number._gap_projections(
+        np.array([[1.0, 0.0, 3.0]]),
+        np.ones((5, 3)),
+        direction,
+        "centered_zscored",
+        reference=np.ones((4, 3)),
+    )
+    np.testing.assert_array_equal(phrase, np.zeros(1))
+    np.testing.assert_array_equal(image, np.zeros(5))
+
+
+def test_interpolated_n_is_log_linear_between_increasing_centroids():
+    calibration = types.SimpleNamespace(
+        n_values=(1, 2, 4), positions=(0.0, 1.0, 2.0)
+    )
+    assert number._interpolated_n(0.5, calibration) == pytest.approx(2**0.5)
+    assert number._interpolated_n(2.0, calibration) == pytest.approx(4.0)
+    assert number._interpolated_n(-0.1, calibration) is None
+    assert number._interpolated_n(2.1, calibration) is None
+    for positions in ((0.0, 2.0, 1.0), (0.0, 1.0, 1.0)):
+        bent = types.SimpleNamespace(n_values=(1, 2, 4), positions=positions)
+        assert number._interpolated_n(0.5, bent) is None
+
+
+def test_log_fit_n_inverts_the_log_line():
+    line = number.LineFit(slope=2.0, intercept=1.0, r2=None)
+    assert number._log_fit_n(5.0, line) == pytest.approx(4.0)
+    assert number._log_fit_n(-1.0, line) == pytest.approx(0.5)
+    assert number._log_fit_n(1.0, number.LineFit(0.0, 1.0, None)) is None
+    assert number._log_fit_n(3000.0, line) is None
+
+
+def test_readout_places_each_phrase_on_the_image_calibration(
+    shared_captions, shared_images
+):
+    direction = number.count_direction(shared_captions)
+    rng = np.random.default_rng(81)
+    phrase_x = _unit(rng.normal(size=(6, _DIM)))
+    labels = np.array(["a few", "a few", "many", "many", "several", "a few"])
+    result = number.readout(
+        shared_captions.x,
+        phrase_x,
+        labels,
+        shared_images,
+        direction,
+        n_resamples=10,
+    )
+    json.dumps(result, allow_nan=False)
+    assert tuple(result) == number.GAP_ARMS
+    for arm, body in result.items():
+        phrase_scores, image_scores = number._gap_projections(
+            phrase_x,
+            shared_images.x,
+            direction,
+            arm,
+            reference=shared_captions.x,
+        )
+        calibration = number.scale_from_scores(
+            image_scores, shared_images.n, n_resamples=10
+        )
+        assert body["calibration"] == calibration.to_dict()
+        assert list(body["phrases"]) == ["a few", "many", "several"]
+        for phrase, values in body["phrases"].items():
+            position = float(np.mean(phrase_scores[labels == phrase]))
+            assert values == {
+                "position": position,
+                "interpolated_n": number._interpolated_n(position, calibration),
+                "log_fit_n": number._log_fit_n(position, calibration.log),
+            }
+
+
+def _shape_captions():
+    # Dot captions sit on their own class; ring captions sit one class off.
+    classes = np.eye(_DIM)[:10]
+    rows = [
+        (noun, count)
+        for noun in ("dot", "ring", "apple")
+        for count in range(1, 11)
+        for _ in range(2)
+    ]
+    x = np.stack(
+        [
+            classes[count % 10] if noun == "ring" else classes[count - 1]
+            for noun, count in rows
+        ]
+    )
+    nouns = np.array([noun for noun, _ in rows])
+    n = np.array([count for _, count in rows])
+    return number.Captions(x, n, nouns, nouns)
+
+
+def test_pooled_zero_shot_weights_each_shape_by_its_images():
+    images, _ = _one_hot_images()
+    images = images.subset((images.shapes != "dot") | (images.log_size == 0))
+    result = number.pooled_zero_shot(
+        images, _shape_captions(), 100.0, n_resamples=10
+    )
+    json.dumps(result, allow_nan=False)
+    shapes = result["shapes"]
+    assert list(shapes) == ["dot", "ring"]
+    assert shapes["dot"]["top1"] == 1
+    assert shapes["ring"]["top1"] == 0
+    assert shapes["ring"]["mean_deviation"] == pytest.approx(1.8)
+    pooled = result["pooled"]
+    assert list(pooled) == [
+        "images",
+        "chance",
+        "top1",
+        "mean_deviation",
+        "within_shape_spearman",
+        "shapes",
+    ]
+    assert pooled["images"] == 60 + 180
+    assert pooled["chance"] == pytest.approx(0.1)
+    assert pooled["top1"] == pytest.approx(60 / 240)
+    assert pooled["mean_deviation"] == pytest.approx(180 * 1.8 / 240)
+    assert pooled["within_shape_spearman"] == pytest.approx(
+        np.mean([shapes[name]["spearman"] for name in ("dot", "ring")])
+    )
+    assert pooled["shapes"] == 2
+
+
+def test_pooled_zero_shot_counts_each_shape_on_its_mean_class_texts():
+    images, classes = _one_hot_images()
+    result = number.pooled_zero_shot(
+        images, _shape_captions(), 100.0, n_resamples=10
+    )
+    direct = number.zero_shot_counting(
+        images.subset(images.shapes == "dot"), classes, 100.0, n_resamples=10
+    )
+    assert result["shapes"]["dot"] == direct.to_dict()

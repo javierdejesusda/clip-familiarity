@@ -29,6 +29,12 @@ def test_noun_sets_are_disjoint_and_sized():
     assert captions.NOUNS == captions.SHAPE_NOUNS + captions.OBJECT_NOUNS
 
 
+def test_numeral_is_the_digit_string_or_the_number_word():
+    assert captions.numeral(7, "digit") == "7"
+    assert captions.numeral(7, "word") == "seven"
+    assert captions.numeral(25, "word") == "twenty-five"
+
+
 def test_number_words_are_spelled_out():
     assert [captions.number_word(n) for n in dotarrays.N_VALUES] == [
         "one",

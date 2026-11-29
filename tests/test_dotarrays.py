@@ -2,7 +2,6 @@
 
 import dataclasses
 import hashlib
-import itertools
 import json
 import math
 
@@ -139,15 +138,18 @@ def test_items_do_not_overlap_on_a_grid_sample():
         _assert_placed_without_overlap(p)
 
 
+def _png_sha256(params):
+    return hashlib.sha256(
+        dotarrays.png_bytes(dotarrays.render(params))
+    ).hexdigest()
+
+
 def test_same_seed_gives_the_same_png_hashes():
     sample = [_cell(7, 1, 2, "star"), _cell(100, 2, 0, "heart", 3)]
-    first = [dotarrays.png_sha256(dotarrays.render(p)) for p in sample]
-    again = [dotarrays.png_sha256(dotarrays.render(p)) for p in sample]
+    first = [_png_sha256(p) for p in sample]
+    again = [_png_sha256(p) for p in sample]
     assert first == again
-    other_seed = [
-        dotarrays.png_sha256(dotarrays.render(dataclasses.replace(p, seed=1)))
-        for p in sample
-    ]
+    other_seed = [_png_sha256(dataclasses.replace(p, seed=1)) for p in sample]
     assert set(first).isdisjoint(other_seed)
 
 
@@ -174,7 +176,7 @@ def test_connected_components_equal_n_on_a_sample_of_cells():
 def test_manifest_record_holds_parameters_covariates_and_png_hash():
     p = _cell(13, 1, 2, "ring", 2)
     image = dotarrays.render(p)
-    record = dotarrays.manifest_record(p, image)
+    record = dotarrays.manifest_record(p, image, dotarrays.png_bytes(image))
     assert json.loads(json.dumps(record)) == record
     assert (
         record["sha256"]
@@ -201,22 +203,12 @@ def test_measured_covariates_track_the_nominal_geometry():
         _cell(100, 0, 0, "star"),
         _cell(40, 2, 1, "cross", 3),
     ):
-        record = dotarrays.manifest_record(p, dotarrays.render(p))
+        record = dotarrays.measure(dotarrays.render(p), p)
         assert record["ink_area"] == pytest.approx(p.total_area, rel=0.02)
         assert 0 < record["hull_area"] <= p.field_area
     single = _cell(1, 2, 2, "square")
-    record = dotarrays.manifest_record(single, dotarrays.render(single))
+    record = dotarrays.measure(dotarrays.render(single), single)
     assert record["hull_area"] == pytest.approx(single.item_area, rel=0.1)
-
-
-def test_iter_stimuli_renders_the_grid_lazily_in_order():
-    pairs = itertools.islice(dotarrays.iter_stimuli(), 2)
-    expected = itertools.islice(dotarrays.grid_params(), 2)
-    for (params, image), p in zip(pairs, expected, strict=True):
-        assert params == p
-        assert dotarrays.png_sha256(image) == dotarrays.png_sha256(
-            dotarrays.render(p)
-        )
 
 
 def test_item_centers_seed_order_is_seed_cell_replicate():
@@ -237,9 +229,18 @@ def test_item_centers_seed_order_is_seed_cell_replicate():
 def test_manifest_record_hashes_the_given_png_bytes():
     p = next(dotarrays.grid_params())
     image = dotarrays.render(p)
-    data = dotarrays.png_bytes(image)
-    assert dotarrays.manifest_record(p, image, data) == (
-        dotarrays.manifest_record(p, image)
-    )
     record = dotarrays.manifest_record(p, image, b"other")
     assert record["sha256"] == hashlib.sha256(b"other").hexdigest()
+
+
+def test_manifest_identity_is_the_parameter_part_of_the_record():
+    p = _cell(13, 1, 2, "ring", 2)
+    image = dotarrays.render(p)
+    identity = dotarrays.manifest_identity(p)
+    record = dotarrays.manifest_record(p, image, dotarrays.png_bytes(image))
+    assert identity == {
+        **dataclasses.asdict(p),
+        "color": list(p.color),
+    }
+    assert list(record)[: len(identity)] == list(identity)
+    assert identity.items() <= record.items()

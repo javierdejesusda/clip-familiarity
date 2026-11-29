@@ -13,6 +13,7 @@ from collections.abc import Mapping
 from collections.abc import Sequence
 import dataclasses
 import itertools
+from typing import Any
 
 import numpy as np
 from numpy import typing as npt
@@ -55,6 +56,19 @@ FEATURE_AXES: dict[str, tuple[float, float, float]] = {
 type _Labels = npt.NDArray[np.generic]
 
 
+def _log2_n(n: npt.NDArray[np.integer]) -> _arrays.FloatArray:
+    return np.log2(n.astype(np.float64))
+
+
+def _check_rows(
+    kind: str, x: _arrays.FloatArray, columns: Sequence[npt.NDArray[Any]]
+) -> None:
+    if x.ndim != 2 or any(len(column) != len(x) for column in columns):
+        raise ValueError(
+            f"{kind.capitalize()} arrays must hold one row per {kind}"
+        )
+
+
 @dataclasses.dataclass(frozen=True)
 class Images:
     """Image embeddings with their counts and stimulus covariates.
@@ -77,18 +91,25 @@ class Images:
 
     def __post_init__(self) -> None:
         """Rejects arrays that do not hold one row per image."""
-        rows = len(self.x)
-        columns = (self.n, self.shapes, self.cells)
-        covariates = (self.log_size, self.log_spacing)
-        if self.x.ndim != 2 or any(
-            len(column) != rows for column in (*columns, *covariates)
-        ):
-            raise ValueError("Image arrays must hold one row per image")
+        _check_rows(
+            "image",
+            self.x,
+            (self.n, self.shapes, self.cells, self.log_size, self.log_spacing),
+        )
 
     @property
     def log_n(self) -> _arrays.FloatArray:
         """The fit target, log2 N."""
-        return np.log2(self.n.astype(np.float64))
+        return _log2_n(self.n)
+
+    def subset(self, rows: npt.NDArray[np.bool_]) -> "Images":
+        """Returns the images selected by a boolean row mask."""
+        return Images(
+            *(
+                getattr(self, field.name)[rows]
+                for field in dataclasses.fields(self)
+            )
+        )
 
 
 @dataclasses.dataclass(frozen=True)
@@ -110,16 +131,21 @@ class Captions:
 
     def __post_init__(self) -> None:
         """Rejects arrays that do not hold one row per caption."""
-        rows = len(self.x)
-        if self.x.ndim != 2 or any(
-            len(column) != rows for column in (self.n, self.groups, self.nouns)
-        ):
-            raise ValueError("Caption arrays must hold one row per caption")
+        _check_rows("caption", self.x, (self.n, self.groups, self.nouns))
 
     @property
     def log_n(self) -> _arrays.FloatArray:
         """The fit target, log2 N."""
-        return np.log2(self.n.astype(np.float64))
+        return _log2_n(self.n)
+
+    def subset(self, rows: npt.NDArray[np.bool_]) -> "Captions":
+        """Returns the captions selected by a boolean row mask."""
+        return Captions(
+            *(
+                getattr(self, field.name)[rows]
+                for field in dataclasses.fields(self)
+            )
+        )
 
 
 @dataclasses.dataclass(frozen=True)
@@ -295,9 +321,7 @@ def axis_test(
 
 
 def _reader_fit(
-    x: _arrays.FloatArray,
-    log_n: _arrays.FloatArray,
-    n: npt.NDArray[np.integer],
+    data: Captions | Images,
     groups: _Labels,
     folds: tuple[_Labels, _Labels],
     method: str,
@@ -305,13 +329,15 @@ def _reader_fit(
     seed: int,
 ) -> tuple[ReaderFit, _arrays.FloatArray]:
     primary, secondary = (
-        seen.out_of_fold_scores(x, log_n, labels, method, "logo", seed=seed)
+        seen.out_of_fold_scores(
+            data.x, data.log_n, labels, method, "logo", seed=seed
+        )
         for labels in folds
     )
     fit = ReaderFit(
-        seen.within_group_spearman(primary, n, groups, min_size),
-        seen.spearman(primary, n),
-        seen.within_group_spearman(secondary, n, groups, min_size),
+        seen.within_group_spearman(primary, data.n, groups, min_size),
+        seen.spearman(primary, data.n),
+        seen.within_group_spearman(secondary, data.n, groups, min_size),
     )
     return fit, primary
 
@@ -338,14 +364,11 @@ def image_reader(
     Returns:
         Both fits, both nulls and the axis test of the ridge projection.
     """
-    log_n = images.log_n
     fits = {}
     projections = {}
     for method in METHODS:
         fits[method], projections[method] = _reader_fit(
-            images.x,
-            log_n,
-            images.n,
+            images,
             images.shapes,
             (images.shapes, images.cells),
             method,
@@ -364,7 +387,7 @@ def image_reader(
         ),
         permutation_band=seen.permutation_null(
             images.x,
-            log_n,
+            images.log_n,
             images.shapes,
             "ridge",
             n_permutations,
@@ -493,9 +516,7 @@ def text_reader(
     # counts in every training fold, so centering would subtract one
     # constant that the ridge intercept absorbs.
     fit, scores = _reader_fit(
-        captions.x,
-        log_n,
-        captions.n,
+        captions,
         captions.groups,
         (folds, captions.nouns),
         "ridge",
@@ -599,14 +620,32 @@ class SharedAxis:
         }
 
 
-def _refit_nulls(
+type RefitNulls = tuple[_arrays.FloatArray, _arrays.FloatArray]
+
+
+def refit_nulls(
     data: Captions | Images,
     groups: _Labels,
     method: str,
-    n_permutations: int,
-    n_covariance: int,
-    seed: int,
-) -> tuple[_arrays.FloatArray, _arrays.FloatArray]:
+    *,
+    n_permutations: int = NULL_SAMPLES,
+    n_covariance: int = NULL_SAMPLES,
+    seed: int = 0,
+) -> RefitNulls:
+    """Refit the count direction on null targets.
+
+    Args:
+        data: Captions or images to refit.
+        groups: Strata within which N is permuted.
+        method: Direction method of the permuted refits.
+        n_permutations: Number of refits with N permuted within groups.
+        n_covariance: Number of ridge refits on Gaussian targets.
+        seed: Seed of both refit sets.
+
+    Returns:
+        The permuted and the covariance-matched unit directions, one row
+        per refit.
+    """
     return (
         seen.permuted_directions(
             data.x, data.log_n, groups, method, n_permutations, seed
@@ -625,6 +664,7 @@ def shared_axis(
     n_permutations: int = NULL_SAMPLES,
     n_covariance: int = NULL_SAMPLES,
     seed: int = 0,
+    text_nulls: RefitNulls | None = None,
 ) -> SharedAxis:
     """Measure M3, the overlap of the two towers' count directions.
 
@@ -641,6 +681,9 @@ def shared_axis(
             targets in each tower.
         seed: Seed of the text nulls and the isotropic pairs; the image
             nulls use seed + 1 so the towers never share draws.
+        text_nulls: refit_nulls on the captions with the same method,
+            counts and seed, to share them with transfer; computed when
+            omitted.
 
     Returns:
         The directions, c with its three bands, and the comparisons.
@@ -648,11 +691,21 @@ def shared_axis(
     text = count_direction(captions, method)
     image = count_direction(images, method)
     dim = images.x.shape[1]
-    text_perm, text_cov = _refit_nulls(
-        captions, captions.groups, method, n_permutations, n_covariance, seed
+    text_perm, text_cov = text_nulls or refit_nulls(
+        captions,
+        captions.groups,
+        method,
+        n_permutations=n_permutations,
+        n_covariance=n_covariance,
+        seed=seed,
     )
-    image_perm, image_cov = _refit_nulls(
-        images, images.shapes, method, n_permutations, n_covariance, seed + 1
+    image_perm, image_cov = refit_nulls(
+        images,
+        images.shapes,
+        method,
+        n_permutations=n_permutations,
+        n_covariance=n_covariance,
+        seed=seed + 1,
     )
     band = known._cosine_comparison(
         text,
@@ -726,7 +779,8 @@ class Transfer:
         within_group: Within-shape Spearman of the images on the text
             direction; the images never enter the fit.
         tau: rho_T over the image reader's rho for the same method.
-        random_band: Random unit directions on the images.
+        random_band: Random unit directions on the images, the image
+            reader's band.
         permuted_text_band: Text refits with N permuted within noun and
             format, applied to the images.
         covariance_band: Text ridge refits on Gaussian targets, applied to
@@ -765,11 +819,15 @@ def _ratio(numerator: float | None, denominator: float | None) -> float | None:
     return numerator / denominator
 
 
-def _zscore(values: _arrays.FloatArray) -> _arrays.FloatArray:
-    spread = values.std()
+def _zscore(
+    values: _arrays.FloatArray, reference: _arrays.FloatArray | None = None
+) -> _arrays.FloatArray:
+    # Zero spread gives zeros rather than a division by zero.
+    basis = values if reference is None else reference
+    spread = basis.std()
     if spread == 0:
         return np.zeros_like(values)
-    return np.asarray((values - values.mean()) / spread, dtype=np.float64)
+    return np.asarray((values - basis.mean()) / spread, dtype=np.float64)
 
 
 def _gap_projections(
@@ -777,17 +835,26 @@ def _gap_projections(
     image_x: _arrays.FloatArray,
     direction: _arrays.FloatArray,
     arm: str,
+    reference: _arrays.FloatArray | None = None,
 ) -> tuple[_arrays.FloatArray, _arrays.FloatArray]:
+    # The texts take the mean and spread of the reference text embeddings,
+    # their own by default, so read-out phrases never shift the statistics
+    # of the captions the direction was fit on.
     if arm == "none":
         return text_x @ direction, image_x @ direction
-    text, image = (
-        _arrays.unit_rows(x - x.mean(axis=0)) @ direction
-        for x in (text_x, image_x)
-    )
+    fit_x = text_x if reference is None else reference
+    text_mean = fit_x.mean(axis=0)
+    text = _arrays.unit_rows(text_x - text_mean) @ direction
+    image = _arrays.unit_rows(image_x - image_x.mean(axis=0)) @ direction
     if arm == "centered":
         return text, image
     if arm == "centered_zscored":
-        return _zscore(text), _zscore(image)
+        fit = (
+            text
+            if reference is None
+            else _arrays.unit_rows(reference - text_mean) @ direction
+        )
+        return _zscore(text, fit), _zscore(image)
     raise ValueError(f"Unknown gap arm: {arm}")
 
 
@@ -797,13 +864,12 @@ def _calibrate(
     image: _arrays.FloatArray,
     image_log_n: _arrays.FloatArray,
 ) -> Calibration:
-    design = np.column_stack((np.ones(len(text)), text))
-    intercept, slope = np.linalg.lstsq(design, text_log_n, rcond=None)[0]
-    errors = intercept + slope * image - image_log_n
+    line = _line(text, text_log_n)
+    errors = line.intercept + line.slope * image - image_log_n
     total = float(np.sum((image_log_n - image_log_n.mean()) ** 2))
     return Calibration(
-        slope=float(slope),
-        intercept=float(intercept),
+        slope=line.slope,
+        intercept=line.intercept,
         mae=float(np.mean(np.abs(errors))),
         r2=1 - float(np.sum(errors**2)) / total if total else None,
     )
@@ -827,27 +893,28 @@ def transfer(
     plural: npt.ArrayLike,
     *,
     method: str = "difference_of_means",
-    n_directions: int = NULL_SAMPLES,
     n_permutations: int = NULL_SAMPLES,
     n_covariance: int = NULL_SAMPLES,
     n_resamples: int = AXIS_RESAMPLES,
     min_size: int = MIN_GROUP_SIZE,
     seed: int = 0,
+    text_nulls: RefitNulls | None = None,
 ) -> Transfer:
     """Measure M4, the caption-built direction applied to the images.
 
     Args:
         captions: Count captions with object nouns only, the fit set.
         images: The images to rank, never fit.
-        reader: M1 result on the same images, for tau.
+        reader: M1 result on the same images, for tau and the random band.
         plural: The plural direction, for the N >= 2 comparison.
         method: Direction method of the caption fit.
-        n_directions: Number of random directions.
         n_permutations: Number of permuted text refits.
         n_covariance: Number of covariance-matched text refits.
         n_resamples: Number of axis-test bootstrap resamples.
         min_size: Minimum shape size for within-shape means.
         seed: Seed for the nulls and the bootstrap.
+        text_nulls: refit_nulls on the captions with the same method,
+            counts and seed, shared with shared_axis; computed when omitted.
 
     Returns:
         rho_T, tau, three bands, the axis test, the plural comparison and
@@ -859,8 +926,13 @@ def transfer(
     within_group = seen.within_group_spearman(
         scores, images.n, images.shapes, min_size
     )
-    permuted, gaussian = _refit_nulls(
-        captions, captions.groups, method, n_permutations, n_covariance, seed
+    permuted, gaussian = text_nulls or refit_nulls(
+        captions,
+        captions.groups,
+        method,
+        n_permutations=n_permutations,
+        n_covariance=n_covariance,
+        seed=seed,
     )
     many = images.n >= 2
 
@@ -877,14 +949,7 @@ def transfer(
         method=method,
         within_group=within_group,
         tau=_ratio(within_group.mean, reader.fits[method].rho),
-        random_band=seen.random_direction_band(
-            images.x,
-            images.n,
-            images.shapes,
-            n_directions,
-            seed,
-            min_size=min_size,
-        ),
+        random_band=reader.random_band,
         permuted_text_band=_image_band(images, permuted, min_size),
         covariance_band=_image_band(images, gaussian, min_size),
         axis=axis_test(scores, images, n_resamples=n_resamples, seed=seed),
@@ -965,22 +1030,30 @@ class Scale:
         return dataclasses.asdict(self)
 
 
-def _line(
+def _least_squares(
     predictor: _arrays.FloatArray, response: _arrays.FloatArray
-) -> tuple[LineFit, float]:
+) -> tuple[float, float, float]:
+    """Returns the OLS intercept, slope and residual sum of squares."""
     design = np.column_stack((np.ones(len(predictor)), predictor))
     intercept, slope = np.linalg.lstsq(design, response, rcond=None)[0]
     residual = float(np.sum((response - design @ (intercept, slope)) ** 2))
+    return intercept, slope, residual
+
+
+def _line(
+    predictor: _arrays.FloatArray, response: _arrays.FloatArray
+) -> LineFit:
+    intercept, slope, residual = _least_squares(predictor, response)
     total = float(np.sum((response - response.mean()) ** 2))
     r2 = 1 - residual / total if total else None
-    return LineFit(float(slope), float(intercept), r2), residual
+    return LineFit(float(slope), float(intercept), r2)
 
 
 def _exponent(
     values: _arrays.FloatArray, positions: _arrays.FloatArray
 ) -> float:
     search = optimize.minimize_scalar(
-        lambda k: _line(values**k, positions)[1],
+        lambda k: _least_squares(values**k, positions)[2],
         bounds=POWER_EXPONENT_BOUNDS,
         method="bounded",
     )
@@ -995,10 +1068,10 @@ def _centroids(
 
 def _d_prime(
     values: _arrays.FloatArray,
+    means: _arrays.FloatArray,
     scores: _arrays.FloatArray,
     strata: Sequence[_arrays.Indices],
 ) -> tuple[tuple[int, int, float | None], ...]:
-    means = _centroids(scores, strata)
     variances = np.array([scores[rows].var(ddof=1) for rows in strata])
     pairs = []
     for i, j in itertools.combinations(range(len(values)), 2):
@@ -1019,7 +1092,7 @@ def _d_prime_fit(
         for column in zip(*defined, strict=True)
     )
     predictor = np.log2(large / small) if ratio else large - small
-    return _line(predictor, d)[0]
+    return _line(predictor, d)
 
 
 def scale_from_scores(
@@ -1049,13 +1122,14 @@ def scale_from_scores(
     values = np.asarray(scores, dtype=np.float64)
     counts = np.asarray(n)
     groups = _arrays.group_indices(counts)
-    strata = [groups[key] for key in sorted(groups, key=int)]
-    n_values = np.array(sorted({int(value) for value in counts}), dtype=float)
+    keys = sorted(groups, key=int)
+    strata = [groups[key] for key in keys]
+    n_values = np.array([int(key) for key in keys], dtype=float)
     if len(strata) < 3 or min(len(rows) for rows in strata) < 2:
         raise ValueError("Scale fits need three counts with two rows each")
     positions = _centroids(values, strata)
     exponent = _exponent(n_values, positions)
-    power, _ = _line(n_values**exponent, positions)
+    power = _line(n_values**exponent, positions)
     rng = np.random.default_rng(seed)
     samples = []
     for _ in range(n_resamples):
@@ -1072,12 +1146,12 @@ def scale_from_scores(
         if samples
         else (None, None)
     )
-    pairs = _d_prime(n_values, values, strata)
+    pairs = _d_prime(n_values, positions, values, strata)
     return Scale(
         n_values=tuple(int(value) for value in n_values),
         positions=tuple(float(value) for value in positions),
-        linear=_line(n_values, positions)[0],
-        log=_line(np.log2(n_values), positions)[0],
+        linear=_line(n_values, positions),
+        log=_line(np.log2(n_values), positions),
         power=PowerFit(
             exponent=exponent,
             slope=power.slope,
@@ -1118,7 +1192,7 @@ def scale(
     counts = np.asarray(n)
     scores = seen.out_of_fold_scores(
         x,
-        np.log2(counts.astype(np.float64)),
+        _log2_n(counts),
         folds,
         "difference_of_means",
         "logo",
@@ -1209,6 +1283,160 @@ def zero_shot_counting(
         ),
         axis=axis_test(expected, images, n_resamples=n_resamples, seed=seed),
     )
+
+
+def pooled_zero_shot(
+    images: Images,
+    captions: Captions,
+    logit_scale: float,
+    *,
+    class_n: Sequence[int] = ZERO_SHOT_COUNTS,
+    n_resamples: int = AXIS_RESAMPLES,
+    min_size: int = MIN_GROUP_SIZE,
+    seed: int = 0,
+) -> dict[str, object]:
+    """Measure M6 on every image shape that a caption noun names, and pool.
+
+    Each class text is the unit mean of the normalized count captions with
+    that shape noun and count, over every template and format.
+
+    Args:
+        images: Images whose counts are all among class_n.
+        captions: Normalized count captions; a shape is counted when some
+            caption noun equals it.
+        logit_scale: Positive CLIP logit multiplier, not its logarithm.
+        class_n: The counts of the class texts.
+        n_resamples: Number of axis-test bootstrap resamples per shape.
+        min_size: Minimum shape size for within-shape means.
+        seed: Axis-test resampling seed.
+
+    Returns:
+        "shapes", the zero_shot_counting dict per shape in caption noun
+        order, and "pooled": top-1 and mean deviation weighted by image
+        count, the mean of the defined per-shape Spearman, the image and
+        shape totals, and chance.
+    """
+    counting = {}
+    for shape in dict.fromkeys(captions.nouns.tolist()):
+        rows = images.shapes == shape
+        if not rows.any():
+            continue
+        class_x = np.stack(
+            [
+                captions.x[(captions.nouns == shape) & (captions.n == n)].mean(
+                    axis=0
+                )
+                for n in class_n
+            ]
+        )
+        counting[shape] = zero_shot_counting(
+            images.subset(rows),
+            _arrays.unit_rows(class_x),
+            logit_scale,
+            class_n=class_n,
+            n_resamples=n_resamples,
+            min_size=min_size,
+            seed=seed,
+        )
+    sizes = np.array(
+        [np.sum(images.shapes == shape) for shape in counting],
+        dtype=np.float64,
+    )
+    within = [
+        result.spearman
+        for result in counting.values()
+        if result.spearman is not None
+    ]
+    return {
+        "shapes": {name: item.to_dict() for name, item in counting.items()},
+        "pooled": {
+            "images": int(sizes.sum()),
+            "chance": 1 / len(class_n),
+            "top1": float(
+                np.average([r.top1 for r in counting.values()], weights=sizes)
+            ),
+            "mean_deviation": float(
+                np.average(
+                    [r.mean_deviation for r in counting.values()],
+                    weights=sizes,
+                )
+            ),
+            "within_shape_spearman": float(np.mean(within)) if within else None,
+            "shapes": len(within),
+        },
+    }
+
+
+def _interpolated_n(position: float, calibration: Scale) -> float | None:
+    positions = np.asarray(calibration.positions)
+    if np.any(np.diff(positions) <= 0) or not (
+        positions[0] <= position <= positions[-1]
+    ):
+        return None
+    log_n = np.log2(np.asarray(calibration.n_values, dtype=np.float64))
+    return float(2.0 ** np.interp(position, positions, log_n))
+
+
+def _log_fit_n(position: float, line: LineFit) -> float | None:
+    if line.slope == 0:
+        return None
+    exponent = (position - line.intercept) / line.slope
+    return float(2.0**exponent) if abs(exponent) < 1000 else None
+
+
+def readout(
+    fit_x: _arrays.FloatArray,
+    phrase_x: _arrays.FloatArray,
+    phrase_labels: _Labels,
+    images: Images,
+    direction: _arrays.FloatArray,
+    *,
+    n_resamples: int = SCALE_RESAMPLES,
+    seed: int = 0,
+) -> dict[str, dict[str, object]]:
+    """Place approximate-quantity phrases on the image-calibrated count axis.
+
+    Under every gap arm, the image projections give a count scale and each
+    phrase's mean projection is read off it. The phrases take the text
+    statistics of the fit captions, as in the calibrated transfer.
+
+    Args:
+        fit_x: Normalized captions the direction was fit on.
+        phrase_x: Normalized read-out phrase captions.
+        phrase_labels: Phrase per phrase caption.
+        images: The images that calibrate the axis.
+        direction: Unit text count direction.
+        n_resamples: Bootstrap resamples of the image scale fit.
+        seed: Seed of the image scale fit.
+
+    Returns:
+        Per arm in GAP_ARMS, the image "calibration" scale as a dict and
+        "phrases": per phrase in first-seen order, its mean "position", the
+        count interpolated between the image centroids in log2 N, or None
+        outside them or when they do not rise, and the count from the
+        inverted log fit, or None.
+    """
+    result: dict[str, dict[str, object]] = {}
+    for arm in GAP_ARMS:
+        phrase_scores, image_scores = _gap_projections(
+            phrase_x, images.x, direction, arm, reference=fit_x
+        )
+        calibration = scale_from_scores(
+            image_scores, images.n, n_resamples=n_resamples, seed=seed
+        )
+        phrases = {}
+        for phrase in dict.fromkeys(phrase_labels.tolist()):
+            position = float(np.mean(phrase_scores[phrase_labels == phrase]))
+            phrases[phrase] = {
+                "position": position,
+                "interpolated_n": _interpolated_n(position, calibration),
+                "log_fit_n": _log_fit_n(position, calibration.log),
+            }
+        result[arm] = {
+            "calibration": calibration.to_dict(),
+            "phrases": phrases,
+        }
+    return result
 
 
 @dataclasses.dataclass(frozen=True)

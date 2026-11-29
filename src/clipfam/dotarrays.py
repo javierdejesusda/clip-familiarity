@@ -373,33 +373,6 @@ def png_bytes(image: Image.Image) -> bytes:
     return buffer.getvalue()
 
 
-def png_sha256(image: Image.Image) -> str:
-    """Hashes the PNG encoding of an image.
-
-    Args:
-        image: Image to hash.
-
-    Returns:
-        Hex SHA-256 of png_bytes(image).
-    """
-    return hashlib.sha256(png_bytes(image)).hexdigest()
-
-
-def iter_stimuli(
-    seed: int = SEED,
-) -> Iterator[tuple[StimulusParams, Image.Image]]:
-    """Renders the grid lazily, in grid_params order.
-
-    Args:
-        seed: Global seed of the stimulus set.
-
-    Yields:
-        (parameters, image) for every image in the grid.
-    """
-    for params in grid_params(seed):
-        yield params, render(params)
-
-
 def _hull_area(mask: np.ndarray) -> float:
     """Area of the convex hull of the centers of the true pixels."""
     rows = np.flatnonzero(mask.any(axis=1))
@@ -456,23 +429,33 @@ def measure(image: Image.Image, params: StimulusParams) -> dict[str, float]:
     }
 
 
+def manifest_identity(params: StimulusParams) -> dict[str, Any]:
+    """Returns the parameter fields that identify an image in the manifest.
+
+    Args:
+        params: Image parameters.
+
+    Returns:
+        The parameters, with the color as a list, all JSON serializable.
+    """
+    return {**dataclasses.asdict(params), "color": list(params.color)}
+
+
 def manifest_record(
-    params: StimulusParams, image: Image.Image, encoded: bytes | None = None
+    params: StimulusParams, image: Image.Image, encoded: bytes
 ) -> dict[str, Any]:
     """Builds the JSON manifest record of one image.
 
     Args:
         params: Image parameters.
         image: Image made by render(params).
-        encoded: png_bytes(image) when the caller already has it, so the
-            image is not encoded twice.
+        encoded: png_bytes(image), the bytes written to disk.
 
     Returns:
         The parameters, the nominal geometry, the measured covariates and
-        the SHA-256 of png_bytes(image), all JSON serializable.
+        the SHA-256 of encoded, all JSON serializable.
     """
-    record: dict[str, Any] = dataclasses.asdict(params)
-    record["color"] = list(params.color)
+    record = manifest_identity(params)
     for key in (
         "size",
         "spacing",
@@ -484,9 +467,5 @@ def manifest_record(
     ):
         record[key] = getattr(params, key)
     record.update(measure(image, params))
-    record["sha256"] = (
-        png_sha256(image)
-        if encoded is None
-        else hashlib.sha256(encoded).hexdigest()
-    )
+    record["sha256"] = hashlib.sha256(encoded).hexdigest()
     return record

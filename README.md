@@ -121,7 +121,8 @@ uv run --no-sync clipfam number --device cuda
 directory). Before any model runs it checks every PNG against its manifest
 hash, also when the embeddings are cached, and fails if the manifest or a
 PNG is missing, a PNG does not match its hash, or no stimulus shape is a
-caption shape noun. By default (`--model all`) it measures five checkpoints: the decision
+caption shape noun. Every checkpoint embeds the bytes read for that check,
+so each PNG is read once per run. By default (`--model all`) it measures five checkpoints: the decision
 model B/32 LAION-400M, the B/32 `openai` checkpoint and the three ladder
 checkpoints, which are reported only. `--model` picks one of them. It also
 accepts `--device`, `--seed`, `--run` (default `number`) and `--batch-size`.

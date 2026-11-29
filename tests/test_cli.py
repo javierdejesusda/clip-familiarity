@@ -1,5 +1,6 @@
 """Exercises run commands against tiny local fixtures and stub CLIP towers."""
 
+import functools
 import hashlib
 from importlib import metadata
 import importlib.util
@@ -875,7 +876,9 @@ def test_stimuli_writes_pngs_with_a_matching_manifest(
         image = dotarrays.render(params)
         assert record == {
             "file": record["file"],
-            **dotarrays.manifest_record(params, image),
+            **dotarrays.manifest_record(
+                params, image, dotarrays.png_bytes(image)
+            ),
         }
         assert record["seed"] == 5
         data = (out / record["file"]).read_bytes()
@@ -928,7 +931,9 @@ def test_stimuli_rerenders_when_the_seed_changes(
     assert cli.main(["stimuli", "--seed", "5", "--out", str(out)]) == 0
     assert {record["seed"] for record in _manifest(out)} == {5}
     assert [record["sha256"] for record in _manifest(out)] == [
-        dotarrays.manifest_record(params, dotarrays.render(params))["sha256"]
+        hashlib.sha256(
+            dotarrays.png_bytes(dotarrays.render(params))
+        ).hexdigest()
         for params in tiny_grid
     ]
 
@@ -965,6 +970,7 @@ _NUMBER_SECTIONS = {
 }
 
 
+@functools.cache
 def _stub_text(model: str, template: str, text: str) -> np.ndarray:
     key = list(f"{model}|{template}|{text}".encode())
     return np.random.default_rng(key).normal(size=8)
@@ -1059,6 +1065,11 @@ def number_workspace(
     return calls
 
 
+@pytest.fixture
+def decision_models(cli: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(cli, "_NUMBER_MODELS", _NUMBER_MODELS[:2])
+
+
 def test_help_documents_the_number_command(
     cli: Any, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -1129,7 +1140,10 @@ def test_number_writes_model_steps_decision_and_summary(
 
 
 def test_number_decision_inputs_hold_only_counts_up_to_ten(
-    cli: Any, number_workspace: Any, monkeypatch: pytest.MonkeyPatch
+    cli: Any,
+    number_workspace: Any,
+    decision_models: None,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     seen_n: dict[str, list[int]] = {}
 
@@ -1177,6 +1191,7 @@ def test_number_decision_inputs_hold_only_counts_up_to_ten(
 def test_number_decides_only_with_both_models_at_seed_zero(
     cli: Any,
     number_workspace: Any,
+    decision_models: None,
     options: list[str],
     stimulus_seed: int,
 ) -> None:
@@ -1190,7 +1205,7 @@ def test_number_decides_only_with_both_models_at_seed_zero(
     summary = Path("results/number/summary.md").read_text(encoding="utf-8")
     assert "Decision:" not in summary
     steps = {path.stem for path in Path("results/number").glob("*.json")}
-    expected = {options[1]} if "--model" in options else set(_NUMBER_MODELS)
+    expected = {options[1]} if "--model" in options else set(_NUMBER_MODELS[:2])
     assert steps == expected
 
 
@@ -1491,12 +1506,15 @@ def test_number_image_cache_misses_when_the_stimuli_change(
 
 
 def test_number_decides_on_the_decision_model_then_openai(
-    cli: Any, number_workspace: Any, monkeypatch: pytest.MonkeyPatch
+    cli: Any,
+    number_workspace: Any,
+    decision_models: None,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     calls = _spy_number(monkeypatch)
     assert cli.main(["number"]) == 0
     loaded = [call[1] for call in number_workspace if call[0] == "model"]
-    assert loaded[:2] == ["b32-laion400m-e32", "b32-openai"]
+    assert loaded == ["b32-laion400m-e32", "b32-openai"]
     ((args, _, _),) = calls["decide_number"]
     readers, texts, shared, transfers = (
         [result for _, _, result in calls[name]]
@@ -1509,74 +1527,6 @@ def test_number_decides_on_the_decision_model_then_openai(
     assert args[4] is shared[2]
     assert args[5] is transfers[2]
     assert shared[0].cosine != shared[2].cosine
-
-
-def test_readout_projections_use_the_fit_caption_statistics(cli: Any) -> None:
-    rng = np.random.default_rng(0)
-    fit = rng.normal(size=(30, 4)) + 2.0
-    phrases = rng.normal(size=(5, 4)) - 1.0
-    images = rng.normal(size=(20, 4)) + 0.5
-    direction = _unit(rng.normal(size=4))
-
-    def project(arm: str) -> tuple[np.ndarray, np.ndarray]:
-        result: tuple[np.ndarray, np.ndarray] = cli._readout_projections(
-            fit, phrases, images, direction, arm
-        )
-        return result
-
-    phrase, image = project("none")
-    np.testing.assert_allclose(phrase, phrases @ direction)
-    np.testing.assert_allclose(image, images @ direction)
-    centered_phrases = _unit(phrases - fit.mean(axis=0)) @ direction
-    centered_images = _unit(images - images.mean(axis=0)) @ direction
-    phrase, image = project("centered")
-    np.testing.assert_allclose(phrase, centered_phrases)
-    np.testing.assert_allclose(image, centered_images)
-    reference = _unit(fit - fit.mean(axis=0)) @ direction
-    phrase, image = project("centered_zscored")
-    np.testing.assert_allclose(
-        phrase, (centered_phrases - reference.mean()) / reference.std()
-    )
-    np.testing.assert_allclose(
-        image,
-        (centered_images - centered_images.mean()) / centered_images.std(),
-    )
-    with pytest.raises(ValueError, match="gap arm"):
-        project("other")
-
-
-def test_readout_zscore_treats_a_zero_spread_as_zeros(cli: Any) -> None:
-    direction = _unit(np.array([1.0, 2.0, 2.0]))
-    phrase, image = cli._readout_projections(
-        np.ones((4, 3)),
-        np.array([[1.0, 0.0, 3.0]]),
-        np.ones((5, 3)),
-        direction,
-        "centered_zscored",
-    )
-    np.testing.assert_array_equal(phrase, np.zeros(1))
-    np.testing.assert_array_equal(image, np.zeros(5))
-
-
-def test_interpolated_n_is_log_linear_between_increasing_centroids(
-    cli: Any,
-) -> None:
-    calibration = SimpleNamespace(n_values=(1, 2, 4), positions=(0.0, 1.0, 2.0))
-    assert cli._interpolated_n(0.5, calibration) == pytest.approx(2**0.5)
-    assert cli._interpolated_n(2.0, calibration) == pytest.approx(4.0)
-    assert cli._interpolated_n(-0.1, calibration) is None
-    assert cli._interpolated_n(2.1, calibration) is None
-    for positions in ((0.0, 2.0, 1.0), (0.0, 1.0, 1.0)):
-        bent = SimpleNamespace(n_values=(1, 2, 4), positions=positions)
-        assert cli._interpolated_n(0.5, bent) is None
-
-
-def test_log_fit_n_inverts_the_log_line(cli: Any) -> None:
-    line = number.LineFit(slope=2.0, intercept=1.0, r2=None)
-    assert cli._log_fit_n(5.0, line) == pytest.approx(4.0)
-    assert cli._log_fit_n(-1.0, line) == pytest.approx(0.5)
-    assert cli._log_fit_n(1.0, number.LineFit(0.0, 1.0, None)) is None
-    assert cli._log_fit_n(3000.0, line) is None
 
 
 def test_stimuli_encodes_each_png_once(

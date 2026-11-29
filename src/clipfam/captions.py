@@ -145,7 +145,17 @@ def number_word(n: int) -> str:
     return _TENS[tens] + (f"-{_ONES[ones]}" if ones else "")
 
 
-def _number(n: int, number_format: str) -> str:
+def numeral(n: int, number_format: str) -> str:
+    """Writes a count the way a caption states it.
+
+    Args:
+        n: The count, from 1 to 100.
+        number_format: "digit" for the digit string, any other format for
+            the number word.
+
+    Returns:
+        "7" for the digit format, "seven" otherwise.
+    """
     return str(n) if number_format == "digit" else number_word(n)
 
 
@@ -170,7 +180,7 @@ def count_captions() -> list[Caption]:
                     if n == 1:
                         filled = filled.replace("there are", "there is")
                     text = filled.format(
-                        n=_number(n, number_format),
+                        n=numeral(n, number_format),
                         noun=noun if n == 1 else PLURALS[noun],
                     )
                     records.append(
@@ -241,7 +251,7 @@ def label_captions() -> list[Caption]:
     """
     return [
         Caption(
-            text=template.format(n=_number(n, number_format)),
+            text=template.format(n=numeral(n, number_format)),
             kind="label",
             n=n,
             label=None,
