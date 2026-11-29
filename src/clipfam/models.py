@@ -6,6 +6,7 @@ import dataclasses
 import importlib
 import pathlib
 from types import MappingProxyType
+from typing import Any
 from typing import Protocol
 
 import numpy as np
@@ -154,6 +155,74 @@ NUMBER_MODEL_SPECS = MappingProxyType(
     }
 )
 """Reported checkpoints of the number axis pilot, kept out of the ladder."""
+REPLICATION_MODEL_SPECS = MappingProxyType(
+    {
+        spec.name: spec
+        for spec in (
+            ModelSpec(
+                name="b16-laion400m-e32",
+                repo_id="timm/vit_base_patch16_clip_224.laion400m_e32",
+                revision="f07dd91aded299f886ab2e484b7fb84de65fc46d",
+                filename="open_clip_model.safetensors",
+                samples_seen=400_000_000 * 32,
+                architecture="ViT-B-16",
+                pretrained_tag="laion400m_e32",
+            ),
+            ModelSpec(
+                name="b16-openai",
+                repo_id="timm/vit_base_patch16_clip_224.openai",
+                revision="977e3dd0ec55ab8da155f2fbeb6b5f54948b6e3d",
+                filename="open_clip_model.safetensors",
+                samples_seen=0,
+                architecture="ViT-B-16",
+                pretrained_tag="openai",
+            ),
+            ModelSpec(
+                name="l14-laion400m-e32",
+                repo_id="timm/vit_large_patch14_clip_224.laion400m_e32",
+                revision="2fa800248fb235f0c0f7b55efe4ddcf6a397e5ab",
+                filename="open_clip_model.safetensors",
+                samples_seen=400_000_000 * 32,
+                architecture="ViT-L-14",
+                pretrained_tag="laion400m_e32",
+            ),
+            ModelSpec(
+                name="l14-openai",
+                repo_id="timm/vit_large_patch14_clip_224.openai",
+                revision="18d0535469bb561bf468d76c1d73aa35156c922b",
+                filename="open_clip_model.safetensors",
+                samples_seen=0,
+                architecture="ViT-L-14",
+                pretrained_tag="openai",
+            ),
+            ModelSpec(
+                name="siglip-b16-webli",
+                repo_id="timm/ViT-B-16-SigLIP",
+                revision="41f575766f40e752fdd1383e9565b7f02388c1c4",
+                filename="open_clip_model.safetensors",
+                samples_seen=0,
+                architecture="ViT-B-16-SigLIP",
+                pretrained_tag="webli",
+            ),
+        )
+    }
+)
+"""Unseen replication checkpoints for the P3 number axis."""
+REPLICATION_FAMILIES = MappingProxyType(
+    {
+        "b16-laion400m-e32": "b16",
+        "b16-openai": "b16",
+        "l14-laion400m-e32": "l14",
+        "l14-openai": "l14",
+        "siglip-b16-webli": "siglip",
+    }
+)
+"""Model family key per checkpoint in REPLICATION_MODEL_SPECS."""
+_HF_TOKENIZER_FILES = (
+    "tokenizer_config.json",
+    "tokenizer.json",
+    "special_tokens_map.json",
+)
 _LADDER_SPECS = frozenset(
     spec for spec in MODEL_SPECS.values() if spec.pretrained_tag is None
 )
@@ -180,6 +249,42 @@ def fetch_model(spec: ModelSpec) -> pathlib.Path:
     return fetch.fetch_model_weights(spec.repo_id, spec.filename, spec.revision)
 
 
+def _hf_tokenizer_repo(spec: ModelSpec) -> str | None:
+    config = open_clip.get_model_config(spec.architecture) or {}
+    text_cfg = config.get("text_cfg") or {}
+    repo = text_cfg.get("hf_tokenizer_name")
+    if not repo:
+        return None
+    if repo != spec.repo_id:
+        raise ValueError(
+            f"HF tokenizer repo {repo!r} does not match {spec.repo_id!r}"
+        )
+    return str(repo)
+
+
+def fetch_model_assets(spec: ModelSpec) -> tuple[pathlib.Path, ...]:
+    """Returns the pinned checkpoint and any tokenizer assets for a model.
+
+    Args:
+        spec: Model registry entry.
+
+    Returns:
+        Local paths starting with the checkpoint file.
+
+    Raises:
+        ValueError: The architecture's Hugging Face tokenizer repo differs
+            from the pinned checkpoint repository.
+    """
+    hf_repo = _hf_tokenizer_repo(spec)
+    paths = [fetch_model(spec)]
+    if hf_repo is not None:
+        paths.extend(
+            fetch.fetch_model_weights(spec.repo_id, filename, spec.revision)
+            for filename in _HF_TOKENIZER_FILES
+        )
+    return tuple(paths)
+
+
 def load_model(spec: ModelSpec, device: str | torch.device) -> ModelHandle:
     """Loads an evaluation model from its pinned local checkpoint.
 
@@ -190,20 +295,21 @@ def load_model(spec: ModelSpec, device: str | torch.device) -> ModelHandle:
     Returns:
         The evaluation model, input transforms and exponentiated logit scale.
     """
-    options = {}
+    options: dict[str, Any] = {}
     if spec.pretrained_tag is not None:
         config = open_clip.get_pretrained_cfg(
             spec.architecture, spec.pretrained_tag
         )
         # A local weight path does not apply the tag's activation or transforms.
         options = {
-            "force_quick_gelu": config["quick_gelu"],
+            "force_quick_gelu": bool(config.get("quick_gelu", False)),
             "image_mean": config["mean"],
             "image_std": config["std"],
             "image_interpolation": config["interpolation"],
             "image_resize_mode": config["resize_mode"],
         }
-    checkpoint = fetch_model(spec)
+    has_hf_tokenizer = _hf_tokenizer_repo(spec) is not None
+    checkpoint = fetch_model_assets(spec)[0]
     with _checkpoint_globals(spec):
         model, _, preprocess = open_clip.create_model_and_transforms(
             spec.architecture,
@@ -213,10 +319,15 @@ def load_model(spec: ModelSpec, device: str | torch.device) -> ModelHandle:
             **options,
         )
     model.eval()
+    tokenizer_kwargs: dict[str, Any] = (
+        {"revision": spec.revision, "token": False} if has_hf_tokenizer else {}
+    )
     return ModelHandle(
         model=model,
         preprocess=preprocess,
-        tokenizer=open_clip.get_tokenizer(spec.architecture),
+        tokenizer=open_clip.get_tokenizer(
+            spec.architecture, **tokenizer_kwargs
+        ),
         logit_scale=float(model.logit_scale.detach().exp().item()),
         device=device,
     )

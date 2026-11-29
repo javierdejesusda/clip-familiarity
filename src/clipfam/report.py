@@ -34,6 +34,7 @@ _PACKAGES = (
     "scikit-learn",
     "scipy",
     "torch",
+    "transformers",
 )
 _ARTIFACT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 
