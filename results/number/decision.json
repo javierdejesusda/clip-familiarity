@@ -1,0 +1,126 @@
+{
+  "count_kind": null,
+  "git_dirty": false,
+  "git_sha": "e81aa7ff0f5bfd75c21ad76f6da027854ccabc82",
+  "inputs": {
+    "device": "cuda",
+    "method": "difference_of_means",
+    "models": [
+      "b32-laion400m-e32",
+      "b32-openai"
+    ],
+    "primary_max_n": 10,
+    "steps": [
+      "b32-laion400m-e32.json",
+      "b32-openai.json"
+    ],
+    "thresholds": {
+      "axis_min_fraction": 0.95,
+      "continue_rho": 0.5,
+      "continue_tau": 0.5,
+      "kill_rho": 0.3
+    }
+  },
+  "metrics": {
+    "conditions": [
+      {
+        "detail": "rho_I and rho_X are at least 0.30 and above their random and permutation q95.",
+        "gate": "kill",
+        "name": "K1",
+        "passed": true
+      },
+      {
+        "detail": "number is nearest for the image reader in 100.0% of resamples.",
+        "gate": "kill",
+        "name": "K2",
+        "passed": true
+      },
+      {
+        "detail": "|rho_T| = 0.516 is at or below the random q95 0.616. |rho_T| = 0.516 is at or below the permuted text q95 0.809. |rho_T| = 0.516 is at or below the covariance-matched q95 0.720.",
+        "gate": "kill",
+        "name": "K3",
+        "passed": false
+      },
+      {
+        "detail": "number is nearest for the transferred projection in 99.9% of resamples.",
+        "gate": "kill",
+        "name": "K4",
+        "passed": true
+      },
+      {
+        "detail": "rho_T on N >= 2 exceeds the plural direction's transfer.",
+        "gate": "kill",
+        "name": "K5",
+        "passed": true
+      },
+      {
+        "detail": "rho_I and rho_X are at least 0.50.",
+        "gate": "continue",
+        "name": "C1_readers",
+        "passed": true
+      },
+      {
+        "detail": "rho_T is at least 0.50 and tau at least 0.50.",
+        "gate": "continue",
+        "name": "C2_transfer",
+        "passed": true
+      },
+      {
+        "detail": "c is above 0 and above its three cosine bands.",
+        "gate": "continue",
+        "name": "C3_shared_axis",
+        "passed": true
+      },
+      {
+        "detail": "The openai checkpoint reproduces the sign and the band exceedance of rho_T and c.",
+        "gate": "continue",
+        "name": "C4_openai",
+        "passed": true
+      }
+    ],
+    "decision": "kill",
+    "failed": [
+      "K3"
+    ],
+    "reasons": [
+      "K3: |rho_T| = 0.516 is at or below the random q95 0.616. |rho_T| = 0.516 is at or below the permuted text q95 0.809. |rho_T| = 0.516 is at or below the covariance-matched q95 0.720."
+    ]
+  },
+  "model_spec": {
+    "b32-laion400m-e32": {
+      "architecture": "ViT-B-32",
+      "filename": "open_clip_model.safetensors",
+      "name": "b32-laion400m-e32",
+      "pretrained_tag": "laion400m_e32",
+      "repo_id": "timm/vit_base_patch32_clip_224.laion400m_e32",
+      "revision": "faf88d716a164f74a5eaf785acf215a1bb7cfccd",
+      "samples_seen": 12800000000
+    },
+    "b32-openai": {
+      "architecture": "ViT-B-32",
+      "filename": "open_clip_model.safetensors",
+      "name": "b32-openai",
+      "pretrained_tag": "openai",
+      "repo_id": "timm/vit_base_patch32_clip_224.openai",
+      "revision": "a6f597a30f7b82c51704746581f9a4e41421e878",
+      "samples_seen": 0
+    }
+  },
+  "package_versions": {
+    "clipfam": "0.1.0",
+    "huggingface-hub": "2.5.0",
+    "nltk": "3.10.4",
+    "numpy": "2.5.5",
+    "open-clip-torch": "4.2.2",
+    "pandas": "3.1.1",
+    "pillow": "13.0.0",
+    "pyarrow": "26.0.1",
+    "python": "3.12.6",
+    "scikit-learn": "1.9.1",
+    "scipy": "1.18.1",
+    "torch": "2.14.1+cu130"
+  },
+  "seeds": {
+    "seed": 0
+  }
+}
