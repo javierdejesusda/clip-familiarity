@@ -1639,22 +1639,25 @@ def _number_replication(
 
 
 def _countbench_image_embeddings(
-    run: _Run, rows: Sequence[countbench_data.CountBenchRow]
+    run: _Run,
+    shards: Sequence[Path],
+    shard_hashes: Sequence[str],
+    n_images: int,
 ) -> _Cached:
+    def images() -> Iterator[Image.Image]:
+        for shard in shards:
+            for row in countbench_data.iter_countbench_rows(shard):
+                yield row.image
+
     def build() -> _Arrays:
-        _LOG.info("Embedding %d CountBenchQA images", len(rows))
-        raw = embed.embed_images(
-            run._handle, (row.image for row in rows), run.image_batch
-        )
+        _LOG.info("Embedding %d CountBenchQA images", n_images)
+        raw = embed.embed_images(run._handle, images(), run.image_batch)
         return {
             "raw": raw,
             "logit_scale": np.asarray(run._handle.logit_scale),
         }
 
-    key = _key(
-        "countbench-images",
-        [f"{idx}:{row.number}:{row.text}" for idx, row in enumerate(rows)],
-    )
+    key = _key("countbench-images", list(shard_hashes))
     return run._cached(key, None, build)
 
 
@@ -1704,21 +1707,22 @@ def _countbench(
     args: argparse.Namespace,
 ) -> countbench_analysis.CountBenchDecision | None:
     shards = fetch.fetch_image_shards("countbench")
-    rows = [
-        row
+    shard_hashes = [_file_sha256(shard) for shard in shards]
+    meta = [
+        item
         for shard in shards
-        for row in countbench_data.iter_countbench_rows(shard)
+        for item in countbench_data.read_countbench_metadata(shard)
     ]
-    if not rows:
+    if not meta:
         raise ValueError("CountBenchQA shard yielded zero rows")
-    image_n = np.array([row.number for row in rows], dtype=np.int64)
+    image_n = np.array([count for _, count in meta], dtype=np.int64)
     cand_grid = [
-        countbench_data.candidate_captions(row.text, row.number) for row in rows
+        countbench_data.candidate_captions(text, count) for text, count in meta
     ]
     unique_cands: list[str] = []
     cand_index: dict[str, int] = {}
     grid_indices = np.empty(
-        (len(rows), len(countbench_data.COUNTBENCH_COUNTS)), dtype=np.int64
+        (len(meta), len(countbench_data.COUNTBENCH_COUNTS)), dtype=np.int64
     )
     for row_idx, row_cands in enumerate(cand_grid):
         for col_idx, text in enumerate(row_cands):
@@ -1746,7 +1750,9 @@ def _countbench(
         _LOG.info("Evaluating CountBenchQA on %s", name)
         run = _Run(args, spec)
         text_cache, _, _, objects_p, plural = _synthetic_number_pack(run)
-        img_cache = _countbench_image_embeddings(run, rows)
+        img_cache = _countbench_image_embeddings(
+            run, shards, shard_hashes, len(meta)
+        )
         cand_cache = run._text_embeddings(unique_tuple, "raw")
 
         image_x = _arrays.unit_rows(
@@ -1793,7 +1799,8 @@ def _countbench(
             },
             {
                 "shards": [path.name for path in shards],
-                "n_images": len(rows),
+                "shard_sha256": shard_hashes,
+                "n_images": len(meta),
                 "counts": list(countbench_data.COUNTBENCH_COUNTS),
                 "object_captions": len(objects_p.n),
                 "primary_alpha": countbench_analysis.PRIMARY_ALPHA,

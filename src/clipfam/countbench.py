@@ -78,6 +78,30 @@ def candidate_captions(
     return tuple(candidates)
 
 
+def read_countbench_metadata(path: str | pathlib.Path) -> list[tuple[str, int]]:
+    """Reads caption text and integer counts without decoding image bytes.
+
+    Args:
+        path: Local CountBenchQA parquet file.
+
+    Returns:
+        List of ``(text, number)`` pairs in shard row order.
+
+    Raises:
+        ValueError: Out-of-range or non-integer count.
+    """
+    valid = set(COUNTBENCH_COUNTS)
+    table = parquet.read_table(path, columns=["text", "number"])
+    texts = table.column("text").to_pylist()
+    numbers = table.column("number").to_pylist()
+    rows: list[tuple[str, int]] = []
+    for text, count in zip(texts, numbers, strict=True):
+        if not isinstance(count, int) or count not in valid:
+            raise ValueError(f"Unsupported CountBench count: {count!r}")
+        rows.append((str(text), count))
+    return rows
+
+
 def iter_countbench_rows(
     path: str | pathlib.Path,
     *,

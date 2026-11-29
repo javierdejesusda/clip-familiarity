@@ -187,7 +187,7 @@ def fetch_model_weights(
 def fetch_image_shards(
     dataset: str, shard_indices: Sequence[int] | None = None
 ) -> tuple[pathlib.Path, ...]:
-    """Fetches selected Let It Wag train or CIFAR-100 test shards.
+    """Fetches selected Let It Wag, CIFAR-100, or CountBenchQA shards.
 
     Args:
         dataset: 'let-it-wag', 'cifar100', or 'countbench'.

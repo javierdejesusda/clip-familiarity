@@ -1,5 +1,6 @@
 """Tests for CountBench real-image transfer, AxisCount repair, and rules."""
 
+import dataclasses
 import itertools
 import json
 
@@ -327,3 +328,38 @@ def test_decide_countbench_continue_transfer_only_and_kill():
         cb.decide_countbench({}, {})
     with pytest.raises(ValueError, match="families"):
         cb.decide_countbench(both, {"b32-openai": "b32"})
+
+    # CONTINUE with CB_log_vs_linear failing must list all conditions.
+    no_log = {
+        name: _fake_model_eval(
+            transfer_pass=True, repair_pass=True, log_wins=False
+        )
+        for name in _ALL_FAMILIES
+    }
+    res_no_log = cb.decide_countbench(no_log, _ALL_FAMILIES)
+    assert res_no_log.decision == cb.CONTINUE
+    assert len(res_no_log.reasons) == len(res_no_log.conditions)
+    assert any(r.startswith("CB_transfer:") for r in res_no_log.reasons)
+    assert any(r.startswith("CB_repair:") for r in res_no_log.reasons)
+    assert any(r.startswith("CB_log_vs_linear:") for r in res_no_log.reasons)
+
+    # Pre-registration guards reject non-primary method or alpha.
+    bad_method = {
+        **both,
+        "b32-openai": (
+            dataclasses.replace(both["b32-openai"][0], method="ridge"),
+            both["b32-openai"][1],
+        ),
+    }
+    with pytest.raises(ValueError, match="difference_of_means"):
+        cb.decide_countbench(bad_method, _ALL_FAMILIES)
+
+    bad_alpha = {
+        **both,
+        "b32-openai": (
+            both["b32-openai"][0],
+            dataclasses.replace(both["b32-openai"][1], primary_alpha=0.25),
+        ),
+    }
+    with pytest.raises(ValueError, match="PRIMARY_ALPHA"):
+        cb.decide_countbench(bad_alpha, _ALL_FAMILIES)

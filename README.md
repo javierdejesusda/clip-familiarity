@@ -17,8 +17,8 @@ uv run --no-sync pytest                # fast offline tests
 Run the commands below from the repository root. On an 8 GB RTX 4070 laptop,
 start with the default batch sizes. If CUDA runs out of memory, add
 `--batch-size 32` to the affected command. Use `--device cpu` on CPU-only
-installs. All commands except `stimuli` accept `--seed` and `--run`; use a
-new run name to keep older results when changing settings.
+installs. All commands except `stimuli` and `figures` accept `--seed` and
+`--run`; use a new run name to keep older results when changing settings.
 
 ## Run in order
 

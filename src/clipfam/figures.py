@@ -91,6 +91,20 @@ def _ordered_models(available: Mapping[str, Any]) -> list[str]:
     return ordered + extras
 
 
+def _opt_float(value: Any) -> float:
+    return float("nan") if value is None else float(value)
+
+
+def _finite_max(values: list[Any]) -> float:
+    finite = [float(v) for v in values if v is not None and np.isfinite(v)]
+    return max(finite) if finite else float("nan")
+
+
+def _finite_min(values: list[Any]) -> float:
+    finite = [float(v) for v in values if v is not None and np.isfinite(v)]
+    return min(finite) if finite else float("nan")
+
+
 def _style_axis(ax: Axes) -> None:
     ax.spines["top"].set_visible(False)
     ax.spines["right"].set_visible(False)
@@ -117,17 +131,22 @@ def _fig1_shared_axis_transfer(
     ax = axes[0]
     x = np.arange(len(models))
     rho_t = [
-        float(number_data[m]["metrics"]["primary"]["rho_T"]) for m in models
+        _opt_float(number_data[m]["metrics"]["primary"]["rho_T"])
+        for m in models
     ]
-    tau = [float(number_data[m]["metrics"]["primary"]["tau"]) for m in models]
+    tau = [
+        _opt_float(number_data[m]["metrics"]["primary"]["tau"]) for m in models
+    ]
     max_null = []
     for name in models:
         t = number_data[name]["metrics"]["transfer"]["difference_of_means"]
         max_null.append(
-            max(
-                float(t["random_band"]["within_group"]["mean"]),
-                float(t["permuted_text_band"]["within_group"]["mean"]),
-                float(t["covariance_band"]["within_group"]["mean"]),
+            _finite_max(
+                [
+                    t["random_band"]["within_group"]["mean"],
+                    t["permuted_text_band"]["within_group"]["mean"],
+                    t["covariance_band"]["within_group"]["mean"],
+                ]
             )
         )
     colors = [FAMILY_COLORS.get(_family_of(m), "#555555") for m in models]
@@ -175,21 +194,22 @@ def _fig1_shared_axis_transfer(
     if ladder:
         bx = [b for _, b in ladder]
         l_rho = [
-            float(number_data[m]["metrics"]["primary"]["rho_T"])
+            _opt_float(number_data[m]["metrics"]["primary"]["rho_T"])
             for m, _ in ladder
         ]
         l_tau = [
-            float(number_data[m]["metrics"]["primary"]["tau"])
+            _opt_float(number_data[m]["metrics"]["primary"]["tau"])
             for m, _ in ladder
         ]
         l_c = [
-            float(number_data[m]["metrics"]["primary"]["c"]) for m, _ in ladder
+            _opt_float(number_data[m]["metrics"]["primary"]["c"])
+            for m, _ in ladder
         ]
         l_zs = [
-            float(
-                number_data[m]["metrics"]["zero_shot"]["expected"][
-                    "within_group"
-                ]["mean"]
+            _opt_float(
+                number_data[m]["metrics"]["zero_shot"]["pooled"][
+                    "within_shape_spearman"
+                ]
             )
             for m, _ in ladder
         ]
@@ -234,11 +254,11 @@ def _fig2_scale_dissociation(
         hi_err = []
         for m in models:
             p = number_data[m]["metrics"]["scale"][tower][span]["power"]
-            k = float(p["exponent"])
+            k = _opt_float(p["exponent"])
             lo, hi = p["interval"]
             vals.append(k)
-            lo_err.append(max(0.0, k - float(lo)))
-            hi_err.append(max(0.0, float(hi) - k))
+            lo_err.append(max(0.0, k - float(lo)) if lo is not None else 0.0)
+            hi_err.append(max(0.0, float(hi) - k) if hi is not None else 0.0)
         ax.errorbar(
             x + offset,
             vals,
@@ -288,7 +308,8 @@ def _fig2_scale_dissociation(
         q75 = np.percentile(arr, 75, axis=0)
         ax2.plot(n_grid, med, color=color, linewidth=2.0, label=label)
         ax2.fill_between(n_grid, q25, q75, color=color, alpha=0.2)
-    log_ref = np.log2(n_grid) / np.log2(n_grid[-1])
+    log_n = np.log2(n_grid)
+    log_ref = (log_n - log_n[0]) / (log_n[-1] - log_n[0])
     lin_ref = (n_grid - n_grid[0]) / (n_grid[-1] - n_grid[0])
     ax2.plot(n_grid, log_ref, color="#333333", linestyle="--", label="Log ref")
     ax2.plot(
@@ -356,13 +377,10 @@ def _fig3_confounds_and_geometry(
         angles = number_data[m]["metrics"]["transfer"]["difference_of_means"][
             "axis"
         ]["angles"]
-        num_angle.append(float(angles["number"]))
-        confounds = [
-            float(v)
-            for k, v in angles.items()
-            if k != "number" and v is not None
-        ]
-        nearest_confound.append(min(confounds))
+        num_angle.append(_opt_float(angles["number"]))
+        nearest_confound.append(
+            _finite_min([v for k, v in angles.items() if k != "number"])
+        )
     ax.bar(
         x - 0.18, num_angle, width=0.35, color="#0072B2", label="Number axis"
     )
@@ -384,13 +402,13 @@ def _fig3_confounds_and_geometry(
 
     ax2 = axes[1]
     dom_rho = [
-        float(
+        _opt_float(
             number_data[m]["metrics"]["transfer"]["difference_of_means"]["rho"]
         )
         for m in models
     ]
     ridge_rho = [
-        float(number_data[m]["metrics"]["transfer"]["ridge"]["rho"])
+        _opt_float(number_data[m]["metrics"]["transfer"]["ridge"]["rho"])
         for m in models
     ]
     ax2.bar(
@@ -407,9 +425,10 @@ def _fig3_confounds_and_geometry(
         color="#CC79A7",
         label=r"Ridge $\rho_T$",
     )
+    handles, labels = ax2.get_legend_handles_labels()
     if all(m in diag_data for m in models):
         dom_var = [
-            float(
+            _opt_float(
                 diag_data[m]["metrics"]["method_geometry"][
                     "text_dom_in_image_var_frac"
                 ]
@@ -417,7 +436,7 @@ def _fig3_confounds_and_geometry(
             for m in models
         ]
         ridge_var = [
-            float(
+            _opt_float(
                 diag_data[m]["metrics"]["method_geometry"][
                     "text_ridge_in_image_var_frac"
                 ]
@@ -447,6 +466,9 @@ def _fig3_confounds_and_geometry(
         )
         ax2_r.set_ylabel("Image variance fraction")
         ax2_r.spines["top"].set_visible(False)
+        r_handles, r_labels = ax2_r.get_legend_handles_labels()
+        handles.extend(r_handles)
+        labels.extend(r_labels)
     ax2.axhline(0.0, color="#333333", linewidth=0.8)
     ax2.set_xticks(x)
     ax2.set_xticklabels(
@@ -454,7 +476,7 @@ def _fig3_confounds_and_geometry(
     )
     ax2.set_ylabel(r"Cross-modal transfer $\rho_T$")
     ax2.set_title("B. Difference-of-means vs ridge transfer")
-    ax2.legend(frameon=False, fontsize=8, loc="lower left")
+    ax2.legend(handles, labels, frameon=False, fontsize=7.5, loc="lower left")
     _style_axis(ax2)
 
     fig.tight_layout()
@@ -471,11 +493,13 @@ def _fig4_countbench_repair(
     ax = axes[0]
     x = np.arange(len(models))
     rho_cb = [
-        float(cb_data[m]["metrics"]["transfer"]["difference_of_means"]["rho"])
+        _opt_float(
+            cb_data[m]["metrics"]["transfer"]["difference_of_means"]["rho"]
+        )
         for m in models
     ]
     plural_cb = [
-        float(
+        _opt_float(
             cb_data[m]["metrics"]["transfer"]["difference_of_means"][
                 "plural_rho"
             ]
@@ -486,10 +510,12 @@ def _fig4_countbench_repair(
     for m in models:
         tr = cb_data[m]["metrics"]["transfer"]["difference_of_means"]
         max_null.append(
-            max(
-                float(tr["random_q95"]),
-                float(tr["permuted_text_q95"]),
-                float(tr["covariance_q95"]),
+            _finite_max(
+                [
+                    tr["random_q95"],
+                    tr["permuted_text_q95"],
+                    tr["covariance_q95"],
+                ]
             )
         )
     colors = [FAMILY_COLORS.get(_family_of(m), "#555555") for m in models]
@@ -542,7 +568,7 @@ def _fig4_countbench_repair(
         for m in models
     ]
     rand_q05 = [
-        float(cb_data[m]["metrics"]["counting"]["random_mae_q05"])
+        _opt_float(cb_data[m]["metrics"]["counting"]["random_mae_q05"])
         for m in models
     ]
     ax2.bar(

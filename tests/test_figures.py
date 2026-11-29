@@ -122,7 +122,8 @@ def _number_payload(name: str, offset: float) -> dict[str, object]:
                 },
             },
             "zero_shot": {
-                "expected": {"within_group": {"mean": 0.78 + offset * 0.4}}
+                "pooled": {"within_shape_spearman": 0.78 + offset * 0.4},
+                "shapes": {},
             },
             "readout": {
                 "direction": "difference_of_means",
@@ -299,3 +300,55 @@ def test_generate_figures_writes_all_png_and_pdf_files(tmp_path: Path) -> None:
 def test_generate_figures_rejects_missing_results(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError, match="results"):
         figures.generate_figures(tmp_path / "missing", tmp_path / "out")
+
+
+def test_generate_figures_handles_none_optional_metrics_and_real_schema(
+    tmp_path: Path,
+) -> None:
+    results_dir = tmp_path / "results"
+    out_dir = tmp_path / "figures"
+    _populate_results(results_dir)
+
+    num_path = results_dir / "number" / "b32-laion400m-e32.json"
+    num_body = json.loads(num_path.read_text(encoding="utf-8"))
+    num_body["metrics"]["primary"]["tau"] = None
+    num_body["metrics"]["scale"]["image"]["primary"]["power"]["interval"] = [
+        None,
+        None,
+    ]
+    for key in num_body["metrics"]["transfer"]["difference_of_means"]["axis"][
+        "angles"
+    ]:
+        num_body["metrics"]["transfer"]["difference_of_means"]["axis"][
+            "angles"
+        ][key] = None
+    num_path.write_text(json.dumps(num_body), encoding="utf-8")
+
+    cb_path = results_dir / "countbench" / "b32-laion400m-e32.json"
+    cb_body = json.loads(cb_path.read_text(encoding="utf-8"))
+    cb_body["metrics"]["transfer"]["difference_of_means"]["plural_rho"] = None
+    cb_body["metrics"]["counting"]["random_mae_q05"] = None
+    cb_path.write_text(json.dumps(cb_body), encoding="utf-8")
+
+    written = figures.generate_figures(results_dir, out_dir)
+    assert len(written) == len(figures.FIGURE_NAMES) * 2
+
+    # Verify compatibility with the real committed number/ and
+    # number-replication/ JSON artifacts in the repo.
+    repo_results = Path(__file__).resolve().parents[1] / "results"
+    if (repo_results / "number").is_dir() and (
+        repo_results / "number-replication"
+    ).is_dir():
+        hybrid = tmp_path / "hybrid"
+        for sub in ("number", "number-replication"):
+            dest = hybrid / sub
+            dest.mkdir(parents=True)
+            for src in (repo_results / sub).glob("*.json"):
+                dest.joinpath(src.name).write_bytes(src.read_bytes())
+        for sub in ("countbench", "diagnostics"):
+            dest = hybrid / sub
+            dest.mkdir(parents=True)
+            for src in (results_dir / sub).glob("*.json"):
+                dest.joinpath(src.name).write_bytes(src.read_bytes())
+        hybrid_written = figures.generate_figures(hybrid, tmp_path / "out2")
+        assert len(hybrid_written) == len(figures.FIGURE_NAMES) * 2

@@ -97,16 +97,25 @@ def _abs_q95(
     return float(np.percentile(values, 95)) if values else None
 
 
+def _ratio(numerator: float | None, denominator: float | None) -> float | None:
+    if numerator is None or not denominator:
+        return None
+    return numerator / denominator
+
+
 def _stratified_image_reader(
     x: _arrays.FloatArray,
     n: npt.NDArray[np.int64],
     method: str,
     seed: int,
 ) -> float | None:
+    if len(n) == 0:
+        return None
     log_n = np.log2(n.astype(np.float64))
-    counts_per_class = np.bincount(n)
-    min_class = int(counts_per_class[counts_per_class > 0].min())
-    splits = min(CV_FOLDS, min_class)
+    _, class_counts = np.unique(n, return_counts=True)
+    if len(class_counts) < 2:
+        return None
+    splits = min(CV_FOLDS, int(class_counts.min()))
     if splits < 2:
         return None
     splitter = model_selection.StratifiedKFold(
@@ -151,6 +160,10 @@ def real_image_transfer(
     """
     x = _arrays.unit_rows(np.asarray(image_x, dtype=np.float64))
     n = np.asarray(image_n, dtype=np.int64)
+    if len(x) == 0 or len(x) != len(n) or not np.all(n > 0):
+        raise ValueError(
+            "image_x and image_n must be non-empty with positive counts"
+        )
     direction = number.count_direction(captions, method)
     rho = seen.spearman(x @ direction, n)
     rng = np.random.default_rng(seed)
@@ -180,7 +193,7 @@ def real_image_transfer(
         covariance_q95=_abs_q95(x, gaussian, n),
         plural_rho=plural_rho,
         image_reader_rho=image_reader_rho,
-        tau=number._ratio(rho, image_reader_rho),
+        tau=_ratio(rho, image_reader_rho),
     )
 
 
@@ -379,9 +392,19 @@ def axis_counting_eval(
     if not 0.0 <= alpha <= 1.0:
         raise ValueError("alpha must lie in [0, 1]")
     counts_arr = np.asarray(counts, dtype=np.int64)
+    if (
+        len(counts_arr) < 2
+        or len(np.unique(counts_arr)) != len(counts_arr)
+        or not np.all(counts_arr > 0)
+    ):
+        raise ValueError(
+            "counts must contain at least two unique positive ints"
+        )
     x = _arrays.unit_rows(np.asarray(image_x, dtype=np.float64))
     cand_raw = np.asarray(candidate_text_x, dtype=np.float64)
     n = np.asarray(image_n, dtype=np.int64)
+    if len(x) == 0:
+        raise ValueError("image_x must be non-empty")
     if cand_raw.ndim != 3 or cand_raw.shape != (
         len(x),
         len(counts_arr),
@@ -554,6 +577,16 @@ def decide_countbench(
         raise ValueError("Model results and families must share the same keys")
     per_model: dict[str, Mapping[str, bool]] = {}
     for name, (tr, ev) in model_results.items():
+        if tr.method != "difference_of_means":
+            raise ValueError(
+                f"Pre-registered CountBench rule requires difference_of_means "
+                f"transfer, got {tr.method!r} for {name}"
+            )
+        if ev.primary_alpha != PRIMARY_ALPHA:
+            raise ValueError(
+                f"Pre-registered CountBench rule requires PRIMARY_ALPHA "
+                f"{PRIMARY_ALPHA}, got {ev.primary_alpha} for {name}"
+            )
         per_model[name] = MappingProxyType(
             {
                 "transfer_passed": tr.passed,
@@ -622,7 +655,7 @@ def decide_countbench(
     else:
         decision = TRANSFER_ONLY
     failed = [item for item in conditions if not item.passed]
-    shown = failed if failed else list(conditions)
+    shown = list(conditions) if decision == CONTINUE else failed
     return CountBenchDecision(
         decision=decision,
         reasons=tuple(f"{item.name}: {item.detail}" for item in shown),

@@ -92,3 +92,16 @@ def test_iter_countbench_rows_rejects_bad_batch_size_count_or_bytes(tmp_path):
     _write_parquet(missing, [(None, "two dogs", "q", 2)])
     with pytest.raises(ValueError, match="embedded bytes"):
         list(countbench.iter_countbench_rows(missing))
+
+
+def test_read_countbench_metadata_avoids_decoding_images(tmp_path):
+    shard = tmp_path / "meta.parquet"
+    _write_parquet(
+        shard,
+        [
+            (b"not-a-valid-png", "two cats", "How many cats?", 2),
+            (b"also-not-a-png", "Ten birds", "How many birds?", 10),
+        ],
+    )
+    meta = countbench.read_countbench_metadata(shard)
+    assert meta == [("two cats", 2), ("Ten birds", 10)]

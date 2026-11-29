@@ -1918,8 +1918,17 @@ def countbench_workspace(
                     number=count,
                 )
 
+    def stub_meta(path: str | Path) -> list[tuple[str, int]]:
+        number_workspace.append(("cb_meta", Path(path).stem))
+        return [
+            (f"A photo of {captions.number_word(count)} dogs on grass.", count)
+            for _ in range(5)
+            for count in countbench_data.COUNTBENCH_COUNTS
+        ]
+
     monkeypatch.setattr(fetch, "fetch_image_shards", stub_shards)
     monkeypatch.setattr(countbench_data, "iter_countbench_rows", stub_rows)
+    monkeypatch.setattr(countbench_data, "read_countbench_metadata", stub_meta)
     monkeypatch.setattr(countbench_analysis, "BOOTSTRAP_RESAMPLES", 20)
     return number_workspace
 
@@ -1951,7 +1960,7 @@ def test_countbench_writes_all_models_decision_and_reuses_cache(
     assert not [
         call
         for call in countbench_workspace
-        if call[0] in {"model", "text", "image"}
+        if call[0] in {"model", "text", "image", "cb_rows"}
     ]
 
 
