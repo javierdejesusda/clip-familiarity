@@ -158,6 +158,32 @@ skips inference. It writes to `results/number/`:
   continue) and lists every failed condition with its detail. The
   thresholds are constants in `src/clipfam/analysis/number.py`.
 
+## Number axis replication
+
+A pre-registered replication tests the same M1 to M6 number-axis pipeline on
+five unseen checkpoints spanning three model families (`b16`: ViT-B/16
+LAION-400M e32 and OpenAI; `l14`: ViT-L/14 LAION-400M e32 and OpenAI;
+`siglip`: SigLIP ViT-B/16 WebLI). Fetch the replication checkpoints and pinned
+Hugging Face tokenizer assets for SigLIP, then run the replication:
+
+```bash
+uv run --no-sync clipfam fetch --replication
+uv run --no-sync clipfam number-replication --device cuda
+```
+
+`number-replication` uses the same verified `data/stimuli/` grid (`--stimuli`
+for another directory) and supports `--model` (`all` by default or one of the
+five replication checkpoints), `--device`, `--seed`, `--run` (default
+`number-replication`) and `--batch-size`. It writes `<model>.json` to
+`results/number-replication/`, plus `decision.json` and the decision header in
+`summary.md` when all five checkpoints run at run and stimulus seed 0. Each
+checkpoint is evaluated independently on K1 to K5 and C1 to C3
+(`decide_number_model`, without `C4_openai`), then aggregated across families:
+**kill** (`RK1`) if fewer than 3 of 5 survive K1 to K5; **continue** if `RK1`,
+`RC1_models` (at least 3 of 5 pass K1 to K5 and C1 to C3) and `RC2_families`
+(continuing checkpoints span at least 2 of the 3 families) all pass;
+otherwise **hold**.
+
 ## Storage and time
 
 The full input set is about 11 GB: 0.4 MB of count and class-list files, 6.1 GB

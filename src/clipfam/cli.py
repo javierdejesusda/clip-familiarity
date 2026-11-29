@@ -66,6 +66,8 @@ _NUMBER_MODELS = (
     *(name for name in models.MODEL_SPECS if name != _PRIMARY_MODEL),
 )
 """Models measured by number --model all, the S6 scope first."""
+_REPLICATION_MODELS = tuple(models.REPLICATION_MODEL_SPECS)
+"""Models measured by number-replication --model all."""
 _PRIMARY_MAX_N = max(dotarrays.PRIMARY_N_VALUES)
 _CACHE_VERSION = 2
 """Bump whenever embed or models.load_model changes embedding computation."""
@@ -110,6 +112,9 @@ def _parser() -> argparse.ArgumentParser:
         "smoke": "Run the pipeline on a small real-data subset.",
         "gates": "Run the word frequency and data specificity gates.",
         "number": "Measure the number axis and apply the pre-registered rule.",
+        "number-replication": (
+            "Replicate the number axis across unseen model families."
+        ),
     }
     for command, description in descriptions.items():
         step = commands.add_parser(
@@ -135,15 +140,20 @@ def _parser() -> argparse.ArgumentParser:
         if command == "gates":
             step.set_defaults(grouping="dataset")
         elif command != "ladder":
-            model_choices = list(models.MODEL_SPECS)
-            if command == "number":
-                model_choices.extend(models.NUMBER_MODEL_SPECS)
-            if command in {"fetch", "number"}:
-                model_choices.append("all")
+            if command == "number-replication":
+                model_choices = [*models.REPLICATION_MODEL_SPECS, "all"]
+                default_model = "all"
+            else:
+                model_choices = list(models.MODEL_SPECS)
+                if command == "number":
+                    model_choices.extend(models.NUMBER_MODEL_SPECS)
+                if command in {"fetch", "number"}:
+                    model_choices.append("all")
+                default_model = "all" if command == "number" else _PRIMARY_MODEL
             step.add_argument(
                 "--model",
                 choices=model_choices,
-                default="all" if command == "number" else _PRIMARY_MODEL,
+                default=default_model,
                 help="Checkpoint identifier (default: %(default)s).",
             )
         if command != "fetch":
@@ -182,7 +192,7 @@ def _parser() -> argparse.ArgumentParser:
                 default="all",
                 help="Image dataset (default: all).",
             )
-        if command == "number":
+        if command in {"number", "number-replication"}:
             step.add_argument(
                 "--stimuli",
                 type=Path,
@@ -225,6 +235,13 @@ def _parser() -> argparse.ArgumentParser:
                 "--number",
                 action="store_true",
                 help="Fetch the openai B/32 checkpoint for the number axis.",
+            )
+            step.add_argument(
+                "--replication",
+                action="store_true",
+                help=(
+                    "Fetch the replication checkpoints and tokenizer assets."
+                ),
             )
     description = "Write the number axis image stimuli and their manifest."
     step = commands.add_parser(
@@ -292,6 +309,7 @@ def _fetch_inputs(args: argparse.Namespace) -> None:
             or args.cifar100
             or args.gates
             or args.number
+            or args.replication
         )
     ):
         _LOG.info("Fetching pinned counts")
@@ -317,6 +335,10 @@ def _fetch_inputs(args: argparse.Namespace) -> None:
         for name, spec in models.NUMBER_MODEL_SPECS.items():
             _LOG.info("Fetching weights for %s", name)
             result[name] = _files((models.fetch_model(spec),))
+    if args.replication:
+        for name, spec in models.REPLICATION_MODEL_SPECS.items():
+            _LOG.info("Fetching assets for %s", name)
+            result[name] = _files(models.fetch_model_assets(spec))
     for dataset, enabled in (
         ("let-it-wag", args.let_it_wag),
         ("cifar100", args.cifar100),
@@ -1443,17 +1465,27 @@ def _measure_number(
     )
 
 
-def _number(args: argparse.Namespace) -> number.NumberDecision | None:
+def _measure_models(
+    args: argparse.Namespace,
+    selected: tuple[str, ...],
+    lookup: Callable[[str], models.ModelSpec],
+) -> tuple[dict[str, _NumberResult], set[int]]:
     records = _load_stimuli(args.stimuli)
     pngs = _verify_stimuli(args.stimuli, records)
     results = {}
-    for name in _selected(args.model, _NUMBER_MODELS):
-        spec = _number_spec(name)
+    for name in selected:
+        spec = lookup(name)
         _LOG.info("Measuring the number axis on %s", name)
         result = _measure_number(_Run(args, spec), args.stimuli, records, pngs)
         _write(args, name, result.metrics, result.inputs, spec)
         results[name] = result
-    seeds = {int(record["seed"]) for record in records}
+    return results, {int(record["seed"]) for record in records}
+
+
+def _number(args: argparse.Namespace) -> number.NumberDecision | None:
+    results, seeds = _measure_models(
+        args, _selected(args.model, _NUMBER_MODELS), _number_spec
+    )
     if not (
         set(_NUMBER_DECISION_MODELS) <= results.keys()
         and args.seed == _NUMBER_DECISION_SEED
@@ -1491,6 +1523,62 @@ def _number(args: argparse.Namespace) -> number.NumberDecision | None:
             },
         },
         [_number_spec(name) for name in _NUMBER_DECISION_MODELS],
+    )
+    return decision
+
+
+def _number_replication(
+    args: argparse.Namespace,
+) -> number.ReplicationDecision | None:
+    results, seeds = _measure_models(
+        args,
+        _selected(args.model, _REPLICATION_MODELS),
+        lambda name: models.REPLICATION_MODEL_SPECS[name],
+    )
+    if not (
+        set(_REPLICATION_MODELS) <= results.keys()
+        and args.seed == _NUMBER_DECISION_SEED
+        and seeds == {_NUMBER_DECISION_SEED}
+    ):
+        _LOG.info(
+            "No decision: it needs all %d replication models at run and "
+            "stimulus seed %d",
+            len(_REPLICATION_MODELS),
+            _NUMBER_DECISION_SEED,
+        )
+        return None
+    model_decisions = {
+        name: number.decide_number_model(
+            results[name].reader,
+            results[name].text,
+            results[name].shared,
+            results[name].transfer,
+        )
+        for name in _REPLICATION_MODELS
+    }
+    decision = number.decide_number_replication(
+        model_decisions, models.REPLICATION_FAMILIES
+    )
+    _write(
+        args,
+        "decision",
+        decision.to_dict(),
+        {
+            "models": _REPLICATION_MODELS,
+            "families": dict(models.REPLICATION_FAMILIES),
+            "steps": [f"{name}.json" for name in _REPLICATION_MODELS],
+            "primary_max_n": _PRIMARY_MAX_N,
+            "method": "difference_of_means",
+            "thresholds": {
+                "kill_rho": number.KILL_RHO,
+                "continue_rho": number.CONTINUE_RHO,
+                "continue_tau": number.CONTINUE_TAU,
+                "axis_min_fraction": number.AXIS_MIN_FRACTION,
+                "min_passing_models": number.REPLICATION_MIN_PASSING_MODELS,
+                "min_passing_families": number.REPLICATION_MIN_PASSING_FAMILIES,
+            },
+        },
+        [models.REPLICATION_MODEL_SPECS[name] for name in _REPLICATION_MODELS],
     )
     return decision
 
@@ -1565,6 +1653,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             decision = _gates(args)
         elif args.command == "number":
             decision = _number(args)
+        elif args.command == "number-replication":
+            decision = _number_replication(args)
         else:
             decision = _Run(args, models.MODEL_SPECS[args.model]).run()
         report.write_summary(args.results_dir, args.run, decision)

@@ -1548,3 +1548,271 @@ def test_stimuli_encodes_each_png_once(
     for record in _manifest(out):
         data = (out / record["file"]).read_bytes()
         assert hashlib.sha256(data).hexdigest() == record["sha256"]
+
+
+_REPLICATION_MODELS = (
+    "b16-laion400m-e32",
+    "b16-openai",
+    "l14-laion400m-e32",
+    "l14-openai",
+    "siglip-b16-webli",
+)
+
+
+def test_help_documents_replication_commands(
+    cli: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(["--help"])
+    assert exit_info.value.code == 0
+    assert "\n    number-replication " in capsys.readouterr().out
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(["fetch", "--help"])
+    assert exit_info.value.code == 0
+    assert "--replication" in capsys.readouterr().out
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(["number-replication", "--help"])
+    assert exit_info.value.code == 0
+    help_text = capsys.readouterr().out
+    for option in (
+        "--model",
+        "--device",
+        "--seed",
+        "--run",
+        "--batch-size",
+        "--stimuli",
+    ):
+        assert option in help_text
+
+
+def test_fetch_replication_selects_five_checkpoints_and_tokenizer_assets(
+    cli: Any,
+    workspace: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    def fetch_hub_file(repo: str, filename: str, revision: str) -> Path:
+        workspace.append(("hub_file", repo, filename, revision))
+        path = tmp_path / f"tok_{filename}"
+        path.write_bytes(bytes(7))
+        return path
+
+    monkeypatch.setattr(fetch, "fetch_model_weights", fetch_hub_file)
+    assert cli.main(["fetch", "--replication", "--run", "offline"]) == 0
+    body = _artifact("offline", "fetch")
+    assets = body["metrics"]["assets"]
+    assert set(assets) == set(_REPLICATION_MODELS)
+    assert body["inputs"]["selected"] == list(_REPLICATION_MODELS)
+    assert [Path(item["path"]).name for item in assets["siglip-b16-webli"]] == [
+        "siglip-b16-webli",
+        "tok_tokenizer_config.json",
+        "tok_tokenizer.json",
+        "tok_special_tokens_map.json",
+    ]
+    for name in _REPLICATION_MODELS:
+        expected_len = 4 if name == "siglip-b16-webli" else 1
+        assert len(assets[name]) == expected_len
+    assert [call[1] for call in workspace if call[0] == "weights"] == list(
+        _REPLICATION_MODELS
+    )
+    assert body["metrics"]["total_bytes"] == 5 * 11 + 3 * 7
+    assert not [call for call in workspace if call[0] in {"counts", "shards"}]
+
+
+def test_fetch_all_and_default_fetch_leave_replication_models_out(
+    cli: Any, workspace: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        fetch, "fetch_gate_counts", lambda *args: pytest.fail("gate counts")
+    )
+    assert cli.main(["fetch", "--all", "--run", "all-run"]) == 0
+    all_assets = _artifact("all-run", "fetch")["metrics"]["assets"]
+    assert set(all_assets).isdisjoint(_REPLICATION_MODELS)
+
+    del workspace[:]
+    assert cli.main(["fetch", "--run", "default-run"]) == 0
+    default_assets = _artifact("default-run", "fetch")["metrics"]["assets"]
+    assert set(default_assets) == {"counts"}
+    assert [call[0] for call in workspace] == ["counts"]
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["seen", "--model", "b16-openai"],
+        ["fetch", "--weights", "--model", "siglip-b16-webli"],
+        ["number", "--model", "l14-openai"],
+        ["number-replication", "--model", "b32-openai"],
+        ["number-replication", "--model", "b32-laion400m-e32"],
+    ],
+)
+def test_replication_models_stay_out_of_other_model_choices(
+    cli: Any, args: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(args)
+    assert exit_info.value.code == 2
+    assert "usage:" in capsys.readouterr().err
+
+
+def test_number_replication_writes_model_steps_decision_and_summary(
+    cli: Any, number_workspace: Any
+) -> None:
+    assert cli.main(["number-replication"]) == 0
+    for name in _REPLICATION_MODELS:
+        body = _artifact("number-replication", name)
+        metrics = body["metrics"]
+        assert set(metrics) == _NUMBER_SECTIONS
+        assert body["model_spec"]["name"] == name
+        assert set(metrics["primary"]) == {
+            "rho_I",
+            "rho_X",
+            "rho_T",
+            "tau",
+            "c",
+        }
+        assert set(metrics["shared_axis"]) == {"difference_of_means", "ridge"}
+        assert set(metrics["transfer"]) == {"difference_of_means", "ridge"}
+        assert set(metrics["scale"]) == {"image", "text"}
+        assert set(metrics["zero_shot"]["shapes"]) == {"dot", "square"}
+        assert set(metrics["readout"]["arms"]) == set(number.GAP_ARMS)
+    verdict = _artifact("number-replication", "decision")
+    metrics = verdict["metrics"]
+    decision = metrics["decision"]
+    assert decision in {"kill", "hold", "continue"}
+    assert [item["name"] for item in metrics["conditions"]] == [
+        "RK1",
+        "RC1_models",
+        "RC2_families",
+    ]
+    assert set(metrics["models"]) == set(_REPLICATION_MODELS)
+    assert metrics["families"] == dict(models.REPLICATION_FAMILIES)
+    assert verdict["inputs"]["models"] == list(_REPLICATION_MODELS)
+    assert verdict["inputs"]["families"] == dict(models.REPLICATION_FAMILIES)
+    assert verdict["inputs"]["thresholds"] == {
+        "kill_rho": number.KILL_RHO,
+        "continue_rho": number.CONTINUE_RHO,
+        "continue_tau": number.CONTINUE_TAU,
+        "axis_min_fraction": number.AXIS_MIN_FRACTION,
+        "min_passing_models": number.REPLICATION_MIN_PASSING_MODELS,
+        "min_passing_families": number.REPLICATION_MIN_PASSING_FAMILIES,
+    }
+    assert set(verdict["model_spec"]) == set(_REPLICATION_MODELS)
+    summary = Path("results/number-replication/summary.md").read_text(
+        encoding="utf-8"
+    )
+    assert summary.startswith(
+        f"# Run: number-replication\n\nDecision: **{decision}**\n"
+    )
+    for reason in metrics["reasons"]:
+        assert f"- {reason}\n" in summary
+
+
+@pytest.mark.parametrize(
+    ("options", "stimulus_seed"),
+    [
+        (["--model", "b16-openai"], 0),
+        (["--model", "siglip-b16-webli"], 0),
+        (["--seed", "1"], 0),
+        ([], 3),
+    ],
+)
+def test_number_replication_decides_only_with_all_five_at_seed_zero(
+    cli: Any,
+    number_workspace: Any,
+    options: list[str],
+    stimulus_seed: int,
+) -> None:
+    if stimulus_seed:
+        for path in Path("data/stimuli").iterdir():
+            path.unlink()
+        Path("data/stimuli").rmdir()
+        _tiny_number_stimuli(Path("data/stimuli"), stimulus_seed)
+    assert cli.main(["number-replication", *options]) == 0
+    assert not Path("results/number-replication/decision.json").exists()
+    summary = Path("results/number-replication/summary.md").read_text(
+        encoding="utf-8"
+    )
+    assert "Decision:" not in summary
+    steps = {
+        path.stem for path in Path("results/number-replication").glob("*.json")
+    }
+    expected = (
+        {options[1]} if "--model" in options else set(_REPLICATION_MODELS)
+    )
+    assert steps == expected
+
+
+def test_number_replication_wires_models_into_replication_decision(
+    cli: Any, number_workspace: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _spy_number(monkeypatch)
+    model_calls: list[tuple[tuple[Any, ...], Any]] = []
+    rep_calls: list[tuple[tuple[Any, ...], Any]] = []
+    orig_model = number.decide_number_model
+    orig_rep = number.decide_number_replication
+
+    def spy_model(*args: Any) -> Any:
+        result = orig_model(*args)
+        model_calls.append((args, result))
+        return result
+
+    def spy_rep(*args: Any) -> Any:
+        result = orig_rep(*args)
+        rep_calls.append((args, result))
+        return result
+
+    monkeypatch.setattr(number, "decide_number_model", spy_model)
+    monkeypatch.setattr(number, "decide_number_replication", spy_rep)
+    assert cli.main(["number-replication"]) == 0
+    loaded = [call[1] for call in number_workspace if call[0] == "model"]
+    assert loaded == list(_REPLICATION_MODELS)
+    readers, texts, shared, transfers = (
+        [result for _, _, result in calls[name]]
+        for name in ("image_reader", "text_reader", "shared_axis", "transfer")
+    )
+    assert len(model_calls) == 5
+    for index, (args, _) in enumerate(model_calls):
+        assert args[0] is readers[index]
+        assert args[1] is texts[index]
+        assert args[2] is shared[2 * index]
+        assert args[3] is transfers[2 * index]
+    assert len(rep_calls) == 1
+    (verdicts_arg, families_arg), _ = rep_calls[0]
+    assert list(verdicts_arg) == list(_REPLICATION_MODELS)
+    for index, name in enumerate(_REPLICATION_MODELS):
+        assert verdicts_arg[name] is model_calls[index][1]
+    assert families_arg == models.REPLICATION_FAMILIES
+
+
+def test_number_replication_verifies_stimuli_before_loading_any_model(
+    cli: Any, number_workspace: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    Path("data/stimuli/dot-3-1.png").write_bytes(b"changed")
+    assert cli.main(["number-replication", "--model", "siglip-b16-webli"]) == 1
+    error = capsys.readouterr().err
+    assert error.startswith("clipfam number-replication: ")
+    assert "dot-3-1.png" in error
+    assert not [call for call in number_workspace if call[0] == "model"]
+
+    Path("data/stimuli/manifest.jsonl").unlink()
+    assert cli.main(["number-replication"]) == 1
+    error = capsys.readouterr().err
+    assert error.startswith("clipfam number-replication: ")
+    assert "clipfam stimuli" in error
+    assert not Path("results/number-replication").exists()
+
+
+def test_number_replication_rerun_reuses_cached_embeddings(
+    cli: Any, number_workspace: Any
+) -> None:
+    assert cli.main(["number-replication", "--model", "siglip-b16-webli"]) == 0
+    first = _artifact("number-replication", "siglip-b16-webli")["metrics"]
+    del number_workspace[:]
+    assert cli.main(["number-replication", "--model", "siglip-b16-webli"]) == 0
+    assert number_workspace == []
+    assert (
+        _artifact("number-replication", "siglip-b16-webli")["metrics"] == first
+    )
