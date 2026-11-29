@@ -15,7 +15,9 @@ import numpy as np
 import pandas as pd
 from PIL import Image
 import pytest
+import torch
 
+from clipfam import captions
 from clipfam import concepts
 from clipfam import dotarrays
 from clipfam import embed
@@ -24,6 +26,7 @@ from clipfam import fetch
 from clipfam import letitwag
 from clipfam import models
 from clipfam.analysis import gates
+from clipfam.analysis import number
 
 
 def test_entry_point_module_exists() -> None:
@@ -939,3 +942,332 @@ def test_stimuli_defaults_to_the_data_directory_without_results(
     records = _manifest(Path("data/stimuli"))
     assert {record["seed"] for record in records} == {0}
     assert not Path("results").exists()
+
+
+_NUMBER_MODELS = (
+    "b32-laion400m-e32",
+    "b32-openai",
+    "b32-400m-3b",
+    "b32-400m-13b",
+    "b32-400m-34b",
+)
+_NUMBER_SECTIONS = {
+    "primary",
+    "image_reader",
+    "text_reader",
+    "shared_axis",
+    "transfer",
+    "scale",
+    "zero_shot",
+    "readout",
+}
+
+
+def _tiny_number_stimuli(folder: Path, seed: int = 0) -> None:
+    folder.mkdir(parents=True)
+    lines = []
+    for code, shape in enumerate(("dot", "square")):
+        for n in (*dotarrays.PRIMARY_N_VALUES, 13, 16):
+            for replicate in range(2):
+                size_level = (n + replicate) % 3
+                spacing_level = (n + 2 * replicate + code) % 3
+                name = f"{shape}-{n}-{replicate}.png"
+                buffer = io.BytesIO()
+                Image.new("RGB", (2, 2), (n, replicate, code)).save(
+                    buffer, format="PNG"
+                )
+                (folder / name).write_bytes(buffer.getvalue())
+                record = {
+                    "file": name,
+                    "n": n,
+                    "size_level": size_level,
+                    "spacing_level": spacing_level,
+                    "shape": shape,
+                    "replicate": replicate,
+                    "seed": seed,
+                    "size": dotarrays.SIZE_LEVELS[size_level],
+                    "spacing": dotarrays.SPACING_LEVELS[spacing_level],
+                    "sha256": hashlib.sha256(buffer.getvalue()).hexdigest(),
+                }
+                lines.append(json.dumps(record) + "\n")
+    (folder / "manifest.jsonl").write_text("".join(lines), encoding="utf-8")
+
+
+@pytest.fixture
+def number_workspace(
+    cli: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> list[tuple[Any, ...]]:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        subprocess,
+        "check_output",
+        lambda args, **_: "deadbeef" if args[1] == "rev-parse" else "",
+    )
+    for name, value in (
+        ("NULL_SAMPLES", 4),
+        ("ISOTROPIC_PAIRS", 50),
+        ("AXIS_RESAMPLES", 10),
+        ("SCALE_RESAMPLES", 10),
+    ):
+        monkeypatch.setattr(number, name, value)
+    _tiny_number_stimuli(Path("data/stimuli"))
+    calls: list[tuple[Any, ...]] = []
+
+    def make_handle(spec: models.ModelSpec, device: str) -> SimpleNamespace:
+        calls.append(("model", spec.name, device))
+        return SimpleNamespace(logit_scale=10.0)
+
+    def embed_images(handle: Any, images: Any, batch_size: int) -> np.ndarray:
+        rows = []
+        for image in images:
+            n, replicate, code = image.getpixel((0, 0))
+            rng = np.random.default_rng([n, replicate, code])
+            rows.append([np.log2(n), *rng.normal(size=7)])
+        calls.append(("image", len(rows)))
+        return np.asarray(rows)
+
+    def embed_texts(
+        handle: Any, texts: tuple[str, ...], templates: str, batch_size: int
+    ) -> np.ndarray:
+        calls.append(("text", templates, len(texts)))
+        return np.stack(
+            [
+                np.random.default_rng(list(text.encode())).normal(size=8)
+                for text in texts
+            ]
+        )
+
+    monkeypatch.setattr(models, "load_model", make_handle)
+    monkeypatch.setattr(embed, "embed_images", embed_images)
+    monkeypatch.setattr(embed, "embed_texts", embed_texts)
+    monkeypatch.setattr(
+        embed,
+        "token_counts",
+        lambda handle, texts: np.array([len(text.split()) for text in texts]),
+    )
+    return calls
+
+
+def test_help_documents_the_number_command(
+    cli: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit):
+        cli.main(["--help"])
+    assert "\n    number " in capsys.readouterr().out
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(["number", "--help"])
+    assert exit_info.value.code == 0
+    help_text = capsys.readouterr().out
+    for option in ("--model", "--device", "--seed", "--run", "--stimuli"):
+        assert option in help_text
+
+
+def test_number_writes_model_steps_decision_and_summary(
+    cli: Any, number_workspace: Any
+) -> None:
+    assert cli.main(["number"]) == 0
+    for name in _NUMBER_MODELS:
+        body = _artifact("number", name)
+        metrics = body["metrics"]
+        assert set(metrics) == _NUMBER_SECTIONS
+        assert body["model_spec"]["name"] == name
+        assert set(metrics["primary"]) == {
+            "rho_I",
+            "rho_X",
+            "rho_T",
+            "tau",
+            "c",
+        }
+        assert set(metrics["shared_axis"]) == {"difference_of_means", "ridge"}
+        assert set(metrics["transfer"]) == {"difference_of_means", "ridge"}
+        assert set(metrics["scale"]) == {"image", "text"}
+        assert all(
+            set(tower) == {"primary", "wide"}
+            for tower in metrics["scale"].values()
+        )
+        assert metrics["scale"]["image"]["wide"]["n_values"][-1] == 16
+        assert metrics["scale"]["image"]["primary"]["n_values"][-1] == 10
+        assert set(metrics["zero_shot"]["shapes"]) == {"dot", "square"}
+        assert {"top1", "mean_deviation", "within_shape_spearman"} <= set(
+            metrics["zero_shot"]["pooled"]
+        )
+        arms = metrics["readout"]["arms"]
+        assert set(arms) == set(number.GAP_ARMS)
+        for arm in arms.values():
+            assert set(arm["phrases"]) == set(captions.READOUT_PHRASES)
+            assert len(arm["calibration"]["positions"]) == 10
+        assert (
+            arms["centered_zscored"]["calibration"]["positions"]
+            != arms["none"]["calibration"]["positions"]
+        )
+        assert set(
+            metrics["shared_axis"]["difference_of_means"]["comparisons"]
+        ) == {"plural", "label"}
+    verdict = _artifact("number", "decision")
+    decision = verdict["metrics"]["decision"]
+    assert decision in {"kill", "hold", "continue"}
+    assert set(verdict["model_spec"]) == {"b32-laion400m-e32", "b32-openai"}
+    summary = Path("results/number/summary.md").read_text(encoding="utf-8")
+    assert summary.startswith(f"# Run: number\n\nDecision: **{decision}**\n")
+    failed = verdict["metrics"]["failed"]
+    assert failed
+    for reason in verdict["metrics"]["reasons"]:
+        assert f"- {reason}\n" in summary
+    for name in failed:
+        assert f"- {name}: " in summary
+
+
+def test_number_decision_inputs_hold_only_counts_up_to_ten(
+    cli: Any, number_workspace: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen_n: dict[str, list[int]] = {}
+
+    def spy(name: str) -> None:
+        original = getattr(number, name)
+
+        def wrapped(*args: Any, **kwargs: Any) -> Any:
+            for value in args:
+                if isinstance(value, (number.Images, number.Captions)):
+                    seen_n.setdefault(name, []).append(int(value.n.max()))
+            if name == "scale":
+                seen_n.setdefault(name, []).append(int(np.max(args[1])))
+            return original(*args, **kwargs)
+
+        monkeypatch.setattr(number, name, wrapped)
+
+    for name in ("image_reader", "text_reader", "shared_axis", "transfer"):
+        spy(name)
+    spy("scale")
+    decided: list[Any] = []
+    decide = number.decide_number
+    monkeypatch.setattr(
+        number,
+        "decide_number",
+        lambda *args: decided.append(args) or decide(*args),
+    )
+    assert cli.main(["number", "--model", "all"]) == 0
+    assert len(decided) == 1
+    for name in ("image_reader", "text_reader", "shared_axis", "transfer"):
+        assert seen_n[name]
+        assert max(seen_n[name]) == 10
+    assert 16 in seen_n["scale"]
+    assert max(seen_n["scale"]) == max(dotarrays.N_VALUES)
+
+
+@pytest.mark.parametrize(
+    ("options", "stimulus_seed"),
+    [
+        (["--model", "b32-openai"], 0),
+        (["--model", "b32-laion400m-e32"], 0),
+        (["--seed", "1"], 0),
+        ([], 3),
+    ],
+)
+def test_number_decides_only_with_both_models_at_seed_zero(
+    cli: Any,
+    number_workspace: Any,
+    options: list[str],
+    stimulus_seed: int,
+) -> None:
+    if stimulus_seed:
+        for path in Path("data/stimuli").iterdir():
+            path.unlink()
+        Path("data/stimuli").rmdir()
+        _tiny_number_stimuli(Path("data/stimuli"), stimulus_seed)
+    assert cli.main(["number", *options]) == 0
+    assert not Path("results/number/decision.json").exists()
+    summary = Path("results/number/summary.md").read_text(encoding="utf-8")
+    assert "Decision:" not in summary
+    steps = {path.stem for path in Path("results/number").glob("*.json")}
+    expected = {options[1]} if "--model" in options else set(_NUMBER_MODELS)
+    assert steps == expected
+
+
+def test_number_without_a_manifest_fails_cleanly(
+    cli: Any, number_workspace: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    Path("data/stimuli/manifest.jsonl").unlink()
+    assert cli.main(["number"]) == 1
+    error = capsys.readouterr().err
+    assert error.startswith("clipfam number: ")
+    assert "clipfam stimuli" in error
+    assert not [call for call in number_workspace if call[0] == "model"]
+    assert not Path("results/number").exists()
+
+
+def test_number_rejects_a_png_that_does_not_match_its_hash(
+    cli: Any, number_workspace: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    Path("data/stimuli/dot-3-1.png").write_bytes(b"changed")
+    assert cli.main(["number", "--model", "b32-openai"]) == 1
+    assert "dot-3-1.png" in capsys.readouterr().err
+
+
+def test_number_reads_stimuli_from_another_directory(
+    cli: Any, number_workspace: Any
+) -> None:
+    Path("data/stimuli").rename("elsewhere")
+    assert cli.main(["number", "--model", "b32-openai"]) == 1
+    assert (
+        cli.main(["number", "--model", "b32-openai", "--stimuli", "elsewhere"])
+        == 0
+    )
+    body = _artifact("number", "b32-openai")
+    assert body["inputs"]["stimuli"] == "elsewhere"
+    assert body["inputs"]["images"] == 48
+
+
+def test_number_rerun_reuses_cached_embeddings(
+    cli: Any, number_workspace: Any
+) -> None:
+    assert cli.main(["number", "--model", "b32-openai"]) == 0
+    first = _artifact("number", "b32-openai")["metrics"]
+    del number_workspace[:]
+    assert cli.main(["number", "--model", "b32-openai"]) == 0
+    assert number_workspace == []
+    assert _artifact("number", "b32-openai")["metrics"] == first
+
+
+@pytest.mark.slow
+@pytest.mark.network
+def test_number_runs_end_to_end_on_cuda(
+    cli: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if not torch.cuda.is_available():
+        pytest.skip("CUDA required for five checkpoints")
+    grid = dotarrays.grid_params
+    monkeypatch.setattr(
+        dotarrays,
+        "grid_params",
+        lambda seed: (
+            params
+            for params in grid(seed)
+            if params.replicate == 0 and params.shape in {"dot", "square"}
+        ),
+    )
+    stimuli = tmp_path / "stimuli"
+    assert cli.main(["stimuli", "--out", str(stimuli)]) == 0
+    for name, value in (
+        ("NULL_SAMPLES", 10),
+        ("ISOTROPIC_PAIRS", 500),
+        ("AXIS_RESAMPLES", 50),
+        ("SCALE_RESAMPLES", 50),
+    ):
+        monkeypatch.setattr(number, name, value)
+    monkeypatch.setattr(cli, "_CACHE_DIR", tmp_path / "cache")
+    monkeypatch.setenv("CLIPFAM_RESULTS_DIR", str(tmp_path / "results"))
+    assert (
+        cli.main(["number", "--device", "cuda", "--stimuli", str(stimuli)]) == 0
+    )
+    root = tmp_path / "results" / "number"
+    for name in _NUMBER_MODELS:
+        body = json.loads(
+            (root / f"{name}.json").read_text(encoding="utf-8"),
+            parse_constant=pytest.fail,
+        )
+        assert body["inputs"]["images"] == 360
+        print(name, body["metrics"]["primary"])
+    verdict = json.loads((root / "decision.json").read_text(encoding="utf-8"))
+    assert verdict["metrics"]["decision"] in {"kill", "hold", "continue"}
+    summary = (root / "summary.md").read_text(encoding="utf-8")
+    assert summary.startswith("# Run: number\n\nDecision: **")

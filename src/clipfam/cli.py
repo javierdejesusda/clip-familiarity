@@ -11,6 +11,7 @@ import dataclasses
 from functools import cached_property
 import hashlib
 from importlib import metadata
+import io
 import json
 import logging
 import os
@@ -26,6 +27,7 @@ import pandas as pd
 from PIL import Image
 import torch
 
+from clipfam import captions
 from clipfam import concepts
 from clipfam import dotarrays
 from clipfam import embed
@@ -38,6 +40,7 @@ from clipfam.analysis import _arrays
 from clipfam.analysis import controls
 from clipfam.analysis import gates
 from clipfam.analysis import known
+from clipfam.analysis import number
 from clipfam.analysis import seen
 
 _LOG = logging.getLogger(__name__)
@@ -54,6 +57,9 @@ _RESULTS_DIR = Path("results")
 _CACHE_DIR = Path("cache")
 _STIMULI_DIR = Path("data/stimuli")
 _MANIFEST = "manifest.jsonl"
+_NUMBER_DECISION_MODELS = (_PRIMARY_MODEL, "b32-openai")
+"""S6 scope: the decision model and the openai checkpoint for C4."""
+_NUMBER_DECISION_SEED = 0
 _CACHE_VERSION = 2
 """Bump whenever embed or models.load_model changes embedding computation."""
 
@@ -96,6 +102,7 @@ def _parser() -> argparse.ArgumentParser:
         "pilot": "Run both full analyses and apply the pilot decision.",
         "smoke": "Run the pipeline on a small real-data subset.",
         "gates": "Run the word frequency and data specificity gates.",
+        "number": "Measure the number axis and apply the pre-registered rule.",
     }
     for command, description in descriptions.items():
         step = commands.add_parser(
@@ -122,12 +129,14 @@ def _parser() -> argparse.ArgumentParser:
             step.set_defaults(grouping="dataset")
         elif command != "ladder":
             model_choices = list(models.MODEL_SPECS)
-            if command == "fetch":
+            if command == "number":
+                model_choices.extend(models.NUMBER_MODEL_SPECS)
+            if command in {"fetch", "number"}:
                 model_choices.append("all")
             step.add_argument(
                 "--model",
                 choices=model_choices,
-                default=_PRIMARY_MODEL,
+                default="all" if command == "number" else _PRIMARY_MODEL,
                 help="Checkpoint identifier (default: %(default)s).",
             )
         if command != "fetch":
@@ -165,6 +174,14 @@ def _parser() -> argparse.ArgumentParser:
                 choices=(*_DATASETS, "all"),
                 default="all",
                 help="Image dataset (default: all).",
+            )
+        if command == "number":
+            step.add_argument(
+                "--stimuli",
+                type=Path,
+                default=_STIMULI_DIR,
+                help="Directory written by clipfam stimuli (default: "
+                "%(default)s).",
             )
         if command == "fetch":
             step.add_argument(
@@ -1087,6 +1104,461 @@ def _gates(args: argparse.Namespace) -> gates.GatesDecision:
     return decision
 
 
+def _load_stimuli(folder: Path) -> list[dict[str, Any]]:
+    manifest = folder / _MANIFEST
+    if not manifest.is_file():
+        raise FileNotFoundError(
+            f"No stimulus manifest at {manifest}; run clipfam stimuli first"
+        )
+    lines = manifest.read_text(encoding="utf-8").splitlines()
+    if not lines:
+        raise ValueError(f"The stimulus manifest {manifest} is empty")
+    return [json.loads(line) for line in lines]
+
+
+def _subset[T: (number.Images, number.Captions)](
+    data: T, rows: npt.NDArray[np.bool_]
+) -> T:
+    return type(data)(
+        **{
+            field.name: getattr(data, field.name)[rows]
+            for field in dataclasses.fields(data)
+        }
+    )
+
+
+def _number_images(
+    records: Sequence[Mapping[str, Any]], x: _arrays.FloatArray
+) -> number.Images:
+    return number.Images(
+        x=x,
+        n=np.array([record["n"] for record in records]),
+        shapes=np.array([record["shape"] for record in records]),
+        cells=np.array(
+            [
+                f"sz{record['size_level']}-sp{record['spacing_level']}"
+                for record in records
+            ]
+        ),
+        log_size=np.log2([float(record["size"]) for record in records]),
+        log_spacing=np.log2([float(record["spacing"]) for record in records]),
+    )
+
+
+def _number_image_embeddings(
+    run: _Run, folder: Path, records: Sequence[Mapping[str, Any]]
+) -> _Cached:
+    def images() -> Iterator[Image.Image]:
+        for record in records:
+            data = (folder / record["file"]).read_bytes()
+            if hashlib.sha256(data).hexdigest() != record["sha256"]:
+                raise ValueError(
+                    f"{record['file']} does not match its manifest hash; "
+                    "rerun clipfam stimuli"
+                )
+            with Image.open(io.BytesIO(data)) as image:
+                yield image.convert("RGB")
+
+    def build() -> _Arrays:
+        _LOG.info("Embedding %d stimuli", len(records))
+        raw = embed.embed_images(run._handle, images(), run.image_batch)
+        return {
+            "raw": raw,
+            "logit_scale": np.asarray(run._handle.logit_scale),
+        }
+
+    key = _key("number-images", [record["sha256"] for record in records])
+    return run._cached(key, None, build)
+
+
+def _interpolated_n(position: float, calibration: number.Scale) -> float | None:
+    positions = np.asarray(calibration.positions)
+    if np.any(np.diff(positions) <= 0) or not (
+        positions[0] <= position <= positions[-1]
+    ):
+        return None
+    log_n = np.log2(np.asarray(calibration.n_values, dtype=np.float64))
+    return float(2.0 ** np.interp(position, positions, log_n))
+
+
+def _log_fit_n(position: float, line: number.LineFit) -> float | None:
+    if line.slope == 0:
+        return None
+    exponent = (position - line.intercept) / line.slope
+    return float(2.0**exponent) if abs(exponent) < 1000 else None
+
+
+def _readout_projections(
+    fit_x: _arrays.FloatArray,
+    phrase_x: _arrays.FloatArray,
+    image_x: _arrays.FloatArray,
+    direction: _arrays.FloatArray,
+    arm: str,
+) -> tuple[_arrays.FloatArray, _arrays.FloatArray]:
+    """Projects phrases and images under one S5 gap arm.
+
+    The phrases take the text statistics of the fit captions, as in the
+    calibrated transfer, so they never shift their own reference.
+    """
+    if arm == "none":
+        return phrase_x @ direction, image_x @ direction
+    text_mean = fit_x.mean(axis=0)
+    phrases = _arrays.unit_rows(phrase_x - text_mean) @ direction
+    images = _arrays.unit_rows(image_x - image_x.mean(axis=0)) @ direction
+    if arm == "centered":
+        return phrases, images
+    if arm != "centered_zscored":
+        raise ValueError(f"Unknown gap arm: {arm}")
+    reference = _arrays.unit_rows(fit_x - text_mean) @ direction
+    return (
+        (phrases - reference.mean()) / reference.std(),
+        (images - images.mean()) / images.std(),
+    )
+
+
+@dataclasses.dataclass(frozen=True)
+class _NumberResult:
+    metrics: dict[str, object]
+    inputs: dict[str, object]
+    reader: number.ImageReader
+    text: number.TextReader
+    shared: number.SharedAxis
+    transfer: number.Transfer
+
+
+def _measure_number(
+    run: _Run, folder: Path, records: Sequence[Mapping[str, Any]]
+) -> _NumberResult:
+    seed = run.args.seed
+    nulls = number.NULL_SAMPLES
+    items = (
+        *captions.count_captions(),
+        *captions.readout_captions(),
+        *captions.plural_captions(),
+        *captions.label_captions(),
+    )
+    image_cache = _number_image_embeddings(run, folder, records)
+    text_cache = run._text_embeddings(tuple(item.text for item in items), "raw")
+    raw_text = np.asarray(text_cache.arrays["raw"], dtype=np.float64)
+    unit_text = _arrays.unit_rows(raw_text)
+    kinds = np.array([item.kind for item in items])
+
+    count_rows = np.flatnonzero(kinds == "count")
+    count_items = [items[i] for i in count_rows]
+    counts = number.Captions(
+        x=unit_text[count_rows],
+        n=np.array([item.n for item in count_items]),
+        groups=np.array([f"{item.noun}|{item.format}" for item in count_items]),
+        nouns=np.array([item.noun for item in count_items]),
+    )
+    images = _number_images(
+        records,
+        _arrays.unit_rows(
+            np.asarray(image_cache.arrays["raw"], dtype=np.float64)
+        ),
+    )
+    top = max(dotarrays.PRIMARY_N_VALUES)
+    images_p = _subset(images, images.n <= top)
+    primary_counts = counts.n <= top
+    counts_p = _subset(counts, primary_counts)
+    objects_p = _subset(
+        counts, primary_counts & np.isin(counts.nouns, captions.OBJECT_NOUNS)
+    )
+
+    control_names = ("token_count", "numeral_zipf", "norm")
+    zipf = features.word_frequency(
+        str(n) if item.format == "digit" else captions.number_word(n)
+        for n, item in zip(counts.n.tolist(), count_items, strict=True)
+    )
+    covariates = np.column_stack(
+        [
+            np.asarray(text_cache.arrays["token_counts"])[count_rows],
+            zipf["word_frequency"].to_numpy(dtype=np.float64),
+            np.linalg.norm(raw_text[count_rows], axis=1),
+        ]
+    )
+    reader = number.image_reader(
+        images_p,
+        n_directions=nulls,
+        n_permutations=nulls,
+        n_resamples=number.AXIS_RESAMPLES,
+        seed=seed,
+    )
+    text = number.text_reader(
+        counts_p,
+        covariates[primary_counts],
+        control_names,
+        n_directions=nulls,
+        n_permutations=nulls,
+        seed=seed,
+    )
+
+    plural_items = np.flatnonzero(kinds == "plural")
+    singular = np.array([items[i].format == "singular" for i in plural_items])
+    plural = number.plural_direction(
+        unit_text[plural_items[singular]], unit_text[plural_items[~singular]]
+    )
+    label_rows = np.flatnonzero(kinds == "label")
+    labels = number.Captions(
+        x=unit_text[label_rows],
+        n=np.array([items[i].n for i in label_rows]),
+        groups=np.array([items[i].format for i in label_rows]),
+        nouns=np.array([items[i].template for i in label_rows]),
+    )
+    labels = _subset(labels, labels.n <= top)
+    shared = {}
+    transfers = {}
+    for method in ("difference_of_means", "ridge"):
+        shared[method] = number.shared_axis(
+            objects_p,
+            images_p,
+            {
+                "plural": plural,
+                "label": number.count_direction(labels, method),
+            },
+            method=method,
+            n_random=number.ISOTROPIC_PAIRS,
+            n_permutations=nulls,
+            n_covariance=nulls,
+            seed=seed,
+        )
+        transfers[method] = number.transfer(
+            objects_p,
+            images_p,
+            reader,
+            plural,
+            method=method,
+            n_directions=nulls,
+            n_permutations=nulls,
+            n_covariance=nulls,
+            n_resamples=number.AXIS_RESAMPLES,
+            seed=seed,
+        )
+
+    resamples = number.SCALE_RESAMPLES
+    scales = {
+        "image": {
+            "primary": number.scale(
+                images_p.x,
+                images_p.n,
+                images_p.shapes,
+                n_resamples=resamples,
+                seed=seed,
+            ),
+            "wide": number.scale(
+                images.x,
+                images.n,
+                images.shapes,
+                n_resamples=resamples,
+                seed=seed,
+            ),
+        },
+        "text": {
+            "primary": number.scale(
+                counts_p.x,
+                counts_p.n,
+                counts_p.nouns,
+                n_resamples=resamples,
+                seed=seed,
+            ),
+            "wide": number.scale(
+                counts.x,
+                counts.n,
+                counts.nouns,
+                n_resamples=resamples,
+                seed=seed,
+            ),
+        },
+    }
+
+    logit_scale = float(image_cache.arrays["logit_scale"])
+    counting = {}
+    for shape in captions.SHAPE_NOUNS:
+        rows = images_p.shapes == shape
+        if not rows.any():
+            continue
+        class_x = np.stack(
+            [
+                counts.x[(counts.nouns == shape) & (counts.n == n)].mean(axis=0)
+                for n in number.ZERO_SHOT_COUNTS
+            ]
+        )
+        counting[shape] = number.zero_shot_counting(
+            _subset(images_p, rows),
+            _arrays.unit_rows(class_x),
+            logit_scale,
+            n_resamples=number.AXIS_RESAMPLES,
+            seed=seed,
+        )
+    sizes = np.array(
+        [np.sum(images_p.shapes == shape) for shape in counting],
+        dtype=np.float64,
+    )
+    within = [
+        result.spearman
+        for result in counting.values()
+        if result.spearman is not None
+    ]
+    pooled = {
+        "images": int(sizes.sum()),
+        "chance": 1 / len(number.ZERO_SHOT_COUNTS),
+        "top1": float(
+            np.average([r.top1 for r in counting.values()], weights=sizes)
+        ),
+        "mean_deviation": float(
+            np.average(
+                [r.mean_deviation for r in counting.values()], weights=sizes
+            )
+        ),
+        "within_shape_spearman": float(np.mean(within)) if within else None,
+        "shapes": len(within),
+    }
+
+    w_txt = shared["difference_of_means"].text_direction
+    readout_rows = np.flatnonzero(kinds == "readout")
+    phrase_labels = np.array([items[i].label for i in readout_rows])
+    readout = {}
+    for arm in number.GAP_ARMS:
+        phrase_scores, image_scores = _readout_projections(
+            objects_p.x, unit_text[readout_rows], images_p.x, w_txt, arm
+        )
+        calibration = number.scale_from_scores(
+            image_scores, images_p.n, n_resamples=resamples, seed=seed
+        )
+        phrases = {}
+        for phrase in captions.READOUT_PHRASES:
+            position = float(np.mean(phrase_scores[phrase_labels == phrase]))
+            phrases[phrase] = {
+                "position": position,
+                "interpolated_n": _interpolated_n(position, calibration),
+                "log_fit_n": _log_fit_n(position, calibration.log),
+            }
+        readout[arm] = {
+            "calibration": calibration.to_dict(),
+            "phrases": phrases,
+        }
+
+    dom = transfers["difference_of_means"]
+    metrics: dict[str, object] = {
+        "primary": {
+            "rho_I": reader.rho,
+            "rho_X": text.rho,
+            "rho_T": dom.rho,
+            "tau": dom.tau,
+            "c": shared["difference_of_means"].cosine,
+        },
+        "image_reader": reader.to_dict(),
+        "text_reader": text.to_dict(),
+        "shared_axis": {name: item.to_dict() for name, item in shared.items()},
+        "transfer": {name: item.to_dict() for name, item in transfers.items()},
+        "scale": {
+            tower: {span: item.to_dict() for span, item in fits.items()}
+            for tower, fits in scales.items()
+        },
+        "zero_shot": {
+            "shapes": {name: item.to_dict() for name, item in counting.items()},
+            "pooled": pooled,
+        },
+        "readout": {"direction": "difference_of_means", "arms": readout},
+    }
+    inputs: dict[str, object] = {
+        "stimuli": folder,
+        "manifest_sha256": hashlib.sha256(
+            (folder / _MANIFEST).read_bytes()
+        ).hexdigest(),
+        "stimulus_seeds": sorted({int(record["seed"]) for record in records}),
+        "images": len(records),
+        "primary_images": len(images_p.n),
+        "count_captions": len(counts.n),
+        "primary_count_captions": len(counts_p.n),
+        "object_captions": len(objects_p.n),
+        "primary_max_n": top,
+        "controls": control_names,
+        "random_directions": nulls,
+        "permutations": nulls,
+        "covariance_refits": nulls,
+        "isotropic_pairs": number.ISOTROPIC_PAIRS,
+        "axis_resamples": number.AXIS_RESAMPLES,
+        "scale_resamples": resamples,
+        "logit_scale": logit_scale,
+        "embedding_caches": {
+            "images": image_cache.path,
+            "texts": text_cache.path,
+        },
+    }
+    return _NumberResult(
+        metrics,
+        inputs,
+        reader,
+        text,
+        shared["difference_of_means"],
+        dom,
+    )
+
+
+def _number(args: argparse.Namespace) -> number.NumberDecision | None:
+    records = _load_stimuli(args.stimuli)
+    names = (
+        (
+            _PRIMARY_MODEL,
+            *models.NUMBER_MODEL_SPECS,
+            *(name for name in models.MODEL_SPECS if name != _PRIMARY_MODEL),
+        )
+        if args.model == "all"
+        else (args.model,)
+    )
+    results = {}
+    for name in names:
+        spec = models.MODEL_SPECS.get(name) or models.NUMBER_MODEL_SPECS[name]
+        _LOG.info("Measuring the number axis on %s", name)
+        result = _measure_number(_Run(args, spec), args.stimuli, records)
+        _write(args, name, result.metrics, result.inputs, spec)
+        results[name] = result
+    seeds = {int(record["seed"]) for record in records}
+    if not (
+        set(_NUMBER_DECISION_MODELS) <= results.keys()
+        and args.seed == _NUMBER_DECISION_SEED
+        and seeds == {_NUMBER_DECISION_SEED}
+    ):
+        _LOG.info(
+            "No decision: it needs %s at run and stimulus seed %d",
+            " and ".join(_NUMBER_DECISION_MODELS),
+            _NUMBER_DECISION_SEED,
+        )
+        return None
+    primary, openai = (results[name] for name in _NUMBER_DECISION_MODELS)
+    decision = number.decide_number(
+        primary.reader,
+        primary.text,
+        primary.shared,
+        primary.transfer,
+        openai.shared,
+        openai.transfer,
+    )
+    _write(
+        args,
+        "decision",
+        decision.to_dict(),
+        {
+            "models": _NUMBER_DECISION_MODELS,
+            "steps": [f"{name}.json" for name in _NUMBER_DECISION_MODELS],
+            "primary_max_n": max(dotarrays.PRIMARY_N_VALUES),
+            "method": "difference_of_means",
+            "thresholds": {
+                "kill_rho": number.KILL_RHO,
+                "continue_rho": number.CONTINUE_RHO,
+                "continue_tau": number.CONTINUE_TAU,
+                "axis_min_fraction": number.AXIS_MIN_FRACTION,
+            },
+        },
+        [
+            models.MODEL_SPECS.get(name) or models.NUMBER_MODEL_SPECS[name]
+            for name in _NUMBER_DECISION_MODELS
+        ],
+    )
+    return decision
+
+
 def _stimulus_file(params: dotarrays.StimulusParams) -> str:
     return (
         f"n{params.n:03d}_sz{params.size_level}_sp{params.spacing_level}"
@@ -1154,6 +1626,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             _ladder(args)
         elif args.command == "gates":
             decision = _gates(args)
+        elif args.command == "number":
+            decision = _number(args)
         else:
             decision = _Run(args, models.MODEL_SPECS[args.model]).run()
         report.write_summary(args.results_dir, args.run, decision)
