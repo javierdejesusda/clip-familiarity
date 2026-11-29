@@ -10,11 +10,15 @@ import collections
 from collections.abc import Mapping
 from collections.abc import Sequence
 import dataclasses
+import itertools
 
 import numpy as np
 from numpy import typing as npt
+from scipy import optimize
+from scipy import special
 
 from clipfam.analysis import _arrays
+from clipfam.analysis import gates
 from clipfam.analysis import known
 from clipfam.analysis import seen
 
@@ -25,6 +29,17 @@ ISOTROPIC_PAIRS = 10_000
 AXIS_RESAMPLES = 1_000
 AXIS_MIN_FRACTION = 0.95
 GAP_ARMS = ("none", "centered", "centered_zscored")
+SCALE_RESAMPLES = 1_000
+INTERVAL_LEVEL = 0.95
+POWER_EXPONENT_BOUNDS = (0.01, 4.0)
+ZERO_SHOT_COUNTS = tuple(range(1, 11))
+# S6, fixed before any run and never changed after one.
+KILL_RHO = 0.30
+CONTINUE_RHO = 0.50
+CONTINUE_TAU = 0.50
+KILL = "kill"
+CONTINUE = "continue"
+HOLD = "hold"
 # Axes of the (log N, log Sz, log Sp) stimulus space, up to scale and sign.
 FEATURE_AXES: dict[str, tuple[float, float, float]] = {
     "number": (1.0, 0.0, 0.0),
@@ -851,4 +866,572 @@ def transfer(
             many_rho(images.x @ np.asarray(plural, dtype=np.float64)),
         ),
         calibration=calibration,
+    )
+
+
+@dataclasses.dataclass(frozen=True)
+class LineFit:
+    """An OLS line and its coefficient of determination.
+
+    Attributes:
+        slope: Change in the response per unit of the predictor.
+        intercept: Response at a zero predictor.
+        r2: Coefficient of determination, or None for a constant response.
+    """
+
+    slope: float
+    intercept: float
+    r2: float | None
+
+
+@dataclasses.dataclass(frozen=True)
+class PowerFit:
+    """The fit position = intercept + slope * N ** exponent.
+
+    Attributes:
+        exponent: The exponent k, searched within POWER_EXPONENT_BOUNDS.
+        slope: Multiplier of N ** k.
+        intercept: Position at N ** k = 0.
+        r2: Coefficient of determination over the centroids.
+        interval: Percentile bootstrap interval of k at INTERVAL_LEVEL.
+        n_resamples: Number of resamples, stratified by N.
+        seed: Resampling seed.
+    """
+
+    exponent: float
+    slope: float
+    intercept: float
+    r2: float | None
+    interval: tuple[float | None, float | None]
+    n_resamples: int
+    seed: int
+
+
+@dataclasses.dataclass(frozen=True)
+class Scale:
+    """M5: the form of the count scale along one tower's direction.
+
+    Attributes:
+        n_values: Distinct counts, ascending.
+        positions: Mean held-out projection per count, in n_values order.
+        linear: Positions against N.
+        log: Positions against log2 N.
+        power: Positions against N ** k.
+        d_prime: (smaller N, larger N, d') for every pair of counts, where
+            d' is the difference of means over the root mean variance.
+        d_prime_ratio: d' against log2 of the count ratio.
+        d_prime_difference: d' against the count difference.
+    """
+
+    n_values: tuple[int, ...]
+    positions: tuple[float, ...]
+    linear: LineFit
+    log: LineFit
+    power: PowerFit
+    d_prime: tuple[tuple[int, int, float | None], ...]
+    d_prime_ratio: LineFit
+    d_prime_difference: LineFit
+
+    def to_dict(self) -> dict[str, object]:
+        """Returns the positions, fits and pairwise d' for JSON."""
+        return dataclasses.asdict(self)
+
+
+def _line(
+    predictor: _arrays.FloatArray, response: _arrays.FloatArray
+) -> tuple[LineFit, float]:
+    design = np.column_stack((np.ones(len(predictor)), predictor))
+    intercept, slope = np.linalg.lstsq(design, response, rcond=None)[0]
+    residual = float(np.sum((response - design @ (intercept, slope)) ** 2))
+    total = float(np.sum((response - response.mean()) ** 2))
+    r2 = 1 - residual / total if total else None
+    return LineFit(float(slope), float(intercept), r2), residual
+
+
+def _exponent(
+    values: _arrays.FloatArray, positions: _arrays.FloatArray
+) -> float:
+    search = optimize.minimize_scalar(
+        lambda k: _line(values**k, positions)[1],
+        bounds=POWER_EXPONENT_BOUNDS,
+        method="bounded",
+    )
+    return float(search.x)
+
+
+def _centroids(
+    scores: _arrays.FloatArray, strata: Sequence[_arrays.Indices]
+) -> _arrays.FloatArray:
+    return np.array([scores[rows].mean() for rows in strata])
+
+
+def _d_prime(
+    values: _arrays.FloatArray,
+    scores: _arrays.FloatArray,
+    strata: Sequence[_arrays.Indices],
+) -> tuple[tuple[int, int, float | None], ...]:
+    means = _centroids(scores, strata)
+    variances = np.array([scores[rows].var(ddof=1) for rows in strata])
+    pairs = []
+    for i, j in itertools.combinations(range(len(values)), 2):
+        spread = np.sqrt((variances[i] + variances[j]) / 2)
+        d = float((means[j] - means[i]) / spread) if spread > 0 else None
+        pairs.append((int(values[i]), int(values[j]), d))
+    return tuple(pairs)
+
+
+def _d_prime_fit(
+    pairs: Sequence[tuple[int, int, float | None]], *, ratio: bool
+) -> LineFit:
+    defined = [(i, j, d) for i, j, d in pairs if d is not None]
+    small, large, d = (
+        np.array(column, dtype=np.float64)
+        for column in zip(*defined, strict=True)
+    )
+    predictor = np.log2(large / small) if ratio else large - small
+    return _line(predictor, d)[0]
+
+
+def scale_from_scores(
+    scores: npt.ArrayLike,
+    n: npt.ArrayLike,
+    *,
+    n_resamples: int = SCALE_RESAMPLES,
+    seed: int = 0,
+) -> Scale:
+    """Fit the count scale to fixed projections.
+
+    Args:
+        scores: One held-out projection per row.
+        n: Count per row; at least three distinct counts, each on at least
+            two rows.
+        n_resamples: Number of bootstrap resamples of rows within each N,
+            with the scores held fixed, for the interval of k.
+        seed: Resampling seed.
+
+    Returns:
+        The centroids, the linear, log and power fits, and pairwise d'
+        against the count ratio and the count difference.
+
+    Raises:
+        ValueError: Fewer than three counts, or a count on a single row.
+    """
+    values = np.asarray(scores, dtype=np.float64)
+    counts = np.asarray(n)
+    groups = _arrays.group_indices(counts)
+    strata = [groups[key] for key in sorted(groups, key=int)]
+    n_values = np.array(sorted({int(value) for value in counts}), dtype=float)
+    if len(strata) < 3 or min(len(rows) for rows in strata) < 2:
+        raise ValueError("Scale fits need three counts with two rows each")
+    positions = _centroids(values, strata)
+    exponent = _exponent(n_values, positions)
+    power, _ = _line(n_values**exponent, positions)
+    rng = np.random.default_rng(seed)
+    samples = []
+    for _ in range(n_resamples):
+        resampled = [
+            rng.choice(rows, size=len(rows), replace=True) for rows in strata
+        ]
+        samples.append(_exponent(n_values, _centroids(values, resampled)))
+    tail = 100 * (1 - INTERVAL_LEVEL) / 2
+    interval = (
+        (
+            float(np.percentile(samples, tail)),
+            float(np.percentile(samples, 100 - tail)),
+        )
+        if samples
+        else (None, None)
+    )
+    pairs = _d_prime(n_values, values, strata)
+    return Scale(
+        n_values=tuple(int(value) for value in n_values),
+        positions=tuple(float(value) for value in positions),
+        linear=_line(n_values, positions)[0],
+        log=_line(np.log2(n_values), positions)[0],
+        power=PowerFit(
+            exponent=exponent,
+            slope=power.slope,
+            intercept=power.intercept,
+            r2=power.r2,
+            interval=interval,
+            n_resamples=n_resamples,
+            seed=seed,
+        ),
+        d_prime=pairs,
+        d_prime_ratio=_d_prime_fit(pairs, ratio=True),
+        d_prime_difference=_d_prime_fit(pairs, ratio=False),
+    )
+
+
+def scale(
+    x: npt.ArrayLike,
+    n: npt.ArrayLike,
+    folds: npt.ArrayLike,
+    *,
+    n_resamples: int = SCALE_RESAMPLES,
+    seed: int = 0,
+) -> Scale:
+    """Measure M5 on one tower, over whatever counts the rows hold.
+
+    Args:
+        x: Normalized embeddings of either tower.
+        n: Count per row.
+        folds: Leave-one-group-out labels for the held-out projections.
+            Folds must not split a count across directions, so use shapes
+            for images and nouns for captions, never the count itself.
+        n_resamples: Number of bootstrap resamples for the interval of k.
+        seed: Seed for the folds and the bootstrap.
+
+    Returns:
+        The scale fits of the difference-of-means projections.
+    """
+    counts = np.asarray(n)
+    scores = seen.out_of_fold_scores(
+        x,
+        np.log2(counts.astype(np.float64)),
+        folds,
+        "difference_of_means",
+        "logo",
+        seed=seed,
+    )
+    return scale_from_scores(scores, counts, n_resamples=n_resamples, seed=seed)
+
+
+@dataclasses.dataclass(frozen=True)
+class ZeroShotCounting:
+    """M6: counting by the closest count caption.
+
+    Attributes:
+        class_n: The count of each class text, in row order.
+        chance: Top-1 accuracy of a uniform guess.
+        top1: Share of images whose top class is their count.
+        mean_deviation: Mean absolute difference between the top class
+            count and the true count.
+        spearman: Pooled Spearman of the softmax-expected count with N.
+        within_group: Within-shape Spearman of the expected count with N.
+        axis: Axis test of the expected count.
+    """
+
+    class_n: tuple[int, ...]
+    chance: float
+    top1: float
+    mean_deviation: float
+    spearman: float | None
+    within_group: seen.WithinGroup
+    axis: AxisTest
+
+    def to_dict(self) -> dict[str, object]:
+        """Returns the counting statistics as a JSON-ready dict."""
+        return {**dataclasses.asdict(self), "axis": self.axis.to_dict()}
+
+
+def zero_shot_counting(
+    images: Images,
+    class_text_x: npt.ArrayLike,
+    logit_scale: float,
+    *,
+    class_n: Sequence[int] = ZERO_SHOT_COUNTS,
+    n_resamples: int = AXIS_RESAMPLES,
+    min_size: int = MIN_GROUP_SIZE,
+    seed: int = 0,
+) -> ZeroShotCounting:
+    """Measure M6, zero-shot counting with one class text per count.
+
+    Args:
+        images: Images whose counts are all among class_n.
+        class_text_x: One class text embedding per count, in class_n order.
+        logit_scale: Positive CLIP logit multiplier, not its logarithm.
+        class_n: The count of each class text.
+        n_resamples: Number of axis-test bootstrap resamples.
+        min_size: Minimum shape size for within-shape means.
+        seed: Axis-test resampling seed.
+
+    Returns:
+        Top-1 accuracy, mean deviation, the rank correlations of the
+        softmax-expected count and its axis test. No threshold applies.
+
+    Raises:
+        ValueError: An image count has no class text, or the scale is not
+            positive and finite.
+    """
+    counts = np.asarray(class_n)
+    index = {int(value): i for i, value in enumerate(counts)}
+    if any(int(value) not in index for value in images.n):
+        raise ValueError("Every image count needs a class text")
+    labels = np.array([index[int(value)] for value in images.n])
+    result = known.zero_shot(images.x, class_text_x, logit_scale, labels)
+    texts = _arrays.unit_rows(np.asarray(class_text_x, dtype=np.float64))
+    logits = logit_scale * (_arrays.unit_rows(images.x) @ texts.T)
+    expected = special.softmax(logits, axis=1) @ counts.astype(np.float64)
+    return ZeroShotCounting(
+        class_n=tuple(int(value) for value in counts),
+        chance=1 / len(counts),
+        top1=float(np.mean(result.pred == labels)),
+        mean_deviation=float(np.mean(np.abs(counts[result.pred] - images.n))),
+        spearman=seen.spearman(expected, images.n),
+        within_group=seen.within_group_spearman(
+            expected, images.n, images.shapes, min_size
+        ),
+        axis=axis_test(expected, images, n_resamples=n_resamples, seed=seed),
+    )
+
+
+@dataclasses.dataclass(frozen=True)
+class NumberDecision:
+    """The S6 outcome and the conditions behind it.
+
+    Attributes:
+        decision: KILL, CONTINUE or HOLD.
+        reasons: "name: detail" for every failed condition, or for every
+            condition on CONTINUE.
+        conditions: All kill and continue conditions, kill first.
+    """
+
+    decision: str
+    reasons: tuple[str, ...]
+    conditions: tuple[gates.Condition, ...]
+
+    @property
+    def failed(self) -> tuple[str, ...]:
+        """Names of every failed condition, in condition order."""
+        return tuple(item.name for item in self.conditions if not item.passed)
+
+    def to_dict(self) -> dict[str, object]:
+        """Returns the decision, reasons and conditions as a JSON-ready dict."""
+        return {
+            "decision": self.decision,
+            "reasons": list(self.reasons),
+            "failed": list(self.failed),
+            "conditions": [
+                dataclasses.asdict(item) for item in self.conditions
+            ],
+        }
+
+
+def _failures(
+    label: str,
+    value: float | None,
+    *,
+    floor: float | None = None,
+    positive: bool = False,
+    bands: Mapping[str, float | None] | None = None,
+) -> list[str]:
+    if value is None:
+        return [f"{label} is undefined."]
+    failures = []
+    if floor is not None and value < floor:
+        failures.append(f"{label} = {value:.3f} is below {floor:.2f}.")
+    if positive and value <= 0:
+        failures.append(f"{label} = {value:.3f} is not above 0.")
+    for name, band in (bands or {}).items():
+        # A pass must be strictly above the band; an undefined band fails.
+        if band is None or abs(value) <= band:
+            failures.append(
+                f"|{label}| = {abs(value):.3f} is at or below the {name} "
+                f"q95 {gates._format(band)}."
+            )
+    return failures
+
+
+def _sign_failures(
+    label: str, value: float | None, reference: float | None
+) -> list[str]:
+    if value is None or reference is None:
+        return [f"{label} has no sign to compare."]
+    if np.sign(value) != np.sign(reference):
+        return [
+            f"{label} = {value:.3f} does not share the sign of the decision "
+            f"model ({reference:.3f})."
+        ]
+    return []
+
+
+def _reader_bands(
+    reader: ImageReader | TextReader,
+) -> dict[str, float | None]:
+    return {
+        "random": reader.random_band.within_group.mean,
+        "permutation": reader.permutation_band.within_group.mean,
+    }
+
+
+def _transfer_bands(result: Transfer) -> dict[str, float | None]:
+    return {
+        "random": result.random_band.within_group.mean,
+        "permuted text": result.permuted_text_band.within_group.mean,
+        "covariance-matched": result.covariance_band.within_group.mean,
+    }
+
+
+def _cosine_bands(result: SharedAxis) -> dict[str, float | None]:
+    return {
+        "isotropic": result.band.random_abs_q95,
+        "permuted refit": result.band.permutation_abs_q95,
+        "covariance-matched": result.band.covariance_abs_q95,
+    }
+
+
+def _axis_failures(label: str, axis: AxisTest) -> list[str]:
+    if axis.passed:
+        return []
+    return [
+        f"number is nearest for the {label} in {axis.fraction:.1%} of "
+        f"{axis.n_resamples} resamples, under {AXIS_MIN_FRACTION:.0%} "
+        f"(point estimate: {axis.nearest})."
+    ]
+
+
+def _condition(
+    gate: str, name: str, failures: Sequence[str], holds: str
+) -> gates.Condition:
+    return gates.Condition(
+        gate, name, not failures, " ".join(failures) or holds
+    )
+
+
+def decide_number(
+    reader: ImageReader,
+    text: TextReader,
+    shared: SharedAxis,
+    transfer: Transfer,
+    openai_shared: SharedAxis,
+    openai_transfer: Transfer,
+) -> NumberDecision:
+    """Apply the pre-registered S6 rule.
+
+    The scope is the caller's: every input comes from the decision model
+    b32-laion400m-e32 at seed 0 with N restricted to 1..10, except the two
+    openai inputs, from the openai B/32 checkpoint on the same arrays.
+    Bands are the 95th percentiles of the absolute null samples; a pass is
+    strictly above a band, and an undefined statistic or band fails.
+
+    Args:
+        reader: M1 on the decision model.
+        text: M2 on the decision model.
+        shared: M3 on the decision model, difference of means.
+        transfer: M4 on the decision model, difference of means.
+        openai_shared: M3 on the openai checkpoint, difference of means.
+        openai_transfer: M4 on the openai checkpoint, difference of means.
+
+    Returns:
+        KILL if any of K1 to K5 holds; CONTINUE if none does and C1 to C4
+        all pass; HOLD otherwise. Kill conditions pass when they do not
+        hold. M5 and M6 carry no threshold and do not enter.
+
+    Raises:
+        ValueError: A shared axis or transfer was not fit by difference of
+            means, the primary method.
+    """
+    if any(
+        item.method != "difference_of_means"
+        for item in (shared, transfer, openai_shared, openai_transfer)
+    ):
+        raise ValueError("S6 uses the difference_of_means results")
+    kill = (
+        _condition(
+            "kill",
+            "K1",
+            _failures(
+                "rho_I", reader.rho, floor=KILL_RHO, bands=_reader_bands(reader)
+            )
+            + _failures(
+                "rho_X", text.rho, floor=KILL_RHO, bands=_reader_bands(text)
+            ),
+            f"rho_I and rho_X are at least {KILL_RHO:.2f} and above their "
+            "random and permutation q95.",
+        ),
+        _condition(
+            "kill",
+            "K2",
+            _axis_failures("image reader", reader.axis),
+            f"number is nearest for the image reader in "
+            f"{reader.axis.fraction:.1%} of resamples.",
+        ),
+        _condition(
+            "kill",
+            "K3",
+            _failures(
+                "rho_T",
+                transfer.rho,
+                floor=KILL_RHO,
+                bands=_transfer_bands(transfer),
+            ),
+            f"rho_T is at least {KILL_RHO:.2f} and above its three bands.",
+        ),
+        _condition(
+            "kill",
+            "K4",
+            _axis_failures("transferred projection", transfer.axis),
+            f"number is nearest for the transferred projection in "
+            f"{transfer.axis.fraction:.1%} of resamples.",
+        ),
+        _condition(
+            "kill",
+            "K5",
+            []
+            if transfer.plural.exceeds
+            else [
+                f"rho_T on N >= 2 ({gates._format(transfer.plural.rho)}) does "
+                "not exceed the plural direction's transfer "
+                f"({gates._format(transfer.plural.plural_rho)})."
+            ],
+            "rho_T on N >= 2 exceeds the plural direction's transfer.",
+        ),
+    )
+    keep = (
+        _condition(
+            "continue",
+            "C1_readers",
+            _failures("rho_I", reader.rho, floor=CONTINUE_RHO)
+            + _failures("rho_X", text.rho, floor=CONTINUE_RHO),
+            f"rho_I and rho_X are at least {CONTINUE_RHO:.2f}.",
+        ),
+        _condition(
+            "continue",
+            "C2_transfer",
+            _failures("rho_T", transfer.rho, floor=CONTINUE_RHO)
+            + _failures("tau", transfer.tau, floor=CONTINUE_TAU),
+            f"rho_T is at least {CONTINUE_RHO:.2f} and tau at least "
+            f"{CONTINUE_TAU:.2f}.",
+        ),
+        _condition(
+            "continue",
+            "C3_shared_axis",
+            _failures(
+                "c", shared.cosine, positive=True, bands=_cosine_bands(shared)
+            ),
+            "c is above 0 and above its three cosine bands.",
+        ),
+        _condition(
+            "continue",
+            "C4_openai",
+            _sign_failures("openai rho_T", openai_transfer.rho, transfer.rho)
+            + _sign_failures("openai c", openai_shared.cosine, shared.cosine)
+            + _failures(
+                "openai rho_T",
+                openai_transfer.rho,
+                bands=_transfer_bands(openai_transfer),
+            )
+            + _failures(
+                "openai c",
+                openai_shared.cosine,
+                bands=_cosine_bands(openai_shared),
+            ),
+            "The openai checkpoint reproduces the sign and the band "
+            "exceedance of rho_T and c.",
+        ),
+    )
+    conditions = (*kill, *keep)
+    if not all(item.passed for item in kill):
+        decision = KILL
+    elif all(item.passed for item in keep):
+        decision = CONTINUE
+    else:
+        decision = HOLD
+    failed = [item for item in conditions if not item.passed]
+    shown = failed if decision != CONTINUE else list(conditions)
+    return NumberDecision(
+        decision,
+        tuple(f"{item.name}: {item.detail}" for item in shown),
+        conditions,
     )

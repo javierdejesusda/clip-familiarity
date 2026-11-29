@@ -1,12 +1,15 @@
 """Synthetic checks of the number-axis readers, shared axis and transfer."""
 
+import dataclasses
 import itertools
 import json
 
 import numpy as np
 import pytest
 
+from clipfam.analysis import known
 from clipfam.analysis import number
+from clipfam.analysis import seen
 
 _DIM = 32
 _SIGNAL = 0
@@ -400,3 +403,430 @@ def test_transfer_to_dict_is_json_ready(shared_transfer):
     assert data["axis"]["passed"] is True
     assert data["plural"]["exceeds"] is True
     assert set(data["calibration"]) == set(number.GAP_ARMS)
+
+
+def _planted_positions(values, form, seed, *, noise=0.05, rows=40):
+    rng = np.random.default_rng(seed)
+    n = np.repeat(values, rows)
+    centre = {"linear": n, "log": np.log2(n), "sqrt": np.sqrt(n)}[form]
+    return centre + noise * rng.normal(size=len(n)), n
+
+
+def test_scale_prefers_the_linear_form_for_linear_positions():
+    scores, n = _planted_positions(np.arange(1, 11), "linear", 41)
+    result = number.scale_from_scores(scores, n, n_resamples=200)
+    assert result.n_values == tuple(range(1, 11))
+    assert len(result.positions) == 10
+    assert result.linear.r2 > 0.99
+    assert result.linear.r2 > result.log.r2
+    assert result.power.exponent == pytest.approx(1, abs=0.05)
+    low, high = result.power.interval
+    assert low < 1 < high
+    assert result.d_prime_difference.r2 > result.d_prime_ratio.r2
+
+
+def test_scale_prefers_the_log_form_on_the_wide_range():
+    wide = np.array([1, 2, 3, 5, 8, 13, 20, 32, 50, 80, 100])
+    scores, n = _planted_positions(wide, "log", 42)
+    result = number.scale_from_scores(scores, n, n_resamples=200)
+    assert result.n_values == tuple(wide)
+    assert result.log.r2 > 0.99
+    assert result.log.r2 > result.linear.r2
+    assert result.power.exponent < 0.2
+    assert result.d_prime_ratio.r2 > result.d_prime_difference.r2
+    assert result.d_prime_ratio.slope > 0
+
+
+def test_scale_recovers_a_power_exponent_with_its_interval():
+    scores, n = _planted_positions(np.arange(1, 11), "sqrt", 43, noise=0.01)
+    result = number.scale_from_scores(scores, n, n_resamples=200, seed=5)
+    assert result.power.exponent == pytest.approx(0.5, abs=0.05)
+    low, high = result.power.interval
+    assert low < 0.5 < high
+    assert result.power.r2 >= max(result.linear.r2, result.log.r2)
+    assert result.power.n_resamples == 200
+    assert result.power.seed == 5
+
+
+def test_scale_lists_every_pair_once():
+    scores, n = _planted_positions(np.arange(1, 6), "linear", 44)
+    result = number.scale_from_scores(scores, n, n_resamples=10)
+    assert [pair[:2] for pair in result.d_prime] == [
+        (i, j) for i in range(1, 6) for j in range(i + 1, 6)
+    ]
+    assert all(pair[2] > 0 for pair in result.d_prime)
+
+
+def test_scale_works_for_either_tower(shared_images, shared_captions):
+    image = number.scale(
+        shared_images.x, shared_images.n, shared_images.shapes, n_resamples=50
+    )
+    text = number.scale(
+        shared_captions.x,
+        shared_captions.n,
+        shared_captions.nouns,
+        n_resamples=50,
+    )
+    for result in (image, text):
+        assert result.n_values == tuple(range(1, 11))
+        assert result.log.r2 > result.linear.r2
+        assert np.all(np.diff(result.positions) > 0)
+
+
+def test_scale_needs_three_count_values():
+    scores, n = _planted_positions(np.array([1, 2]), "linear", 45)
+    with pytest.raises(ValueError, match="three"):
+        number.scale_from_scores(scores, n, n_resamples=10)
+
+
+def test_scale_to_dict_is_json_ready():
+    scores, n = _planted_positions(np.arange(1, 6), "linear", 46)
+    result = number.scale_from_scores(scores, n, n_resamples=10)
+    data = json.loads(json.dumps(result.to_dict()))
+    assert set(data["power"]) >= {"exponent", "interval", "r2"}
+    assert data["n_values"] == [1, 2, 3, 4, 5]
+
+
+def _one_hot_images(shift=0):
+    images = _images(51)
+    classes = np.eye(_DIM)[:10]
+    x = classes[(images.n - 1 + shift) % 10]
+    return dataclasses.replace(images, x=x), classes
+
+
+def test_zero_shot_counting_is_exact_on_matching_class_texts():
+    images, classes = _one_hot_images()
+    result = number.zero_shot_counting(images, classes, 100.0, n_resamples=50)
+    assert result.chance == pytest.approx(0.1)
+    assert result.top1 == 1
+    assert result.mean_deviation == 0
+    assert result.within_group.mean == pytest.approx(1)
+    assert set(result.within_group.per_group) == set(_SHAPES)
+    assert result.axis.nearest == "number"
+    assert result.axis.passed
+
+
+def test_zero_shot_counting_measures_mean_deviation_of_the_top_class():
+    images, classes = _one_hot_images(shift=1)
+    result = number.zero_shot_counting(images, classes, 100.0, n_resamples=10)
+    assert result.top1 == 0
+    assert result.mean_deviation == pytest.approx((9 * 1 + 9) / 10)
+
+
+def test_zero_shot_expected_count_reads_a_number_direction(shared_images):
+    classes = np.stack(
+        [
+            shared_images.x[shared_images.n == k].mean(axis=0)
+            for k in range(1, 11)
+        ]
+    )
+    result = number.zero_shot_counting(
+        shared_images, classes, 100.0, n_resamples=50
+    )
+    assert result.top1 > 2 * result.chance
+    assert result.mean_deviation < 2
+    assert result.within_group.mean > 0.8
+    assert result.spearman > 0.8
+    assert result.axis.passed
+
+
+def test_zero_shot_counting_rejects_images_outside_the_classes():
+    images, classes = _one_hot_images()
+    with pytest.raises(ValueError, match="class"):
+        number.zero_shot_counting(
+            images, classes[:9], 100.0, class_n=range(1, 10)
+        )
+
+
+def test_zero_shot_counting_to_dict_is_json_ready():
+    images, classes = _one_hot_images()
+    result = number.zero_shot_counting(images, classes, 100.0, n_resamples=10)
+    data = json.loads(json.dumps(result.to_dict()))
+    assert data["top1"] == 1
+    assert data["axis"]["passed"] is True
+    assert data["class_n"] == list(range(1, 11))
+
+
+def _null(q95):
+    return seen.SpearmanBand(q95, seen.WithinGroup({}, q95), (), ())
+
+
+def _axis_result(fraction):
+    return number.AxisTest(
+        (1.0, 0.0, 0.0),
+        dict.fromkeys(number.FEATURE_AXES, 45.0) | {"number": 0.0},
+        "number",
+        fraction,
+        {"number": round(1000 * fraction)},
+        1000,
+        0,
+    )
+
+
+def _fit(rho):
+    return number.ReaderFit(
+        seen.WithinGroup({}, rho), rho, seen.WithinGroup({}, rho)
+    )
+
+
+def _image_result(rho=0.7, random=0.1, permutation=0.1, fraction=1.0):
+    return number.ImageReader(
+        {"ridge": _fit(rho), "difference_of_means": _fit(rho)},
+        _null(random),
+        _null(permutation),
+        _axis_result(fraction),
+    )
+
+
+def _text_result(rho=0.7, random=0.1, permutation=0.1):
+    return number.TextReader(
+        _fit(rho),
+        _null(random),
+        _null(permutation),
+        None,
+        None,
+        seen.WithinGroup({}, None),
+        (),
+    )
+
+
+def _shared_result(c=0.6, random=0.1, permutation=0.1, covariance=0.1):
+    return number.SharedAxis(
+        "difference_of_means",
+        np.zeros(2),
+        np.zeros(2),
+        known.CosineBand(c, random, permutation, (), covariance, ()),
+        {},
+    )
+
+
+def _transfer_result(
+    rho=0.6,
+    tau=0.8,
+    random=0.1,
+    permuted=0.1,
+    covariance=0.1,
+    fraction=1.0,
+    many=0.5,
+    plural=0.1,
+):
+    return number.Transfer(
+        "difference_of_means",
+        seen.WithinGroup({}, rho),
+        tau,
+        _null(random),
+        _null(permuted),
+        _null(covariance),
+        _axis_result(fraction),
+        number.PluralComparison(many, plural),
+        {},
+    )
+
+
+def _decide(**overrides):
+    inputs = {
+        "reader": _image_result(),
+        "text": _text_result(),
+        "shared": _shared_result(),
+        "transfer": _transfer_result(),
+        "openai_shared": _shared_result(),
+        "openai_transfer": _transfer_result(),
+    }
+    return number.decide_number(**(inputs | overrides))
+
+
+_CONDITION_NAMES = (
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K5",
+    "C1_readers",
+    "C2_transfer",
+    "C3_shared_axis",
+    "C4_openai",
+)
+
+
+def test_decision_continues_when_every_condition_holds():
+    result = _decide()
+    assert result.decision == number.CONTINUE == "continue"
+    assert result.failed == ()
+    assert tuple(item.name for item in result.conditions) == _CONDITION_NAMES
+    assert {item.gate for item in result.conditions} == {"kill", "continue"}
+    assert len(result.reasons) == len(_CONDITION_NAMES)
+
+
+def test_decision_thresholds_are_the_preregistered_constants():
+    assert number.KILL_RHO == 0.30
+    assert number.CONTINUE_RHO == 0.50
+    assert number.CONTINUE_TAU == 0.50
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"reader": _image_result(rho=0.29)},
+        {"text": _text_result(rho=0.29)},
+    ],
+)
+def test_k1_kills_a_reader_below_the_floor(overrides):
+    result = _decide(**overrides)
+    assert result.decision == number.KILL == "kill"
+    assert result.failed[0] == "K1"
+    assert "below 0.30" in result.reasons[0]
+
+
+def test_k1_floor_is_inclusive_at_the_threshold():
+    result = _decide(reader=_image_result(rho=0.30))
+    assert "K1" not in result.failed
+    assert result.decision == number.HOLD
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"reader": _image_result(rho=0.6, random=0.6)},
+        {"reader": _image_result(rho=0.6, permutation=0.65)},
+        {"text": _text_result(rho=0.6, random=0.6)},
+        {"text": _text_result(rho=0.6, permutation=0.65)},
+    ],
+)
+def test_k1_kills_a_reader_at_or_below_a_band(overrides):
+    result = _decide(**overrides)
+    assert result.decision == number.KILL
+    assert result.failed == ("K1",)
+    assert "at or below" in result.reasons[0]
+
+
+def test_k2_kills_when_number_is_not_nearest_for_the_image_reader():
+    result = _decide(reader=_image_result(fraction=0.94))
+    assert result.decision == number.KILL
+    assert result.failed == ("K2",)
+
+
+def test_k3_kills_a_transfer_below_the_floor():
+    result = _decide(transfer=_transfer_result(rho=0.29))
+    assert result.decision == number.KILL
+    assert "K3" in result.failed
+    assert "C2_transfer" in result.failed
+
+
+@pytest.mark.parametrize("band", ["random", "permuted", "covariance"])
+def test_k3_kills_a_transfer_at_a_band(band):
+    result = _decide(transfer=_transfer_result(**{band: 0.6}))
+    assert result.decision == number.KILL
+    assert result.failed == ("K3",)
+
+
+def test_k4_kills_when_number_is_not_nearest_for_the_transfer():
+    result = _decide(transfer=_transfer_result(fraction=0.5))
+    assert result.decision == number.KILL
+    assert result.failed == ("K4",)
+
+
+def test_k5_kills_when_transfer_does_not_exceed_the_plural_direction():
+    result = _decide(transfer=_transfer_result(many=0.3, plural=0.3))
+    assert result.decision == number.KILL
+    assert result.failed == ("K5",)
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"reader": _image_result(rho=0.45)},
+        {"text": _text_result(rho=0.45)},
+    ],
+)
+def test_c1_holds_a_reader_below_the_continue_floor(overrides):
+    result = _decide(**overrides)
+    assert result.decision == number.HOLD == "hold"
+    assert result.failed == ("C1_readers",)
+
+
+@pytest.mark.parametrize(
+    "transfer", [_transfer_result(rho=0.45), _transfer_result(tau=0.45)]
+)
+def test_c2_holds_a_weak_transfer_or_tau(transfer):
+    result = _decide(transfer=transfer)
+    assert result.decision == number.HOLD
+    assert result.failed == ("C2_transfer",)
+
+
+@pytest.mark.parametrize(
+    "shared",
+    [
+        _shared_result(c=-0.6),
+        _shared_result(random=0.6),
+        _shared_result(permutation=0.7),
+        _shared_result(covariance=0.6),
+    ],
+)
+def test_c3_holds_a_cosine_not_positive_or_not_above_a_band(shared):
+    # The openai cosine keeps the same sign so only C3 can fail.
+    openai = _shared_result(c=0.6 if shared.cosine > 0 else -0.6)
+    result = _decide(shared=shared, openai_shared=openai)
+    assert result.decision == number.HOLD
+    assert result.failed == ("C3_shared_axis",)
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"openai_shared": _shared_result(c=-0.6)},
+        {"openai_shared": _shared_result(covariance=0.6)},
+        {"openai_transfer": _transfer_result(rho=-0.6)},
+        {"openai_transfer": _transfer_result(permuted=0.6)},
+    ],
+)
+def test_c4_holds_when_openai_misses_the_sign_or_a_band(overrides):
+    result = _decide(**overrides)
+    assert result.decision == number.HOLD
+    assert result.failed == ("C4_openai",)
+
+
+def test_decision_holds_and_lists_every_failed_condition():
+    result = _decide(
+        text=_text_result(rho=0.4),
+        shared=_shared_result(c=0.05),
+        openai_transfer=_transfer_result(covariance=0.7),
+    )
+    assert result.decision == number.HOLD
+    assert result.failed == ("C1_readers", "C3_shared_axis", "C4_openai")
+    assert [reason.split(":")[0] for reason in result.reasons] == list(
+        result.failed
+    )
+
+
+def test_a_kill_also_lists_failed_continue_conditions():
+    result = _decide(
+        reader=_image_result(rho=0.2), shared=_shared_result(c=0.05)
+    )
+    assert result.decision == number.KILL
+    assert result.failed == ("K1", "C1_readers", "C3_shared_axis")
+
+
+def test_undefined_statistics_fail_their_conditions():
+    result = _decide(
+        reader=_image_result(rho=None), openai_shared=_shared_result(c=None)
+    )
+    assert result.decision == number.KILL
+    assert result.failed == ("K1", "C1_readers", "C4_openai")
+
+
+def test_decision_requires_the_primary_method():
+    shared = dataclasses.replace(_shared_result(), method="ridge")
+    with pytest.raises(ValueError, match="difference_of_means"):
+        _decide(shared=shared)
+
+
+def test_decision_to_dict_is_json_ready():
+    data = json.loads(json.dumps(_decide(text=_text_result(rho=0.4)).to_dict()))
+    assert data["decision"] == "hold"
+    assert data["failed"] == ["C1_readers"]
+    assert data["conditions"][0] == {
+        "gate": "kill",
+        "name": "K1",
+        "passed": True,
+        "detail": data["conditions"][0]["detail"],
+    }
