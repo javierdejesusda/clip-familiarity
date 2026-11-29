@@ -74,6 +74,11 @@ _IMAGE_SOURCES = {
         "aadb3af77e9048adbea6b47c21a81e47dd092ae5",
         ("cifar100/test-00000-of-00001.parquet",),
     ),
+    "countbench": (
+        "vikhyatk/CountBenchQA",
+        "76d600309e9d6147bd3713b4cd431518ac1206c8",
+        ("data/test-00000-of-00001.parquet",),
+    ),
 }
 
 
@@ -182,10 +187,10 @@ def fetch_model_weights(
 def fetch_image_shards(
     dataset: str, shard_indices: Sequence[int] | None = None
 ) -> tuple[pathlib.Path, ...]:
-    """Fetches selected Let It Wag train or CIFAR-100 test shards.
+    """Fetches selected Let It Wag, CIFAR-100, or CountBenchQA shards.
 
     Args:
-        dataset: Either 'let-it-wag' or 'cifar100'.
+        dataset: 'let-it-wag', 'cifar100', or 'countbench'.
         shard_indices: Zero-based indices in the desired order, or all shards.
 
     Returns:

@@ -17,8 +17,8 @@ uv run --no-sync pytest                # fast offline tests
 Run the commands below from the repository root. On an 8 GB RTX 4070 laptop,
 start with the default batch sizes. If CUDA runs out of memory, add
 `--batch-size 32` to the affected command. Use `--device cpu` on CPU-only
-installs. All commands except `stimuli` accept `--seed` and `--run`; use a
-new run name to keep older results when changing settings.
+installs. All commands except `stimuli` and `figures` accept `--seed` and
+`--run`; use a new run name to keep older results when changing settings.
 
 ## Run in order
 
@@ -183,6 +183,48 @@ checkpoint is evaluated independently on K1 to K5 and C1 to C3
 `RC1_models` (at least 3 of 5 pass K1 to K5 and C1 to C3) and `RC2_families`
 (continuing checkpoints span at least 2 of the 3 families) all pass;
 otherwise **hold**.
+
+## Real-photograph transfer, diagnostics, and figures
+
+To evaluate zero-leakage transfer of the synthetic-caption number axis to real
+photographs (`vikhyatk/CountBenchQA`, 491 images, counts 2 to 10) and test the
+training-free `AxisCount` counting repair across all ten checkpoints (four
+families: `b32`, `b16`, `l14`, `siglip`), fetch the pinned CountBenchQA shard
+and run `countbench`:
+
+```bash
+uv run --no-sync clipfam fetch --countbench
+uv run --no-sync clipfam countbench --device cuda
+```
+
+`countbench` fits `w_txt` strictly on synthetic `captions.OBJECT_NOUNS`
+captions (`N = 1..10`) without touching CountBenchQA images or captions,
+reusing existing synthetic caption caches from `number` and
+`number-replication`. It writes `<model>.json` to `results/countbench/` with
+real-photo transfer (`difference_of_means` primary, `ridge` secondary),
+null bands, plural control, 5-fold stratified image-reader upper bound, and
+five zero-label counting methods (`baseline`, `gap_centered`, `axis_log`,
+`axis_linear`, and `rerank_log` at pre-registered `alpha = 0.5` plus alpha
+grid), with paired 95% bootstrap CIs and random-direction reranking nulls.
+When all ten checkpoints run at seed 0, it writes `decision.json` and the
+verdict header in `summary.md` (`continue`, `transfer_only`, or `kill`).
+
+To run mechanistic diagnostics on cached number-axis embeddings (digit vs word
+scale decomposition, difference-of-means vs ridge geometry, and
+leave-one-number-out text-reader breakdown) and render the five publication
+figures (300-DPI PNG and vector PDF) from committed result JSONs:
+
+```bash
+uv run --no-sync clipfam diagnostics --device cuda
+uv run --no-sync clipfam figures --out reports/figures
+```
+
+`diagnostics` writes `<model>.json` and `summary.md` to `results/diagnostics/`
+using `--stimuli` (default `data/stimuli/`) and `--model` (`all` or one of the
+ten checkpoints). `figures` reads `results/number/`,
+`results/number-replication/`, `results/countbench/`, and
+`results/diagnostics/` (override with `--results`) and writes no `results/`
+step.
 
 ## Storage and time
 
