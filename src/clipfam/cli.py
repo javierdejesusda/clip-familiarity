@@ -29,15 +29,19 @@ import torch
 
 from clipfam import captions
 from clipfam import concepts
+from clipfam import countbench as countbench_data
 from clipfam import dotarrays
 from clipfam import embed
 from clipfam import features
 from clipfam import fetch
+from clipfam import figures
 from clipfam import letitwag
 from clipfam import models
 from clipfam import report
 from clipfam.analysis import _arrays
 from clipfam.analysis import controls
+from clipfam.analysis import countbench as countbench_analysis
+from clipfam.analysis import diagnostics
 from clipfam.analysis import gates
 from clipfam.analysis import known
 from clipfam.analysis import number
@@ -68,6 +72,13 @@ _NUMBER_MODELS = (
 """Models measured by number --model all, the S6 scope first."""
 _REPLICATION_MODELS = tuple(models.REPLICATION_MODEL_SPECS)
 """Models measured by number-replication --model all."""
+_ALL_NUMBER_MODELS = (*_NUMBER_MODELS, *_REPLICATION_MODELS)
+"""All ten checkpoints spanning b32, b16, l14 and siglip."""
+_ALL_NUMBER_FAMILIES: dict[str, str] = {
+    **dict.fromkeys(_NUMBER_MODELS, "b32"),
+    **models.REPLICATION_FAMILIES,
+}
+_FIGURES_DIR = Path("reports/figures")
 _PRIMARY_MAX_N = max(dotarrays.PRIMARY_N_VALUES)
 _CACHE_VERSION = 2
 """Bump whenever embed or models.load_model changes embedding computation."""
@@ -115,6 +126,12 @@ def _parser() -> argparse.ArgumentParser:
         "number-replication": (
             "Replicate the number axis across unseen model families."
         ),
+        "countbench": (
+            "Evaluate real-photograph transfer and AxisCount on CountBenchQA."
+        ),
+        "diagnostics": (
+            "Run mechanistic diagnostics on cached number-axis embeddings."
+        ),
     }
     for command, description in descriptions.items():
         step = commands.add_parser(
@@ -142,6 +159,9 @@ def _parser() -> argparse.ArgumentParser:
         elif command != "ladder":
             if command == "number-replication":
                 model_choices = [*models.REPLICATION_MODEL_SPECS, "all"]
+                default_model = "all"
+            elif command in {"countbench", "diagnostics"}:
+                model_choices = [*_ALL_NUMBER_MODELS, "all"]
                 default_model = "all"
             else:
                 model_choices = list(models.MODEL_SPECS)
@@ -192,7 +212,7 @@ def _parser() -> argparse.ArgumentParser:
                 default="all",
                 help="Image dataset (default: all).",
             )
-        if command in {"number", "number-replication"}:
+        if command in {"number", "number-replication", "diagnostics"}:
             step.add_argument(
                 "--stimuli",
                 type=Path,
@@ -243,6 +263,11 @@ def _parser() -> argparse.ArgumentParser:
                     "Fetch the replication checkpoints and tokenizer assets."
                 ),
             )
+            step.add_argument(
+                "--countbench",
+                action="store_true",
+                help="Fetch the pinned CountBenchQA parquet shard.",
+            )
     description = "Write the number axis image stimuli and their manifest."
     step = commands.add_parser(
         "stimuli", help=description, description=description
@@ -258,6 +283,24 @@ def _parser() -> argparse.ArgumentParser:
         type=Path,
         default=_STIMULI_DIR,
         help="Output directory for PNGs and manifest (default: %(default)s).",
+    )
+    fig_desc = "Generate publication figures from committed result JSONs."
+    fig_step = commands.add_parser(
+        "figures", help=fig_desc, description=fig_desc
+    )
+    fig_step.add_argument(
+        "--results",
+        type=Path,
+        default=None,
+        help=(
+            "Root results directory (default: CLIPFAM_RESULTS_DIR or results)."
+        ),
+    )
+    fig_step.add_argument(
+        "--out",
+        type=Path,
+        default=_FIGURES_DIR,
+        help="Output directory for PNG and PDF figures (default: %(default)s).",
     )
     return parser
 
@@ -310,6 +353,7 @@ def _fetch_inputs(args: argparse.Namespace) -> None:
             or args.gates
             or args.number
             or args.replication
+            or args.countbench
         )
     ):
         _LOG.info("Fetching pinned counts")
@@ -339,6 +383,9 @@ def _fetch_inputs(args: argparse.Namespace) -> None:
         for name, spec in models.REPLICATION_MODEL_SPECS.items():
             _LOG.info("Fetching assets for %s", name)
             result[name] = _files(models.fetch_model_assets(spec))
+    if args.countbench:
+        _LOG.info("Fetching countbench")
+        result["countbench"] = _files(fetch.fetch_image_shards("countbench"))
     for dataset, enabled in (
         ("let-it-wag", args.let_it_wag),
         ("cifar100", args.cifar100),
@@ -1146,6 +1193,14 @@ def _number_spec(name: str) -> models.ModelSpec:
     return models.MODEL_SPECS.get(name) or models.NUMBER_MODEL_SPECS[name]
 
 
+def _any_number_spec(name: str) -> models.ModelSpec:
+    return (
+        models.MODEL_SPECS.get(name)
+        or models.NUMBER_MODEL_SPECS.get(name)
+        or models.REPLICATION_MODEL_SPECS[name]
+    )
+
+
 def _load_stimuli(folder: Path) -> list[dict[str, Any]]:
     manifest = folder / _MANIFEST
     if not manifest.is_file():
@@ -1583,6 +1638,271 @@ def _number_replication(
     return decision
 
 
+def _countbench_image_embeddings(
+    run: _Run, rows: Sequence[countbench_data.CountBenchRow]
+) -> _Cached:
+    def build() -> _Arrays:
+        _LOG.info("Embedding %d CountBenchQA images", len(rows))
+        raw = embed.embed_images(
+            run._handle, (row.image for row in rows), run.image_batch
+        )
+        return {
+            "raw": raw,
+            "logit_scale": np.asarray(run._handle.logit_scale),
+        }
+
+    key = _key(
+        "countbench-images",
+        [f"{idx}:{row.number}:{row.text}" for idx, row in enumerate(rows)],
+    )
+    return run._cached(key, None, build)
+
+
+def _synthetic_number_pack(
+    run: _Run,
+) -> tuple[
+    _Cached,
+    number.Captions,
+    npt.NDArray[np.str_],
+    number.Captions,
+    _arrays.FloatArray,
+]:
+    """Loads cached synthetic number captions, formats, object set, plural."""
+    items = (
+        *captions.count_captions(),
+        *captions.readout_captions(),
+        *captions.plural_captions(),
+        *captions.label_captions(),
+    )
+    text_cache = run._text_embeddings(tuple(item.text for item in items), "raw")
+    raw_text = np.asarray(text_cache.arrays["raw"], dtype=np.float64)
+    unit_text = _arrays.unit_rows(raw_text)
+    kinds = np.array([item.kind for item in items])
+
+    count_rows = np.flatnonzero(kinds == "count")
+    count_items = [items[i] for i in count_rows]
+    counts = number.Captions(
+        x=unit_text[count_rows],
+        n=np.array([item.n for item in count_items]),
+        groups=np.array([f"{item.noun}|{item.format}" for item in count_items]),
+        nouns=np.array([item.noun for item in count_items]),
+    )
+    formats = np.array([item.format for item in count_items], dtype=np.str_)
+    primary_counts = counts.n <= _PRIMARY_MAX_N
+    objects_p = counts.subset(
+        primary_counts & np.isin(counts.nouns, captions.OBJECT_NOUNS)
+    )
+    plural_items = np.flatnonzero(kinds == "plural")
+    singular = np.array([items[i].format == "singular" for i in plural_items])
+    plural = number.plural_direction(
+        unit_text[plural_items[singular]], unit_text[plural_items[~singular]]
+    )
+    return text_cache, counts, formats, objects_p, plural
+
+
+def _countbench(
+    args: argparse.Namespace,
+) -> countbench_analysis.CountBenchDecision | None:
+    shards = fetch.fetch_image_shards("countbench")
+    rows = [
+        row
+        for shard in shards
+        for row in countbench_data.iter_countbench_rows(shard)
+    ]
+    if not rows:
+        raise ValueError("CountBenchQA shard yielded zero rows")
+    image_n = np.array([row.number for row in rows], dtype=np.int64)
+    cand_grid = [
+        countbench_data.candidate_captions(row.text, row.number) for row in rows
+    ]
+    unique_cands: list[str] = []
+    cand_index: dict[str, int] = {}
+    grid_indices = np.empty(
+        (len(rows), len(countbench_data.COUNTBENCH_COUNTS)), dtype=np.int64
+    )
+    for row_idx, row_cands in enumerate(cand_grid):
+        for col_idx, text in enumerate(row_cands):
+            idx = cand_index.get(text)
+            if idx is None:
+                idx = len(unique_cands)
+                cand_index[text] = idx
+                unique_cands.append(text)
+            grid_indices[row_idx, col_idx] = idx
+    unique_tuple = tuple(unique_cands)
+
+    selected = _selected(args.model, _ALL_NUMBER_MODELS)
+    nulls = number.NULL_SAMPLES
+    resamples = countbench_analysis.BOOTSTRAP_RESAMPLES
+    seed = args.seed
+    model_results: dict[
+        str,
+        tuple[
+            countbench_analysis.RealTransfer,
+            countbench_analysis.CountingEval,
+        ],
+    ] = {}
+    for name in selected:
+        spec = _any_number_spec(name)
+        _LOG.info("Evaluating CountBenchQA on %s", name)
+        run = _Run(args, spec)
+        text_cache, _, _, objects_p, plural = _synthetic_number_pack(run)
+        img_cache = _countbench_image_embeddings(run, rows)
+        cand_cache = run._text_embeddings(unique_tuple, "raw")
+
+        image_x = _arrays.unit_rows(
+            np.asarray(img_cache.arrays["raw"], dtype=np.float64)
+        )
+        cand_unit = _arrays.unit_rows(
+            np.asarray(cand_cache.arrays["raw"], dtype=np.float64)
+        )
+        cand_x = cand_unit[grid_indices]
+        logit_scale = float(img_cache.arrays["logit_scale"])
+
+        transfers: dict[str, countbench_analysis.RealTransfer] = {}
+        for method in ("difference_of_means", "ridge"):
+            transfers[method] = countbench_analysis.real_image_transfer(
+                objects_p,
+                image_x,
+                image_n,
+                plural,
+                method=method,
+                n_directions=nulls,
+                n_permutations=nulls,
+                n_covariance=nulls,
+                seed=seed,
+            )
+        w_txt = number.count_direction(objects_p, "difference_of_means")
+        counting = countbench_analysis.axis_counting_eval(
+            image_x,
+            cand_x,
+            image_n,
+            w_txt,
+            logit_scale,
+            n_random=nulls,
+            n_resamples=resamples,
+            seed=seed,
+        )
+        _write(
+            args,
+            name,
+            {
+                "transfer": {
+                    method: item.to_dict() for method, item in transfers.items()
+                },
+                "counting": counting.to_dict(),
+            },
+            {
+                "shards": [path.name for path in shards],
+                "n_images": len(rows),
+                "counts": list(countbench_data.COUNTBENCH_COUNTS),
+                "object_captions": len(objects_p.n),
+                "primary_alpha": countbench_analysis.PRIMARY_ALPHA,
+                "alpha_grid": list(countbench_analysis.ALPHA_GRID),
+                "null_samples": nulls,
+                "bootstrap_resamples": resamples,
+                "logit_scale": logit_scale,
+                "embedding_caches": {
+                    "images": img_cache.path,
+                    "candidate_texts": cand_cache.path,
+                    "synthetic_texts": text_cache.path,
+                },
+            },
+            spec,
+        )
+        model_results[name] = (transfers["difference_of_means"], counting)
+
+    if not (
+        set(_ALL_NUMBER_MODELS) <= model_results.keys()
+        and args.seed == _NUMBER_DECISION_SEED
+    ):
+        _LOG.info(
+            "No decision: CountBenchQA needs all %d checkpoints at seed %d",
+            len(_ALL_NUMBER_MODELS),
+            _NUMBER_DECISION_SEED,
+        )
+        return None
+    decision = countbench_analysis.decide_countbench(
+        model_results, _ALL_NUMBER_FAMILIES
+    )
+    _write(
+        args,
+        "decision",
+        decision.to_dict(),
+        {
+            "models": _ALL_NUMBER_MODELS,
+            "families": dict(_ALL_NUMBER_FAMILIES),
+            "steps": [f"{name}.json" for name in _ALL_NUMBER_MODELS],
+            "method": "difference_of_means",
+            "primary_alpha": countbench_analysis.PRIMARY_ALPHA,
+            "thresholds": {
+                "min_transfer_rho": countbench_analysis.MIN_TRANSFER_RHO,
+                "min_passing_models": countbench_analysis.MIN_PASSING_MODELS,
+                "min_passing_families": (
+                    countbench_analysis.MIN_PASSING_FAMILIES
+                ),
+            },
+        },
+        [_any_number_spec(name) for name in _ALL_NUMBER_MODELS],
+    )
+    return decision
+
+
+def _diagnostics(args: argparse.Namespace) -> None:
+    records = _load_stimuli(args.stimuli)
+    pngs = _verify_stimuli(args.stimuli, records)
+    selected = _selected(args.model, _ALL_NUMBER_MODELS)
+    seed = args.seed
+    resamples = number.SCALE_RESAMPLES
+    manifest_hash = _file_sha256(args.stimuli / _MANIFEST)
+    for name in selected:
+        spec = _any_number_spec(name)
+        _LOG.info("Running mechanistic diagnostics on %s", name)
+        run = _Run(args, spec)
+        text_cache, counts, formats, objects_p, _ = _synthetic_number_pack(run)
+        img_cache = _number_image_embeddings(run, records, pngs)
+        images = _number_images(
+            records,
+            _arrays.unit_rows(
+                np.asarray(img_cache.arrays["raw"], dtype=np.float64)
+            ),
+        )
+        images_p = images.subset(images.n <= _PRIMARY_MAX_N)
+        primary_mask = counts.n <= _PRIMARY_MAX_N
+        counts_p = counts.subset(primary_mask)
+
+        fmt_scale = diagnostics.format_scale_decomposition(
+            counts,
+            formats,
+            primary_max_n=_PRIMARY_MAX_N,
+            n_resamples=resamples,
+            seed=seed,
+        )
+        geom = diagnostics.method_geometry(objects_p, images_p)
+        reader_diag = diagnostics.text_reader_diagnostics(
+            counts_p, formats[primary_mask], seed=seed
+        )
+        _write(
+            args,
+            name,
+            {
+                "format_scale": fmt_scale.to_dict(),
+                "method_geometry": geom.to_dict(),
+                "text_reader": reader_diag.to_dict(),
+            },
+            {
+                "stimuli": args.stimuli,
+                "manifest_sha256": manifest_hash,
+                "primary_max_n": _PRIMARY_MAX_N,
+                "scale_resamples": resamples,
+                "embedding_caches": {
+                    "images": img_cache.path,
+                    "texts": text_cache.path,
+                },
+            },
+            spec,
+        )
+
+
 def _stimulus_file(params: dotarrays.StimulusParams) -> str:
     return (
         f"n{params.n:03d}_sz{params.size_level}_sp{params.spacing_level}"
@@ -1645,6 +1965,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "stimuli":
             _write_stimuli(args)
             return 0
+        if args.command == "figures":
+            results_root = args.results or args.results_dir
+            written = figures.generate_figures(results_root, args.out)
+            _LOG.info("Wrote %d figure files to %s", len(written), args.out)
+            return 0
         if args.command == "fetch":
             _fetch_inputs(args)
         elif args.command == "ladder":
@@ -1655,6 +1980,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             decision = _number(args)
         elif args.command == "number-replication":
             decision = _number_replication(args)
+        elif args.command == "countbench":
+            decision = _countbench(args)
+        elif args.command == "diagnostics":
+            _diagnostics(args)
         else:
             decision = _Run(args, models.MODEL_SPECS[args.model]).run()
         report.write_summary(args.results_dir, args.run, decision)

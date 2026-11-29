@@ -22,12 +22,15 @@ import wordfreq
 
 from clipfam import captions
 from clipfam import concepts
+from clipfam import countbench as countbench_data
 from clipfam import dotarrays
 from clipfam import embed
 from clipfam import features
 from clipfam import fetch
+from clipfam import figures
 from clipfam import letitwag
 from clipfam import models
+from clipfam.analysis import countbench as countbench_analysis
 from clipfam.analysis import gates
 from clipfam.analysis import number
 
@@ -1816,3 +1819,194 @@ def test_number_replication_rerun_reuses_cached_embeddings(
     assert (
         _artifact("number-replication", "siglip-b16-webli")["metrics"] == first
     )
+
+
+_ALL_NUMBER_MODELS = (
+    "b32-laion400m-e32",
+    "b32-openai",
+    "b32-400m-3b",
+    "b32-400m-13b",
+    "b32-400m-34b",
+    "b16-laion400m-e32",
+    "b16-openai",
+    "l14-laion400m-e32",
+    "l14-openai",
+    "siglip-b16-webli",
+)
+
+
+def test_help_documents_countbench_diagnostics_and_figures(
+    cli: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(["--help"])
+    assert exit_info.value.code == 0
+    help_text = capsys.readouterr().out
+    for command in ("countbench", "diagnostics", "figures"):
+        assert f"\n    {command} " in help_text
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(["fetch", "--help"])
+    assert exit_info.value.code == 0
+    assert "--countbench" in capsys.readouterr().out
+
+    for command in ("countbench", "diagnostics"):
+        with pytest.raises(SystemExit) as exit_info:
+            cli.main([command, "--help"])
+        assert exit_info.value.code == 0
+        sub_help = capsys.readouterr().out
+        for option in (
+            "--model",
+            "--device",
+            "--seed",
+            "--run",
+            "--batch-size",
+        ):
+            assert option in sub_help
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(["figures", "--help"])
+    assert exit_info.value.code == 0
+    fig_help = capsys.readouterr().out
+    assert "--out" in fig_help
+    assert "--results" in fig_help
+
+
+def test_fetch_countbench_selects_only_countbench_shard(
+    cli: Any, workspace: Any
+) -> None:
+    assert cli.main(["fetch", "--countbench", "--run", "offline"]) == 0
+    body = _artifact("offline", "fetch")
+    assets = body["metrics"]["assets"]
+    assert set(assets) == {"countbench"}
+    assert [call for call in workspace if call[0] == "shards"] == [
+        ("shards", "countbench", None)
+    ]
+    assert not [call for call in workspace if call[0] in {"counts", "weights"}]
+
+    del workspace[:]
+    assert cli.main(["fetch", "--all", "--run", "all-run"]) == 0
+    assert (
+        "countbench" not in _artifact("all-run", "fetch")["metrics"]["assets"]
+    )
+
+
+@pytest.fixture
+def countbench_workspace(
+    number_workspace: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> Any:
+    shard = tmp_path / "countbench.parquet"
+    shard.write_bytes(b"parquet")
+
+    def stub_shards(
+        dataset: str, shard_indices: tuple[int, ...] | None = None
+    ) -> tuple[Path, ...]:
+        number_workspace.append(("shards", dataset, shard_indices))
+        return (shard,)
+
+    def stub_rows(path: str | Path, *, batch_size: int = 64) -> Any:
+        number_workspace.append(("cb_rows", Path(path).stem, batch_size))
+        for rep in range(5):
+            for count in countbench_data.COUNTBENCH_COUNTS:
+                word = captions.number_word(count)
+                yield countbench_data.CountBenchRow(
+                    image=Image.new("RGB", (4, 4), (count, rep, 0)),
+                    text=f"A photo of {word} dogs on grass.",
+                    question="How many dogs are in the photo?",
+                    number=count,
+                )
+
+    monkeypatch.setattr(fetch, "fetch_image_shards", stub_shards)
+    monkeypatch.setattr(countbench_data, "iter_countbench_rows", stub_rows)
+    monkeypatch.setattr(countbench_analysis, "BOOTSTRAP_RESAMPLES", 20)
+    return number_workspace
+
+
+def test_countbench_writes_all_models_decision_and_reuses_cache(
+    cli: Any, countbench_workspace: Any
+) -> None:
+    assert cli.main(["countbench"]) == 0
+    for name in _ALL_NUMBER_MODELS:
+        body = _artifact("countbench", name)
+        assert body["model_spec"]["name"] == name
+        assert set(body["metrics"]) == {"transfer", "counting"}
+        assert set(body["metrics"]["transfer"]) == {
+            "difference_of_means",
+            "ridge",
+        }
+        assert body["inputs"]["n_images"] == 45
+    verdict = _artifact("countbench", "decision")
+    decision = verdict["metrics"]["decision"]
+    assert decision in {"continue", "transfer_only", "kill"}
+    assert set(verdict["metrics"]["models"]) == set(_ALL_NUMBER_MODELS)
+    summary = Path("results/countbench/summary.md").read_text(encoding="utf-8")
+    assert summary.startswith(
+        f"# Run: countbench\n\nDecision: **{decision}**\n"
+    )
+
+    del countbench_workspace[:]
+    assert cli.main(["countbench", "--model", "siglip-b16-webli"]) == 0
+    assert not [
+        call
+        for call in countbench_workspace
+        if call[0] in {"model", "text", "image"}
+    ]
+
+
+@pytest.mark.parametrize(
+    "options",
+    [["--model", "b32-openai"], ["--seed", "1"]],
+)
+def test_countbench_decides_only_with_all_ten_models_at_seed_zero(
+    cli: Any, countbench_workspace: Any, options: list[str]
+) -> None:
+    assert cli.main(["countbench", *options]) == 0
+    assert not Path("results/countbench/decision.json").exists()
+    summary = Path("results/countbench/summary.md").read_text(encoding="utf-8")
+    assert "Decision:" not in summary
+
+
+def test_diagnostics_writes_model_metrics_and_reuses_cache(
+    cli: Any, number_workspace: Any
+) -> None:
+    assert cli.main(["diagnostics", "--model", "b16-openai"]) == 0
+    body = _artifact("diagnostics", "b16-openai")
+    assert body["model_spec"]["name"] == "b16-openai"
+    assert set(body["metrics"]) == {
+        "format_scale",
+        "method_geometry",
+        "text_reader",
+    }
+    assert Path("results/diagnostics/summary.md").is_file()
+    assert not Path("results/diagnostics/decision.json").exists()
+
+    del number_workspace[:]
+    assert cli.main(["diagnostics", "--model", "b16-openai"]) == 0
+    assert number_workspace == []
+
+
+def test_figures_cli_calls_generator_without_writing_results(
+    cli: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[Path, Path]] = []
+
+    def fake_generate(results_dir: Path, out_dir: Path) -> list[Path]:
+        calls.append((results_dir, out_dir))
+        out_dir.mkdir(parents=True, exist_ok=True)
+        out = out_dir / "fig1.png"
+        out.write_bytes(b"png")
+        return [out]
+
+    monkeypatch.setattr(figures, "generate_figures", fake_generate)
+    res_dir = tmp_path / "res"
+    fig_dir = tmp_path / "figs"
+    assert (
+        cli.main(["figures", "--results", str(res_dir), "--out", str(fig_dir)])
+        == 0
+    )
+    assert calls == [(res_dir, fig_dir)]
+    assert (fig_dir / "fig1.png").is_file()
