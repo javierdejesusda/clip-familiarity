@@ -1,0 +1,293 @@
+{
+  "count_kind": null,
+  "git_dirty": false,
+  "git_sha": "35f53b52a959a4d7d2c4a7d6ff9519f0d349316d",
+  "inputs": {
+    "device": "cuda",
+    "families": {
+      "b16-laion400m-e32": "b16",
+      "b16-openai": "b16",
+      "b32-400m-13b": "b32",
+      "b32-400m-34b": "b32",
+      "b32-400m-3b": "b32",
+      "b32-laion400m-e32": "b32",
+      "b32-openai": "b32",
+      "l14-laion400m-e32": "l14",
+      "l14-openai": "l14",
+      "siglip-b16-webli": "siglip"
+    },
+    "method": "difference_of_means",
+    "models": [
+      "b32-laion400m-e32",
+      "b32-openai",
+      "b32-400m-3b",
+      "b32-400m-13b",
+      "b32-400m-34b",
+      "b16-laion400m-e32",
+      "b16-openai",
+      "l14-laion400m-e32",
+      "l14-openai",
+      "siglip-b16-webli"
+    ],
+    "primary_alpha": 0.5,
+    "steps": [
+      "b32-laion400m-e32.json",
+      "b32-openai.json",
+      "b32-400m-3b.json",
+      "b32-400m-13b.json",
+      "b32-400m-34b.json",
+      "b16-laion400m-e32.json",
+      "b16-openai.json",
+      "l14-laion400m-e32.json",
+      "l14-openai.json",
+      "siglip-b16-webli.json"
+    ],
+    "thresholds": {
+      "min_passing_families": 3,
+      "min_passing_models": 6,
+      "min_transfer_rho": 0.3
+    }
+  },
+  "metrics": {
+    "conditions": [
+      {
+        "detail": "10 of 10 models pass real-image transfer across 4 of 4 families (minimum 6 models, 3 families).",
+        "gate": "transfer",
+        "name": "CB_transfer",
+        "passed": true
+      },
+      {
+        "detail": "10 of 10 models pass AxisCount repair across 4 of 4 families (minimum 6 models, 3 families).",
+        "gate": "repair",
+        "name": "CB_repair",
+        "passed": true
+      },
+      {
+        "detail": "0 of 10 models have lower MAE for axis_log than axis_linear (minimum 6).",
+        "gate": "scale",
+        "name": "CB_log_vs_linear",
+        "passed": false
+      }
+    ],
+    "decision": "continue",
+    "failed": [
+      "CB_log_vs_linear"
+    ],
+    "families": {
+      "b16-laion400m-e32": "b16",
+      "b16-openai": "b16",
+      "b32-400m-13b": "b32",
+      "b32-400m-34b": "b32",
+      "b32-400m-3b": "b32",
+      "b32-laion400m-e32": "b32",
+      "b32-openai": "b32",
+      "l14-laion400m-e32": "l14",
+      "l14-openai": "l14",
+      "siglip-b16-webli": "siglip"
+    },
+    "log_models": [],
+    "models": {
+      "b16-laion400m-e32": {
+        "log_beats_linear": false,
+        "repair_passed": true,
+        "transfer_passed": true
+      },
+      "b16-openai": {
+        "log_beats_linear": false,
+        "repair_passed": true,
+        "transfer_passed": true
+      },
+      "b32-400m-13b": {
+        "log_beats_linear": false,
+        "repair_passed": true,
+        "transfer_passed": true
+      },
+      "b32-400m-34b": {
+        "log_beats_linear": false,
+        "repair_passed": true,
+        "transfer_passed": true
+      },
+      "b32-400m-3b": {
+        "log_beats_linear": false,
+        "repair_passed": true,
+        "transfer_passed": true
+      },
+      "b32-laion400m-e32": {
+        "log_beats_linear": false,
+        "repair_passed": true,
+        "transfer_passed": true
+      },
+      "b32-openai": {
+        "log_beats_linear": false,
+        "repair_passed": true,
+        "transfer_passed": true
+      },
+      "l14-laion400m-e32": {
+        "log_beats_linear": false,
+        "repair_passed": true,
+        "transfer_passed": true
+      },
+      "l14-openai": {
+        "log_beats_linear": false,
+        "repair_passed": true,
+        "transfer_passed": true
+      },
+      "siglip-b16-webli": {
+        "log_beats_linear": false,
+        "repair_passed": true,
+        "transfer_passed": true
+      }
+    },
+    "reasons": [
+      "CB_transfer: 10 of 10 models pass real-image transfer across 4 of 4 families (minimum 6 models, 3 families).",
+      "CB_repair: 10 of 10 models pass AxisCount repair across 4 of 4 families (minimum 6 models, 3 families).",
+      "CB_log_vs_linear: 0 of 10 models have lower MAE for axis_log than axis_linear (minimum 6)."
+    ],
+    "repair_families": [
+      "b32",
+      "b16",
+      "l14",
+      "siglip"
+    ],
+    "repair_models": [
+      "b32-laion400m-e32",
+      "b32-openai",
+      "b32-400m-3b",
+      "b32-400m-13b",
+      "b32-400m-34b",
+      "b16-laion400m-e32",
+      "b16-openai",
+      "l14-laion400m-e32",
+      "l14-openai",
+      "siglip-b16-webli"
+    ],
+    "transfer_families": [
+      "b32",
+      "b16",
+      "l14",
+      "siglip"
+    ],
+    "transfer_models": [
+      "b32-laion400m-e32",
+      "b32-openai",
+      "b32-400m-3b",
+      "b32-400m-13b",
+      "b32-400m-34b",
+      "b16-laion400m-e32",
+      "b16-openai",
+      "l14-laion400m-e32",
+      "l14-openai",
+      "siglip-b16-webli"
+    ]
+  },
+  "model_spec": {
+    "b16-laion400m-e32": {
+      "architecture": "ViT-B-16",
+      "filename": "open_clip_model.safetensors",
+      "name": "b16-laion400m-e32",
+      "pretrained_tag": "laion400m_e32",
+      "repo_id": "timm/vit_base_patch16_clip_224.laion400m_e32",
+      "revision": "f07dd91aded299f886ab2e484b7fb84de65fc46d",
+      "samples_seen": 12800000000
+    },
+    "b16-openai": {
+      "architecture": "ViT-B-16",
+      "filename": "open_clip_model.safetensors",
+      "name": "b16-openai",
+      "pretrained_tag": "openai",
+      "repo_id": "timm/vit_base_patch16_clip_224.openai",
+      "revision": "977e3dd0ec55ab8da155f2fbeb6b5f54948b6e3d",
+      "samples_seen": 0
+    },
+    "b32-400m-13b": {
+      "architecture": "ViT-B-32",
+      "filename": "Model-B-32_Data-400M_Samples-13B_lr-1e-3_bs-86k.pt",
+      "name": "b32-400m-13b",
+      "pretrained_tag": null,
+      "repo_id": "laion/scaling-laws-openclip",
+      "revision": "ff857939164def1f6a27e2403ad5b978e1a8f839",
+      "samples_seen": 13000000000
+    },
+    "b32-400m-34b": {
+      "architecture": "ViT-B-32",
+      "filename": "Model-B-32_Data-400M_Samples-34B_lr-5e-4_bs-32k.pt",
+      "name": "b32-400m-34b",
+      "pretrained_tag": null,
+      "repo_id": "laion/scaling-laws-openclip",
+      "revision": "ff857939164def1f6a27e2403ad5b978e1a8f839",
+      "samples_seen": 34000000000
+    },
+    "b32-400m-3b": {
+      "architecture": "ViT-B-32",
+      "filename": "Model-B-32_Data-400M_Samples-3B_lr-1e-3_bs-88k.pt",
+      "name": "b32-400m-3b",
+      "pretrained_tag": null,
+      "repo_id": "laion/scaling-laws-openclip",
+      "revision": "ff857939164def1f6a27e2403ad5b978e1a8f839",
+      "samples_seen": 3000000000
+    },
+    "b32-laion400m-e32": {
+      "architecture": "ViT-B-32",
+      "filename": "open_clip_model.safetensors",
+      "name": "b32-laion400m-e32",
+      "pretrained_tag": "laion400m_e32",
+      "repo_id": "timm/vit_base_patch32_clip_224.laion400m_e32",
+      "revision": "faf88d716a164f74a5eaf785acf215a1bb7cfccd",
+      "samples_seen": 12800000000
+    },
+    "b32-openai": {
+      "architecture": "ViT-B-32",
+      "filename": "open_clip_model.safetensors",
+      "name": "b32-openai",
+      "pretrained_tag": "openai",
+      "repo_id": "timm/vit_base_patch32_clip_224.openai",
+      "revision": "a6f597a30f7b82c51704746581f9a4e41421e878",
+      "samples_seen": 0
+    },
+    "l14-laion400m-e32": {
+      "architecture": "ViT-L-14",
+      "filename": "open_clip_model.safetensors",
+      "name": "l14-laion400m-e32",
+      "pretrained_tag": "laion400m_e32",
+      "repo_id": "timm/vit_large_patch14_clip_224.laion400m_e32",
+      "revision": "2fa800248fb235f0c0f7b55efe4ddcf6a397e5ab",
+      "samples_seen": 12800000000
+    },
+    "l14-openai": {
+      "architecture": "ViT-L-14",
+      "filename": "open_clip_model.safetensors",
+      "name": "l14-openai",
+      "pretrained_tag": "openai",
+      "repo_id": "timm/vit_large_patch14_clip_224.openai",
+      "revision": "18d0535469bb561bf468d76c1d73aa35156c922b",
+      "samples_seen": 0
+    },
+    "siglip-b16-webli": {
+      "architecture": "ViT-B-16-SigLIP",
+      "filename": "open_clip_model.safetensors",
+      "name": "siglip-b16-webli",
+      "pretrained_tag": "webli",
+      "repo_id": "timm/ViT-B-16-SigLIP",
+      "revision": "41f575766f40e752fdd1383e9565b7f02388c1c4",
+      "samples_seen": 0
+    }
+  },
+  "package_versions": {
+    "clipfam": "0.1.0",
+    "huggingface-hub": "2.5.0",
+    "nltk": "3.10.4",
+    "numpy": "2.5.5",
+    "open-clip-torch": "4.2.2",
+    "pandas": "3.1.1",
+    "pillow": "13.0.0",
+    "pyarrow": "26.0.1",
+    "python": "3.12.6",
+    "scikit-learn": "1.9.1",
+    "scipy": "1.18.1",
+    "torch": "2.14.1+cu130",
+    "transformers": "5.24.1"
+  },
+  "seeds": {
+    "seed": 0
+  }
+}

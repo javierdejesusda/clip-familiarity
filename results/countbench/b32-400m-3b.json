@@ -1,0 +1,192 @@
+{
+  "count_kind": null,
+  "git_dirty": false,
+  "git_sha": "35f53b52a959a4d7d2c4a7d6ff9519f0d349316d",
+  "inputs": {
+    "alpha_grid": [
+      0.0,
+      0.25,
+      0.5,
+      0.75,
+      1.0
+    ],
+    "bootstrap_resamples": 1000,
+    "counts": [
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10
+    ],
+    "device": "cuda",
+    "embedding_caches": {
+      "candidate_texts": "cache\\b32-400m-3b\\concepts-raw-d3c1e32ab3248fdfb687.npz",
+      "images": "cache\\b32-400m-3b\\countbench-images-ea589d3e6c5a73481086.npz",
+      "synthetic_texts": "cache\\b32-400m-3b\\concepts-raw-0915659df0d5bd6a00ac.npz"
+    },
+    "logit_scale": 100.0,
+    "n_images": 491,
+    "null_samples": 100,
+    "object_captions": 1920,
+    "primary_alpha": 0.5,
+    "shard_sha256": [
+      "a3345e936f1c78742038c906314fb440a5b8e206d66468a64d3cdb05d81190bd"
+    ],
+    "shards": [
+      "test-00000-of-00001.parquet"
+    ]
+  },
+  "metrics": {
+    "counting": {
+      "alpha_sweep": {
+        "0.00": {
+          "expected_spearman": null,
+          "mae": 1.4460285132382893,
+          "pred_spearman": 0.6491847355196033,
+          "top1": 0.3380855397148676
+        },
+        "0.25": {
+          "expected_spearman": null,
+          "mae": 1.3727087576374746,
+          "pred_spearman": 0.6887485813079323,
+          "top1": 0.3421588594704684
+        },
+        "0.50": {
+          "expected_spearman": null,
+          "mae": 1.260692464358452,
+          "pred_spearman": 0.7560667356552425,
+          "top1": 0.3380855397148676
+        },
+        "0.75": {
+          "expected_spearman": null,
+          "mae": 1.2464358452138493,
+          "pred_spearman": 0.7705420976387146,
+          "top1": 0.3340122199592668
+        },
+        "1.00": {
+          "expected_spearman": null,
+          "mae": 1.309572301425662,
+          "pred_spearman": 0.7624701127499625,
+          "top1": 0.29938900203665986
+        }
+      },
+      "axis_linear": {
+        "expected_spearman": null,
+        "mae": 1.2810590631364562,
+        "pred_spearman": 0.7628081968683615,
+        "top1": 0.27494908350305497
+      },
+      "axis_log": {
+        "expected_spearman": null,
+        "mae": 1.309572301425662,
+        "pred_spearman": 0.7624701127499625,
+        "top1": 0.29938900203665986
+      },
+      "baseline": {
+        "expected_spearman": 0.7208500781726715,
+        "mae": 1.4460285132382893,
+        "pred_spearman": 0.6491847355196033,
+        "top1": 0.3380855397148676
+      },
+      "chance": 0.1111111111111111,
+      "counts": [
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10
+      ],
+      "delta_mae": -0.18533604887983723,
+      "delta_mae_ci": [
+        -0.29938900203665986,
+        -0.07942973523421588
+      ],
+      "delta_top1": 0.0,
+      "delta_top1_ci": [
+        -0.026476578411405296,
+        0.026476578411405296
+      ],
+      "gap_centered": {
+        "expected_spearman": 0.7639258735369002,
+        "mae": 1.4114052953156824,
+        "pred_spearman": 0.7145955021158878,
+        "top1": 0.3319755600814664
+      },
+      "log_beats_linear": false,
+      "n_random": 100,
+      "n_resamples": 1000,
+      "primary_alpha": 0.5,
+      "random_mae_q05": 1.8018329938900204,
+      "random_top1_q95": 0.25661914460285135,
+      "repair_passed": true,
+      "rerank_log": {
+        "expected_spearman": null,
+        "mae": 1.260692464358452,
+        "pred_spearman": 0.7560667356552425,
+        "top1": 0.3380855397148676
+      },
+      "seed": 0
+    },
+    "transfer": {
+      "difference_of_means": {
+        "covariance_q95": 0.5140404473988848,
+        "exceeds_plural": true,
+        "image_reader_rho": 0.6475093048986948,
+        "method": "difference_of_means",
+        "passed": true,
+        "permuted_text_q95": 0.6598323804082455,
+        "plural_rho": 0.250899864587563,
+        "random_q95": 0.22054531606238453,
+        "rho": 0.7723217354159378,
+        "tau": 1.1927577404262482
+      },
+      "ridge": {
+        "covariance_q95": 0.5140404473988848,
+        "exceeds_plural": false,
+        "image_reader_rho": 0.7955578188164143,
+        "method": "ridge",
+        "passed": false,
+        "permuted_text_q95": 0.662680159814569,
+        "plural_rho": 0.250899864587563,
+        "random_q95": 0.22054531606238453,
+        "rho": 0.1865134370363502,
+        "tau": 0.23444359746703802
+      }
+    }
+  },
+  "model_spec": {
+    "architecture": "ViT-B-32",
+    "filename": "Model-B-32_Data-400M_Samples-3B_lr-1e-3_bs-88k.pt",
+    "name": "b32-400m-3b",
+    "pretrained_tag": null,
+    "repo_id": "laion/scaling-laws-openclip",
+    "revision": "ff857939164def1f6a27e2403ad5b978e1a8f839",
+    "samples_seen": 3000000000
+  },
+  "package_versions": {
+    "clipfam": "0.1.0",
+    "huggingface-hub": "2.5.0",
+    "nltk": "3.10.4",
+    "numpy": "2.5.5",
+    "open-clip-torch": "4.2.2",
+    "pandas": "3.1.1",
+    "pillow": "13.0.0",
+    "pyarrow": "26.0.1",
+    "python": "3.12.6",
+    "scikit-learn": "1.9.1",
+    "scipy": "1.18.1",
+    "torch": "2.14.1+cu130",
+    "transformers": "5.24.1"
+  },
+  "seeds": {
+    "seed": 0
+  }
+}
