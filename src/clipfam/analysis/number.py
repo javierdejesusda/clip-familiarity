@@ -13,6 +13,7 @@ from collections.abc import Mapping
 from collections.abc import Sequence
 import dataclasses
 import itertools
+from types import MappingProxyType
 from typing import Any
 
 import numpy as np
@@ -43,6 +44,9 @@ CONTINUE_TAU = 0.50
 KILL = "kill"
 CONTINUE = "continue"
 HOLD = "hold"
+# Pre-registered replication aggregation thresholds, fixed before any run.
+REPLICATION_MIN_PASSING_MODELS = 3
+REPLICATION_MIN_PASSING_FAMILIES = 2
 # Axes of the (log N, log Sz, log Sp) stimulus space, up to scale and sign.
 FEATURE_AXES: dict[str, tuple[float, float, float]] = {
     "number": (1.0, 0.0, 0.0),
@@ -1552,44 +1556,12 @@ def _condition(
     )
 
 
-def decide_number(
+def _model_conditions(
     reader: ImageReader,
     text: TextReader,
     shared: SharedAxis,
     transfer: Transfer,
-    openai_shared: SharedAxis,
-    openai_transfer: Transfer,
-) -> NumberDecision:
-    """Apply the pre-registered S6 rule.
-
-    The scope is the caller's: every input comes from the decision model
-    b32-laion400m-e32 at seed 0 with N restricted to 1..10, except the two
-    openai inputs, from the openai B/32 checkpoint on the same arrays.
-    Bands are the 95th percentiles of the absolute null samples; a pass is
-    strictly above a band, and an undefined statistic or band fails.
-
-    Args:
-        reader: M1 on the decision model.
-        text: M2 on the decision model.
-        shared: M3 on the decision model, difference of means.
-        transfer: M4 on the decision model, difference of means.
-        openai_shared: M3 on the openai checkpoint, difference of means.
-        openai_transfer: M4 on the openai checkpoint, difference of means.
-
-    Returns:
-        KILL if any of K1 to K5 holds; CONTINUE if none does and C1 to C4
-        all pass; HOLD otherwise. Kill conditions pass when they do not
-        hold. M5 and M6 carry no threshold and do not enter.
-
-    Raises:
-        ValueError: A shared axis or transfer was not fit by difference of
-            means, the primary method.
-    """
-    if any(
-        item.method != "difference_of_means"
-        for item in (shared, transfer, openai_shared, openai_transfer)
-    ):
-        raise ValueError("S6 uses the difference_of_means results")
+) -> tuple[tuple[gates.Condition, ...], tuple[gates.Condition, ...]]:
     kill = (
         _condition(
             "kill",
@@ -1665,6 +1637,67 @@ def decide_number(
             ),
             "c is above 0 and above its three cosine bands.",
         ),
+    )
+    return kill, keep
+
+
+def _outcome(
+    kill: Sequence[gates.Condition], keep: Sequence[gates.Condition]
+) -> tuple[str, tuple[str, ...], tuple[gates.Condition, ...]]:
+    conditions = (*kill, *keep)
+    if not all(item.passed for item in kill):
+        decision = KILL
+    elif all(item.passed for item in keep):
+        decision = CONTINUE
+    else:
+        decision = HOLD
+    failed = [item for item in conditions if not item.passed]
+    shown = failed if decision != CONTINUE else list(conditions)
+    reasons = tuple(f"{item.name}: {item.detail}" for item in shown)
+    return decision, reasons, conditions
+
+
+def decide_number(
+    reader: ImageReader,
+    text: TextReader,
+    shared: SharedAxis,
+    transfer: Transfer,
+    openai_shared: SharedAxis,
+    openai_transfer: Transfer,
+) -> NumberDecision:
+    """Apply the pre-registered S6 rule.
+
+    The scope is the caller's: every input comes from the decision model
+    b32-laion400m-e32 at seed 0 with N restricted to 1..10, except the two
+    openai inputs, from the openai B/32 checkpoint on the same arrays.
+    Bands are the 95th percentiles of the absolute null samples; a pass is
+    strictly above a band, and an undefined statistic or band fails.
+
+    Args:
+        reader: M1 on the decision model.
+        text: M2 on the decision model.
+        shared: M3 on the decision model, difference of means.
+        transfer: M4 on the decision model, difference of means.
+        openai_shared: M3 on the openai checkpoint, difference of means.
+        openai_transfer: M4 on the openai checkpoint, difference of means.
+
+    Returns:
+        KILL if any of K1 to K5 holds; CONTINUE if none does and C1 to C4
+        all pass; HOLD otherwise. Kill conditions pass when they do not
+        hold. M5 and M6 carry no threshold and do not enter.
+
+    Raises:
+        ValueError: A shared axis or transfer was not fit by difference of
+            means, the primary method.
+    """
+    if any(
+        item.method != "difference_of_means"
+        for item in (shared, transfer, openai_shared, openai_transfer)
+    ):
+        raise ValueError("S6 uses the difference_of_means results")
+    kill, base_keep = _model_conditions(reader, text, shared, transfer)
+    keep = (
+        *base_keep,
         _condition(
             "continue",
             "C4_openai",
@@ -1684,17 +1717,183 @@ def decide_number(
             "exceedance of rho_T and c.",
         ),
     )
-    conditions = (*kill, *keep)
-    if not all(item.passed for item in kill):
-        decision = KILL
-    elif all(item.passed for item in keep):
-        decision = CONTINUE
-    else:
-        decision = HOLD
-    failed = [item for item in conditions if not item.passed]
-    shown = failed if decision != CONTINUE else list(conditions)
-    return NumberDecision(
-        decision,
-        tuple(f"{item.name}: {item.detail}" for item in shown),
-        conditions,
+    return NumberDecision(*_outcome(kill, keep))
+
+
+def decide_number_model(
+    reader: ImageReader,
+    text: TextReader,
+    shared: SharedAxis,
+    transfer: Transfer,
+) -> NumberDecision:
+    """Apply the per-model K1 to K5 and C1 to C3 number-axis rules.
+
+    Args:
+        reader: M1 on the evaluated checkpoint.
+        text: M2 on the evaluated checkpoint.
+        shared: M3 on the evaluated checkpoint, difference of means.
+        transfer: M4 on the evaluated checkpoint, difference of means.
+
+    Returns:
+        KILL if any of K1 to K5 fails; CONTINUE if K1 to K5 and C1 to C3
+        all pass; HOLD otherwise.
+
+    Raises:
+        ValueError: Shared axis or transfer was not fit by difference of
+            means.
+    """
+    if any(item.method != "difference_of_means" for item in (shared, transfer)):
+        raise ValueError("Replication uses the difference_of_means results")
+    kill, keep = _model_conditions(reader, text, shared, transfer)
+    return NumberDecision(*_outcome(kill, keep))
+
+
+@dataclasses.dataclass(frozen=True)
+class ReplicationDecision:
+    """The pre-registered replication outcome across unseen models.
+
+    Attributes:
+        decision: KILL, CONTINUE or HOLD.
+        reasons: "name: detail" for every failed condition, or for every
+            condition on CONTINUE.
+        conditions: Replication-level kill and continue conditions.
+        models: Per-model verdicts keyed by checkpoint name.
+        families: Family label per checkpoint name.
+        surviving_models: Checkpoints not killed by K1 to K5.
+        continuing_models: Checkpoints passing all K1 to K5 and C1 to C3.
+        continuing_families: Distinct families of continuing checkpoints.
+    """
+
+    decision: str
+    reasons: tuple[str, ...]
+    conditions: tuple[gates.Condition, ...]
+    models: Mapping[str, NumberDecision]
+    families: Mapping[str, str]
+    surviving_models: tuple[str, ...]
+    continuing_models: tuple[str, ...]
+    continuing_families: tuple[str, ...]
+
+    @property
+    def failed(self) -> tuple[str, ...]:
+        """Names of every failed condition, in condition order."""
+        return tuple(item.name for item in self.conditions if not item.passed)
+
+    def to_dict(self) -> dict[str, object]:
+        """Returns the replication verdict and per-model results as JSON."""
+        return {
+            "decision": self.decision,
+            "reasons": list(self.reasons),
+            "failed": list(self.failed),
+            "conditions": [
+                dataclasses.asdict(item) for item in self.conditions
+            ],
+            "models": {
+                name: verdict.to_dict() for name, verdict in self.models.items()
+            },
+            "families": dict(self.families),
+            "surviving_models": list(self.surviving_models),
+            "continuing_models": list(self.continuing_models),
+            "continuing_families": list(self.continuing_families),
+        }
+
+
+def decide_number_replication(
+    model_decisions: Mapping[str, NumberDecision],
+    families: Mapping[str, str],
+) -> ReplicationDecision:
+    """Aggregate per-model verdicts across unseen replication families.
+
+    Args:
+        model_decisions: Per-model verdicts from decide_number_model.
+        families: Family identifier for each checkpoint in model_decisions.
+
+    Returns:
+        KILL if fewer than REPLICATION_MIN_PASSING_MODELS survive K1 to K5;
+        CONTINUE if RK1, RC1_models and RC2_families all pass; HOLD
+        otherwise.
+
+    Raises:
+        ValueError: No model decisions, mismatched keys against families, or
+            an unrecognized per-model decision value.
+    """
+    if not model_decisions:
+        raise ValueError("At least one model decision is required")
+    if set(model_decisions) != set(families):
+        raise ValueError(
+            "Model decisions and families must share the same keys"
+        )
+    for name, verdict in model_decisions.items():
+        if verdict.decision not in {KILL, HOLD, CONTINUE}:
+            raise ValueError(
+                f"Unknown model decision for {name}: {verdict.decision!r}"
+            )
+    surviving = tuple(
+        name
+        for name, verdict in model_decisions.items()
+        if verdict.decision != KILL
+    )
+    killed = tuple(
+        name
+        for name, verdict in model_decisions.items()
+        if verdict.decision == KILL
+    )
+    continuing = tuple(
+        name
+        for name, verdict in model_decisions.items()
+        if verdict.decision == CONTINUE
+    )
+    continuing_families = tuple(
+        dict.fromkeys(families[name] for name in continuing)
+    )
+    total = len(model_decisions)
+    total_families = len(set(families.values()))
+    killed_note = f"; killed: {', '.join(killed)}" if killed else ""
+    rk1 = _condition(
+        "kill",
+        "RK1",
+        []
+        if len(surviving) >= REPLICATION_MIN_PASSING_MODELS
+        else [
+            f"{len(surviving)} of {total} models survive K1 to K5 "
+            f"(minimum {REPLICATION_MIN_PASSING_MODELS}{killed_note})."
+        ],
+        f"{len(surviving)} of {total} models survive K1 to K5 "
+        f"(minimum {REPLICATION_MIN_PASSING_MODELS}).",
+    )
+    rc1 = _condition(
+        "continue",
+        "RC1_models",
+        []
+        if len(continuing) >= REPLICATION_MIN_PASSING_MODELS
+        else [
+            f"{len(continuing)} of {total} models pass all K1 to K5 and "
+            f"C1 to C3 (minimum {REPLICATION_MIN_PASSING_MODELS})."
+        ],
+        f"{len(continuing)} of {total} models pass all K1 to K5 and "
+        f"C1 to C3 (minimum {REPLICATION_MIN_PASSING_MODELS}).",
+    )
+    rc2 = _condition(
+        "continue",
+        "RC2_families",
+        []
+        if len(continuing_families) >= REPLICATION_MIN_PASSING_FAMILIES
+        else [
+            f"Continuing models span {len(continuing_families)} of "
+            f"{total_families} families "
+            f"(minimum {REPLICATION_MIN_PASSING_FAMILIES})."
+        ],
+        f"Continuing models span {len(continuing_families)} of "
+        f"{total_families} families ({', '.join(continuing_families)}; "
+        f"minimum {REPLICATION_MIN_PASSING_FAMILIES}).",
+    )
+    decision, reasons, conditions = _outcome((rk1,), (rc1, rc2))
+    return ReplicationDecision(
+        decision=decision,
+        reasons=reasons,
+        conditions=conditions,
+        models=MappingProxyType(dict(model_decisions)),
+        families=MappingProxyType(dict(families)),
+        surviving_models=surviving,
+        continuing_models=continuing,
+        continuing_families=continuing_families,
     )

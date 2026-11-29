@@ -1,9 +1,12 @@
 import dataclasses
+import types
 import zipfile
 
 import numpy as np
+from PIL import Image
 import pytest
 import torch
+import transformers
 
 from clipfam import embed
 from clipfam import fetch
@@ -269,4 +272,242 @@ def test_number_openai_checkpoint_embeds_related_prompts_closer():
     print(
         f"b32-openai: {path.stat().st_size} bytes, "
         f"scale={handle.logit_scale:.3f}"
+    )
+
+
+def test_replication_registry_pins_five_unseen_checkpoints():
+    expected = {
+        "b16-laion400m-e32": (
+            "timm/vit_base_patch16_clip_224.laion400m_e32",
+            "f07dd91aded299f886ab2e484b7fb84de65fc46d",
+            "ViT-B-16",
+            "laion400m_e32",
+            400_000_000 * 32,
+        ),
+        "b16-openai": (
+            "timm/vit_base_patch16_clip_224.openai",
+            "977e3dd0ec55ab8da155f2fbeb6b5f54948b6e3d",
+            "ViT-B-16",
+            "openai",
+            0,
+        ),
+        "l14-laion400m-e32": (
+            "timm/vit_large_patch14_clip_224.laion400m_e32",
+            "2fa800248fb235f0c0f7b55efe4ddcf6a397e5ab",
+            "ViT-L-14",
+            "laion400m_e32",
+            400_000_000 * 32,
+        ),
+        "l14-openai": (
+            "timm/vit_large_patch14_clip_224.openai",
+            "18d0535469bb561bf468d76c1d73aa35156c922b",
+            "ViT-L-14",
+            "openai",
+            0,
+        ),
+        "siglip-b16-webli": (
+            "timm/ViT-B-16-SigLIP",
+            "41f575766f40e752fdd1383e9565b7f02388c1c4",
+            "ViT-B-16-SigLIP",
+            "webli",
+            0,
+        ),
+    }
+    assert set(models.REPLICATION_MODEL_SPECS) == set(expected)
+    for prior in (
+        models.MODEL_SPECS,
+        models.GATE_MODEL_SPECS,
+        models.NUMBER_MODEL_SPECS,
+    ):
+        assert set(models.REPLICATION_MODEL_SPECS).isdisjoint(prior)
+    for name, (repo, revision, arch, tag, samples) in expected.items():
+        spec = models.REPLICATION_MODEL_SPECS[name]
+        assert (spec.repo_id, spec.revision) == (repo, revision)
+        assert spec.filename == "open_clip_model.safetensors"
+        assert (spec.architecture, spec.pretrained_tag) == (arch, tag)
+        assert spec.samples_seen == samples
+
+
+@pytest.mark.parametrize(
+    ("name", "quick_gelu", "mean", "resize_mode", "has_hf_tok"),
+    [
+        (
+            "b16-laion400m-e32",
+            False,
+            (0.48145466, 0.4578275, 0.40821073),
+            "shortest",
+            False,
+        ),
+        (
+            "b16-openai",
+            True,
+            (0.48145466, 0.4578275, 0.40821073),
+            "shortest",
+            False,
+        ),
+        (
+            "l14-laion400m-e32",
+            False,
+            (0.48145466, 0.4578275, 0.40821073),
+            "shortest",
+            False,
+        ),
+        (
+            "l14-openai",
+            True,
+            (0.48145466, 0.4578275, 0.40821073),
+            "shortest",
+            False,
+        ),
+        ("siglip-b16-webli", False, (0.5, 0.5, 0.5), "squash", True),
+    ],
+)
+def test_replication_models_load_with_tag_preprocessing_and_quick_gelu_default(
+    monkeypatch, name, quick_gelu, mean, resize_mode, has_hf_tok
+):
+    calls = []
+    tok_calls = []
+    tower = torch.nn.Module()
+    tower.logit_scale = torch.nn.Parameter(torch.tensor(1.0))
+    monkeypatch.setattr(
+        models.fetch, "fetch_model_weights", lambda *args: ("weights", args)
+    )
+    monkeypatch.setattr(
+        models.open_clip,
+        "create_model_and_transforms",
+        lambda *args, **kwargs: (
+            calls.append((args, kwargs)) or (tower, None, "pre")
+        ),
+    )
+
+    def get_tok(arch, **kwargs):
+        tok_calls.append((arch, kwargs))
+        return ("tok", arch, kwargs)
+
+    monkeypatch.setattr(models.open_clip, "get_tokenizer", get_tok)
+    spec = models.REPLICATION_MODEL_SPECS[name]
+    handle = models.load_model(spec, "cpu")
+    (architecture,), options = calls[0]
+    assert architecture == spec.architecture
+    assert options["force_quick_gelu"] is quick_gelu
+    assert options["image_mean"] == pytest.approx(mean)
+    if has_hf_tok:
+        assert options["image_std"] == pytest.approx((0.5, 0.5, 0.5))
+    assert options["image_interpolation"] == "bicubic"
+    assert options["image_resize_mode"] == resize_mode
+    assert spec.repo_id in options["pretrained"]
+    assert len(tok_calls) == 1
+    tok_arch, tok_kwargs = tok_calls[0]
+    assert tok_arch == spec.architecture
+    if has_hf_tok:
+        assert tok_kwargs["revision"] == spec.revision
+        assert tok_kwargs["token"] is False
+        assert isinstance(tok_kwargs["config"], transformers.PreTrainedConfig)
+    else:
+        assert tok_kwargs == {}
+    assert handle.tokenizer == ("tok", spec.architecture, tok_kwargs)
+
+
+def test_fetch_model_assets_includes_tokenizer_files_for_hf_models(
+    monkeypatch,
+):
+    fetched = []
+    monkeypatch.setattr(
+        models.fetch,
+        "fetch_model_weights",
+        lambda repo, filename, revision: (
+            fetched.append((repo, filename, revision)) or filename
+        ),
+    )
+    b16 = models.REPLICATION_MODEL_SPECS["b16-laion400m-e32"]
+    assert models.fetch_model_assets(b16) == ("open_clip_model.safetensors",)
+    assert fetched == [(b16.repo_id, b16.filename, b16.revision)]
+
+    fetched.clear()
+    siglip = models.REPLICATION_MODEL_SPECS["siglip-b16-webli"]
+    assert models.fetch_model_assets(siglip) == (
+        "open_clip_model.safetensors",
+        "tokenizer_config.json",
+        "tokenizer.json",
+        "special_tokens_map.json",
+    )
+    assert fetched == [
+        (siglip.repo_id, filename, siglip.revision)
+        for filename in (
+            "open_clip_model.safetensors",
+            "tokenizer_config.json",
+            "tokenizer.json",
+            "special_tokens_map.json",
+        )
+    ]
+
+
+def test_replication_families_maps_all_five_models_to_three_families():
+    assert isinstance(models.REPLICATION_FAMILIES, types.MappingProxyType)
+    assert dict(models.REPLICATION_FAMILIES) == {
+        "b16-laion400m-e32": "b16",
+        "b16-openai": "b16",
+        "l14-laion400m-e32": "l14",
+        "l14-openai": "l14",
+        "siglip-b16-webli": "siglip",
+    }
+    assert set(models.REPLICATION_FAMILIES) == set(
+        models.REPLICATION_MODEL_SPECS
+    )
+
+
+def test_fetch_model_assets_rejects_mismatched_hf_tokenizer_repo():
+    mismatched = models.ModelSpec(
+        name="bad-siglip",
+        repo_id="other/repo",
+        revision="deadbeef",
+        filename="open_clip_model.safetensors",
+        samples_seen=0,
+        architecture="ViT-B-16-SigLIP",
+        pretrained_tag="webli",
+    )
+    with pytest.raises(ValueError, match="HF tokenizer repo"):
+        models.fetch_model_assets(mismatched)
+    with pytest.raises(ValueError, match="HF tokenizer repo"):
+        models.load_model(mismatched, "cpu")
+
+
+@pytest.mark.filterwarnings("ignore:.*cache-system uses symlinks.*:UserWarning")
+@pytest.mark.network
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    ("name", "expected_dim"),
+    [
+        ("b16-laion400m-e32", 512),
+        ("b16-openai", 512),
+        ("l14-laion400m-e32", 768),
+        ("l14-openai", 768),
+        ("siglip-b16-webli", 768),
+    ],
+)
+def test_replication_checkpoint_embeds_related_prompts_closer(
+    name, expected_dim
+):
+    spec = models.REPLICATION_MODEL_SPECS[name]
+    assets = models.fetch_model_assets(spec)
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    handle = models.load_model(spec, device)
+    assert handle.model.embed_dim == expected_dim
+    assert handle.logit_scale > 0
+    raw = embed.embed_texts(handle, ("dog", "puppy", "truck"), "photo", 3)
+    assert raw.shape == (3, expected_dim)
+    assert np.isfinite(raw).all()
+    unit = raw / np.linalg.norm(raw, axis=1, keepdims=True)
+    assert unit[0] @ unit[1] > unit[0] @ unit[2]
+    img = embed.embed_images(
+        handle, [Image.new("RGB", (64, 64), (128, 128, 128))], 1
+    )
+    assert img.shape == (1, expected_dim)
+    assert np.isfinite(img).all()
+    counts = embed.token_counts(handle, ("a photo of 3 dogs", "three dogs"))
+    assert counts.dtype == np.int64
+    assert (counts > 0).all()
+    print(
+        f"{name}: {assets[0].stat().st_size} bytes, "
+        f"dim={expected_dim}, scale={handle.logit_scale:.3f}"
     )

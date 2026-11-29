@@ -1,3 +1,4 @@
+from importlib import metadata
 import json
 from pathlib import Path
 import platform
@@ -115,6 +116,9 @@ def test_writer_saves_metrics_provenance_and_short_summary(tmp_path):
     )
     assert payload["package_versions"]["numpy"] == np.__version__
     assert payload["package_versions"]["python"] == platform.python_version()
+    assert payload["package_versions"]["transformers"] == metadata.version(
+        "transformers"
+    )
 
     summary = report.write_summary(
         tmp_path / "results",
