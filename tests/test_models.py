@@ -210,3 +210,63 @@ def test_gate_checkpoint_embeds_related_prompts_closer(name):
     print(
         f"{name}: {path.stat().st_size} bytes, scale={handle.logit_scale:.3f}"
     )
+
+
+def test_number_registry_pins_openai_b32_outside_the_ladder_and_gates():
+    assert set(models.NUMBER_MODEL_SPECS) == {"b32-openai"}
+    assert set(models.NUMBER_MODEL_SPECS).isdisjoint(models.MODEL_SPECS)
+    assert set(models.NUMBER_MODEL_SPECS).isdisjoint(models.GATE_MODEL_SPECS)
+    spec = models.NUMBER_MODEL_SPECS["b32-openai"]
+    assert (spec.repo_id, spec.revision) == (
+        "timm/vit_base_patch32_clip_224.openai",
+        "a6f597a30f7b82c51704746581f9a4e41421e878",
+    )
+    assert spec.filename == "open_clip_model.safetensors"
+    assert (spec.architecture, spec.pretrained_tag) == ("ViT-B-32", "openai")
+
+
+def test_number_model_loads_with_its_tag_preprocessing(monkeypatch):
+    calls = []
+    tower = torch.nn.Module()
+    tower.logit_scale = torch.nn.Parameter(torch.tensor(1.0))
+    monkeypatch.setattr(
+        models.fetch, "fetch_model_weights", lambda *args: ("weights", args)
+    )
+    monkeypatch.setattr(
+        models.open_clip,
+        "create_model_and_transforms",
+        lambda *args, **kwargs: (
+            calls.append((args, kwargs)) or (tower, None, "pre")
+        ),
+    )
+    monkeypatch.setattr(models.open_clip, "get_tokenizer", lambda name: name)
+    handle = models.load_model(models.NUMBER_MODEL_SPECS["b32-openai"], "cpu")
+    (architecture,), options = calls[0]
+    assert architecture == "ViT-B-32"
+    assert options["force_quick_gelu"] is True
+    assert options["image_mean"] == pytest.approx(
+        (0.48145466, 0.4578275, 0.40821073)
+    )
+    assert options["image_interpolation"] == "bicubic"
+    assert options["image_resize_mode"] == "shortest"
+    assert "timm/vit_base_patch32_clip_224.openai" in options["pretrained"]
+    assert handle.tokenizer == "ViT-B-32"
+
+
+@pytest.mark.filterwarnings("ignore:.*cache-system uses symlinks.*:UserWarning")
+@pytest.mark.network
+@pytest.mark.slow
+def test_number_openai_checkpoint_embeds_related_prompts_closer():
+    spec = models.NUMBER_MODEL_SPECS["b32-openai"]
+    path = models.fetch_model(spec)
+    handle = models.load_model(spec, "cpu")
+    assert handle.model.text_projection.shape == (512, 512)
+    assert handle.model.embed_dim == 512
+    raw = embed.embed_texts(handle, ("dog", "puppy", "truck"), "photo", 3)
+    assert raw.shape == (3, 512)
+    unit = raw / np.linalg.norm(raw, axis=1, keepdims=True)
+    assert unit[0] @ unit[1] > unit[0] @ unit[2]
+    print(
+        f"b32-openai: {path.stat().st_size} bytes, "
+        f"scale={handle.logit_scale:.3f}"
+    )

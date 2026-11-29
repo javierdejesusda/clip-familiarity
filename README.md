@@ -17,8 +17,8 @@ uv run --no-sync pytest                # fast offline tests
 Run the commands below from the repository root. On an 8 GB RTX 4070 laptop,
 start with the default batch sizes. If CUDA runs out of memory, add
 `--batch-size 32` to the affected command. Use `--device cpu` on CPU-only
-installs. All commands accept `--seed` and `--run`; use a new run name to
-keep older results when changing settings.
+installs. All commands except `stimuli` accept `--seed` and `--run`; use a
+new run name to keep older results when changing settings.
 
 ## Run in order
 
@@ -85,6 +85,31 @@ checkpoint from `fetch --all`. `gates` accepts `--device`, `--seed`, `--run`
   prime" only if both gates pass, otherwise "move to P3", listing every
   failed condition. The thresholds are constants in
   `src/clipfam/analysis/gates.py`.
+
+## Number axis stimuli
+
+The number axis pilot (P3) measures whether both CLIP towers hold one
+approximate number axis. Its image stimuli are generated locally with PIL
+and NumPy, with no external assets:
+
+```bash
+uv run --no-sync clipfam stimuli
+uv run --no-sync clipfam fetch --number
+```
+
+`stimuli` writes the 7,200 PNGs of the full grid (20 values of N, 9
+size and spacing cells, 8 shapes, 5 replicates) and `manifest.jsonl` to
+`data/stimuli/`. Each manifest line holds the image's `file`, its parameters,
+the nominal geometry, the measured ink area, convex hull area and density,
+and the SHA-256 of the PNG. A rerun skips every image whose PNG exists and
+matches its manifest hash, and rewrites the rest. Options: `--seed` (default
+0) and `--out` for another directory. It writes no `results/` step. On
+the laptop the full grid takes about 4 minutes and 50 MB, and a rerun over
+an intact directory takes under 20 seconds.
+
+`fetch --number` downloads the pinned B/32 `openai` checkpoint (about
+605 MB), a reported model of the pilot that stays out of `--model` choices,
+`fetch --all` and the ladder.
 
 ## Storage and time
 

@@ -1,5 +1,6 @@
 """Exercises run commands against tiny local fixtures and stub CLIP towers."""
 
+import hashlib
 from importlib import metadata
 import importlib.util
 import io
@@ -16,6 +17,7 @@ from PIL import Image
 import pytest
 
 from clipfam import concepts
+from clipfam import dotarrays
 from clipfam import embed
 from clipfam import features
 from clipfam import fetch
@@ -787,3 +789,153 @@ def test_gates_write_both_gates_and_the_decision(
         "rn50-cc12m",
         "rn50-yfcc15m",
     ]
+
+
+def test_help_documents_stimuli_and_fetch_number(
+    cli: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for args in (["--help"], ["fetch", "--help"], ["stimuli", "--help"]):
+        with pytest.raises(SystemExit) as exit_info:
+            cli.main(args)
+        assert exit_info.value.code == 0
+        assert {
+            "--help": "stimuli",
+            "fetch": "--number",
+            "stimuli": "--out",
+        }[args[0]] in capsys.readouterr().out
+
+
+def test_fetch_number_selects_the_openai_b32_weights_only(
+    cli: Any, workspace: Any
+) -> None:
+    assert cli.main(["fetch", "--number", "--run", "offline"]) == 0
+    body = _artifact("offline", "fetch")
+    assert set(body["metrics"]["assets"]) == {"b32-openai"}
+    assert body["inputs"]["selected"] == ["b32-openai"]
+    assert [call[1] for call in workspace if call[0] == "weights"] == [
+        "b32-openai"
+    ]
+    assert not [call for call in workspace if call[0] in {"counts", "shards"}]
+
+
+def test_fetch_without_options_still_fetches_only_the_counts(
+    cli: Any, workspace: Any
+) -> None:
+    assert cli.main(["fetch", "--run", "offline"]) == 0
+    assert set(_artifact("offline", "fetch")["metrics"]["assets"]) == {"counts"}
+    assert [call[0] for call in workspace] == ["counts"]
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["seen", "--model", "b32-openai"],
+        ["fetch", "--weights", "--model", "b32-openai"],
+    ],
+)
+def test_number_model_stays_out_of_model_choices(
+    cli: Any, args: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(args)
+    assert exit_info.value.code == 2
+    assert "usage:" in capsys.readouterr().err
+
+
+@pytest.fixture
+def tiny_grid(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
+    grid = dotarrays.grid_params
+    picked = [params for _, params in zip(range(3), grid(5), strict=False)]
+    monkeypatch.setattr(
+        dotarrays,
+        "grid_params",
+        lambda seed: [p for _, p in zip(range(3), grid(seed), strict=False)],
+    )
+    return picked
+
+
+def _manifest(folder: Path) -> list[dict[str, Any]]:
+    lines = (folder / "manifest.jsonl").read_text(encoding="utf-8").splitlines()
+    return [json.loads(line) for line in lines]
+
+
+def test_stimuli_writes_pngs_with_a_matching_manifest(
+    cli: Any, tiny_grid: list[Any], tmp_path: Path
+) -> None:
+    out = tmp_path / "stimuli"
+    assert cli.main(["stimuli", "--seed", "5", "--out", str(out)]) == 0
+    records = _manifest(out)
+    assert len(records) == len(tiny_grid)
+    for record, params in zip(records, tiny_grid, strict=True):
+        image = dotarrays.render(params)
+        assert record == {
+            "file": record["file"],
+            **dotarrays.manifest_record(params, image),
+        }
+        assert record["seed"] == 5
+        data = (out / record["file"]).read_bytes()
+        assert data == dotarrays.png_bytes(image)
+        assert hashlib.sha256(data).hexdigest() == record["sha256"]
+    assert len({record["file"] for record in records}) == len(records)
+    assert sorted(path.name for path in out.glob("*.png")) == sorted(
+        record["file"] for record in records
+    )
+
+
+def test_stimuli_rerun_skips_files_whose_hash_matches(
+    cli: Any,
+    tiny_grid: list[Any],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    out = tmp_path / "stimuli"
+    assert cli.main(["stimuli", "--out", str(out)]) == 0
+    manifest = (out / "manifest.jsonl").read_bytes()
+    first, second, third = _manifest(out)
+    (out / second["file"]).write_bytes(b"corrupt")
+    (out / third["file"]).unlink()
+    rendered: list[Any] = []
+    render = dotarrays.render
+    monkeypatch.setattr(
+        dotarrays,
+        "render",
+        lambda params: rendered.append(params) or render(params),
+    )
+    stamp = (out / first["file"]).stat().st_mtime_ns
+
+    assert cli.main(["stimuli", "--out", str(out)]) == 0
+    assert [params.replicate for params in rendered] == [
+        second["replicate"],
+        third["replicate"],
+    ]
+    assert (out / first["file"]).stat().st_mtime_ns == stamp
+    assert (out / "manifest.jsonl").read_bytes() == manifest
+    for record in _manifest(out):
+        data = (out / record["file"]).read_bytes()
+        assert hashlib.sha256(data).hexdigest() == record["sha256"]
+
+
+def test_stimuli_rerenders_when_the_seed_changes(
+    cli: Any, tiny_grid: list[Any], tmp_path: Path
+) -> None:
+    out = tmp_path / "stimuli"
+    assert cli.main(["stimuli", "--out", str(out)]) == 0
+    assert cli.main(["stimuli", "--seed", "5", "--out", str(out)]) == 0
+    assert {record["seed"] for record in _manifest(out)} == {5}
+    assert [record["sha256"] for record in _manifest(out)] == [
+        dotarrays.manifest_record(params, dotarrays.render(params))["sha256"]
+        for params in tiny_grid
+    ]
+
+
+def test_stimuli_defaults_to_the_data_directory_without_results(
+    cli: Any,
+    tiny_grid: list[Any],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    assert cli.main(["stimuli"]) == 0
+    records = _manifest(Path("data/stimuli"))
+    assert {record["seed"] for record in records} == {0}
+    assert not Path("results").exists()

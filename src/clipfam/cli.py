@@ -27,6 +27,7 @@ from PIL import Image
 import torch
 
 from clipfam import concepts
+from clipfam import dotarrays
 from clipfam import embed
 from clipfam import features
 from clipfam import fetch
@@ -51,6 +52,8 @@ _GROUP_CORPUS = "laion400m"
 _COUNTS_DIR = Path("data/counts")
 _RESULTS_DIR = Path("results")
 _CACHE_DIR = Path("cache")
+_STIMULI_DIR = Path("data/stimuli")
+_MANIFEST = "manifest.jsonl"
 _CACHE_VERSION = 2
 """Bump whenever embed or models.load_model changes embedding computation."""
 
@@ -194,6 +197,27 @@ def _parser() -> argparse.ArgumentParser:
                 action="store_true",
                 help="Fetch the gate count files and both RN50 checkpoints.",
             )
+            step.add_argument(
+                "--number",
+                action="store_true",
+                help="Fetch the openai B/32 checkpoint for the number axis.",
+            )
+    description = "Write the number axis image stimuli and their manifest."
+    step = commands.add_parser(
+        "stimuli", help=description, description=description
+    )
+    step.add_argument(
+        "--seed",
+        type=_seed,
+        default=0,
+        help="Global seed of the stimulus set (default: %(default)s).",
+    )
+    step.add_argument(
+        "--out",
+        type=Path,
+        default=_STIMULI_DIR,
+        help="Output directory for PNGs and manifest (default: %(default)s).",
+    )
     return parser
 
 
@@ -238,7 +262,13 @@ def _fetch_inputs(args: argparse.Namespace) -> None:
     if (
         args.all
         or args.counts
-        or not (args.weights or args.let_it_wag or args.cifar100 or args.gates)
+        or not (
+            args.weights
+            or args.let_it_wag
+            or args.cifar100
+            or args.gates
+            or args.number
+        )
     ):
         _LOG.info("Fetching pinned counts")
         result["counts"] = _files(fetch.fetch_counts(_COUNTS_DIR))
@@ -257,6 +287,10 @@ def _fetch_inputs(args: argparse.Namespace) -> None:
         _LOG.info("Fetching gate counts")
         result["gate_counts"] = _files(fetch.fetch_gate_counts(_COUNTS_DIR))
         for name, spec in models.GATE_MODEL_SPECS.items():
+            _LOG.info("Fetching weights for %s", name)
+            result[name] = _files((models.fetch_model(spec),))
+    if args.number:
+        for name, spec in models.NUMBER_MODEL_SPECS.items():
             _LOG.info("Fetching weights for %s", name)
             result[name] = _files((models.fetch_model(spec),))
     for dataset, enabled in (
@@ -1053,6 +1087,55 @@ def _gates(args: argparse.Namespace) -> gates.GatesDecision:
     return decision
 
 
+def _stimulus_file(params: dotarrays.StimulusParams) -> str:
+    return (
+        f"n{params.n:03d}_sz{params.size_level}_sp{params.spacing_level}"
+        f"_{params.shape}_r{params.replicate}.png"
+    )
+
+
+def _reusable(
+    record: Mapping[str, Any], params: dotarrays.StimulusParams, path: Path
+) -> bool:
+    identity = {**dataclasses.asdict(params), "color": list(params.color)}
+    return (
+        all(record.get(key) == value for key, value in identity.items())
+        and path.is_file()
+        and hashlib.sha256(path.read_bytes()).hexdigest()
+        == record.get("sha256")
+    )
+
+
+def _write_stimuli(args: argparse.Namespace) -> None:
+    out: Path = args.out
+    out.mkdir(parents=True, exist_ok=True)
+    manifest = out / _MANIFEST
+    prior: dict[str, dict[str, Any]] = {}
+    if manifest.is_file():
+        for line in manifest.read_text(encoding="utf-8").splitlines():
+            record = json.loads(line)
+            prior[record["file"]] = record
+    records = []
+    written = 0
+    for params in dotarrays.grid_params(args.seed):
+        name = _stimulus_file(params)
+        path = out / name
+        record = prior.get(name)
+        if record is None or not _reusable(record, params, path):
+            image = dotarrays.render(params)
+            path.write_bytes(dotarrays.png_bytes(image))
+            record = {"file": name, **dotarrays.manifest_record(params, image)}
+            written += 1
+        records.append(record)
+    staging = out / f"{_MANIFEST}.tmp"
+    staging.write_text(
+        "".join(json.dumps(item, allow_nan=False) + "\n" for item in records),
+        encoding="utf-8",
+    )
+    staging.replace(manifest)
+    _LOG.info("Wrote %d of %d stimuli to %s", written, len(records), out)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Runs a command and returns its process exit code."""
     parser = _parser()
@@ -1062,6 +1145,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     _LOG.setLevel(logging.INFO)
     try:
         decision: report.Verdict | None = None
+        if args.command == "stimuli":
+            _write_stimuli(args)
+            return 0
         if args.command == "fetch":
             _fetch_inputs(args)
         elif args.command == "ladder":
