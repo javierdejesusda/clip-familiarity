@@ -294,6 +294,10 @@ def load_model(spec: ModelSpec, device: str | torch.device) -> ModelHandle:
 
     Returns:
         The evaluation model, input transforms and exponentiated logit scale.
+
+    Raises:
+        ValueError: The architecture's Hugging Face tokenizer repo differs
+            from the pinned checkpoint repository.
     """
     options: dict[str, Any] = {}
     if spec.pretrained_tag is not None:
@@ -308,8 +312,8 @@ def load_model(spec: ModelSpec, device: str | torch.device) -> ModelHandle:
             "image_interpolation": config["interpolation"],
             "image_resize_mode": config["resize_mode"],
         }
-    has_hf_tokenizer = _hf_tokenizer_repo(spec) is not None
-    checkpoint = fetch_model_assets(spec)[0]
+    assets = fetch_model_assets(spec)
+    checkpoint = assets[0]
     with _checkpoint_globals(spec):
         model, _, preprocess = open_clip.create_model_and_transforms(
             spec.architecture,
@@ -319,9 +323,15 @@ def load_model(spec: ModelSpec, device: str | torch.device) -> ModelHandle:
             **options,
         )
     model.eval()
-    tokenizer_kwargs: dict[str, Any] = (
-        {"revision": spec.revision, "token": False} if has_hf_tokenizer else {}
-    )
+    tokenizer_kwargs: dict[str, Any] = {}
+    if len(assets) > 1:
+        from transformers import PreTrainedConfig
+
+        tokenizer_kwargs = {
+            "revision": spec.revision,
+            "token": False,
+            "config": PreTrainedConfig(),
+        }
     return ModelHandle(
         model=model,
         preprocess=preprocess,

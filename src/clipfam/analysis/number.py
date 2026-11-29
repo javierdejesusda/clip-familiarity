@@ -1641,9 +1641,9 @@ def _model_conditions(
     return kill, keep
 
 
-def _verdict(
+def _outcome(
     kill: Sequence[gates.Condition], keep: Sequence[gates.Condition]
-) -> NumberDecision:
+) -> tuple[str, tuple[str, ...], tuple[gates.Condition, ...]]:
     conditions = (*kill, *keep)
     if not all(item.passed for item in kill):
         decision = KILL
@@ -1653,11 +1653,8 @@ def _verdict(
         decision = HOLD
     failed = [item for item in conditions if not item.passed]
     shown = failed if decision != CONTINUE else list(conditions)
-    return NumberDecision(
-        decision,
-        tuple(f"{item.name}: {item.detail}" for item in shown),
-        conditions,
-    )
+    reasons = tuple(f"{item.name}: {item.detail}" for item in shown)
+    return decision, reasons, conditions
 
 
 def decide_number(
@@ -1720,7 +1717,7 @@ def decide_number(
             "exceedance of rho_T and c.",
         ),
     )
-    return _verdict(kill, keep)
+    return NumberDecision(*_outcome(kill, keep))
 
 
 def decide_number_model(
@@ -1748,7 +1745,7 @@ def decide_number_model(
     if any(item.method != "difference_of_means" for item in (shared, transfer)):
         raise ValueError("Replication uses the difference_of_means results")
     kill, keep = _model_conditions(reader, text, shared, transfer)
-    return _verdict(kill, keep)
+    return NumberDecision(*_outcome(kill, keep))
 
 
 @dataclasses.dataclass(frozen=True)
@@ -1850,6 +1847,7 @@ def decide_number_replication(
     )
     total = len(model_decisions)
     total_families = len(set(families.values()))
+    killed_note = f"; killed: {', '.join(killed)}" if killed else ""
     rk1 = _condition(
         "kill",
         "RK1",
@@ -1857,8 +1855,7 @@ def decide_number_replication(
         if len(surviving) >= REPLICATION_MIN_PASSING_MODELS
         else [
             f"{len(surviving)} of {total} models survive K1 to K5 "
-            f"(minimum {REPLICATION_MIN_PASSING_MODELS}; "
-            f"killed: {', '.join(killed)})."
+            f"(minimum {REPLICATION_MIN_PASSING_MODELS}{killed_note})."
         ],
         f"{len(surviving)} of {total} models survive K1 to K5 "
         f"(minimum {REPLICATION_MIN_PASSING_MODELS}).",
@@ -1889,18 +1886,10 @@ def decide_number_replication(
         f"{total_families} families ({', '.join(continuing_families)}; "
         f"minimum {REPLICATION_MIN_PASSING_FAMILIES}).",
     )
-    conditions = (rk1, rc1, rc2)
-    if not rk1.passed:
-        decision = KILL
-    elif rc1.passed and rc2.passed:
-        decision = CONTINUE
-    else:
-        decision = HOLD
-    failed = [item for item in conditions if not item.passed]
-    shown = failed if decision != CONTINUE else list(conditions)
+    decision, reasons, conditions = _outcome((rk1,), (rc1, rc2))
     return ReplicationDecision(
         decision=decision,
-        reasons=tuple(f"{item.name}: {item.detail}" for item in shown),
+        reasons=reasons,
         conditions=conditions,
         models=MappingProxyType(dict(model_decisions)),
         families=MappingProxyType(dict(families)),

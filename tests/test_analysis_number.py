@@ -1502,6 +1502,18 @@ def test_decide_number_replication_kills_when_fewer_than_three_survive():
     assert one_fam_result.decision == number.KILL
     assert one_fam_result.failed == ("RK1", "RC1_models", "RC2_families")
 
+    two_continuing = {
+        "b16-laion400m-e32": _model_verdict(number.CONTINUE),
+        "l14-laion400m-e32": _model_verdict(number.CONTINUE),
+    }
+    too_few = number.decide_number_replication(
+        two_continuing,
+        {"b16-laion400m-e32": "b16", "l14-laion400m-e32": "l14"},
+    )
+    assert too_few.decision == number.KILL
+    assert too_few.failed == ("RK1", "RC1_models")
+    assert "killed:" not in too_few.conditions[0].detail
+
 
 def test_replication_holds_when_three_survive_but_fewer_continue():
     two_continue_one_hold = {

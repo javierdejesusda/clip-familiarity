@@ -6,6 +6,7 @@ import numpy as np
 from PIL import Image
 import pytest
 import torch
+import transformers
 
 from clipfam import embed
 from clipfam import fetch
@@ -395,15 +396,16 @@ def test_replication_models_load_with_tag_preprocessing_and_quick_gelu_default(
     assert options["image_interpolation"] == "bicubic"
     assert options["image_resize_mode"] == resize_mode
     assert spec.repo_id in options["pretrained"]
-    expected_tok_kwargs = (
-        {"revision": spec.revision, "token": False} if has_hf_tok else {}
-    )
-    assert tok_calls == [(spec.architecture, expected_tok_kwargs)]
-    assert handle.tokenizer == (
-        "tok",
-        spec.architecture,
-        expected_tok_kwargs,
-    )
+    assert len(tok_calls) == 1
+    tok_arch, tok_kwargs = tok_calls[0]
+    assert tok_arch == spec.architecture
+    if has_hf_tok:
+        assert tok_kwargs["revision"] == spec.revision
+        assert tok_kwargs["token"] is False
+        assert isinstance(tok_kwargs["config"], transformers.PreTrainedConfig)
+    else:
+        assert tok_kwargs == {}
+    assert handle.tokenizer == ("tok", spec.architecture, tok_kwargs)
 
 
 def test_fetch_model_assets_includes_tokenizer_files_for_hf_models(
