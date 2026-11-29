@@ -17,8 +17,8 @@ uv run --no-sync pytest                # fast offline tests
 Run the commands below from the repository root. On an 8 GB RTX 4070 laptop,
 start with the default batch sizes. If CUDA runs out of memory, add
 `--batch-size 32` to the affected command. Use `--device cpu` on CPU-only
-installs. All commands accept `--seed` and `--run`; use a new run name to
-keep older results when changing settings.
+installs. All commands except `stimuli` accept `--seed` and `--run`; use a
+new run name to keep older results when changing settings.
 
 ## Run in order
 
@@ -85,6 +85,78 @@ checkpoint from `fetch --all`. `gates` accepts `--device`, `--seed`, `--run`
   prime" only if both gates pass, otherwise "move to P3", listing every
   failed condition. The thresholds are constants in
   `src/clipfam/analysis/gates.py`.
+
+## Number axis stimuli
+
+The number axis pilot (P3) measures whether both CLIP towers hold one
+approximate number axis. Its image stimuli are generated locally with PIL
+and NumPy, with no external assets:
+
+```bash
+uv run --no-sync clipfam stimuli
+uv run --no-sync clipfam fetch --number
+```
+
+`stimuli` writes the 7,200 PNGs of the full grid (20 values of N, 9
+size and spacing cells, 8 shapes, 5 replicates) and `manifest.jsonl` to
+`data/stimuli/`. Each manifest line holds the image's `file`, its parameters,
+the nominal geometry, the measured ink area, convex hull area and density,
+and the SHA-256 of the PNG. A rerun skips every image whose PNG exists and
+matches its manifest hash, and rewrites the rest. Options: `--seed` (default
+0) and `--out` for another directory. It writes no `results/` step. On
+the laptop the full grid takes about 4 minutes and 50 MB, and a rerun over
+an intact directory takes under 20 seconds.
+
+`fetch --number` downloads the pinned B/32 `openai` checkpoint (about
+605 MB), a reported model of the pilot that stays out of `--model` choices,
+`fetch --all` and the ladder.
+
+Then run the measurements and the pre-registered rule:
+
+```bash
+uv run --no-sync clipfam number --device cuda
+```
+
+`number` reads the stimuli from `data/stimuli/` (`--stimuli` for another
+directory). Before any model runs it checks every PNG against its manifest
+hash, also when the embeddings are cached, and fails if the manifest or a
+PNG is missing, a PNG does not match its hash, or no stimulus shape is a
+caption shape noun. Every checkpoint embeds the bytes read for that check,
+so each PNG is read once per run. By default (`--model all`) it measures five checkpoints: the decision
+model B/32 LAION-400M, the B/32 `openai` checkpoint and the three ladder
+checkpoints, which are reported only. `--model` picks one of them. It also
+accepts `--device`, `--seed`, `--run` (default `number`) and `--batch-size`.
+Image and caption embeddings are cached in `cache/<model>/`, so a rerun
+skips inference. It writes to `results/number/`:
+
+- `<model>.json` per checkpoint. `primary` holds rho_I, rho_X, rho_T, tau
+  and c. Then M1 (`image_reader`, N 1..10, within shape, secondary folds
+  leave one size and spacing cell out), M2 (`text_reader`, count captions
+  with N 1..10, groups noun and format, controls token count, numeral Zipf
+  frequency and raw norm, also without N = 1), M3 and M4 (`shared_axis`,
+  `transfer`, object-noun captions only, difference of means primary and
+  ridge secondary, with the plural and label-context comparisons), M5
+  (`scale`, both towers, N 1..10 and the wide range), M6 (`zero_shot`) and
+  C5 (`readout`).
+- M6 classes, fixed before any run: for each shape and each N in 1..10, the
+  renormalized mean of the unit embeddings of the 12 count captions (6
+  templates, digit and word) with that shape noun. Counting runs per shape;
+  `pooled` weights top-1 and mean deviation by image count and averages the
+  within-shape Spearman.
+- `readout` places each approximate phrase on the image-calibrated axis: the
+  per-N image centroids (N 1..10) along the caption direction w_txt. A
+  phrase's mean projection gives `interpolated_n` (log-linear between
+  centroids, `null` outside them or when they are not increasing) and
+  `log_fit_n` (from the log fit of the centroids). It is reported under the
+  three gap arms of the calibrated transfer (`none`, `centered`,
+  `centered_zscored`); phrases take the centering and scaling of the object
+  count captions that fit w_txt. Without a gap correction the phrases fall
+  outside the image centroids.
+- `decision.json` and `summary.md`, only when the run includes both the
+  decision model and `openai` at run and stimulus seed 0. The rule uses the
+  N 1..10 arrays only. The summary leads with the decision (kill, hold or
+  continue) and lists every failed condition with its detail. The
+  thresholds are constants in `src/clipfam/analysis/number.py`.
 
 ## Storage and time
 

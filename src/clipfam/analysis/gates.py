@@ -32,7 +32,8 @@ class Condition:
     """One pass rule of a gate and its outcome.
 
     Attributes:
-        gate: Gate label, A or B.
+        gate: Gate label: A or B for the exposure gates, kill or continue
+            for the number pilot.
         name: Stable condition identifier.
         passed: Whether the rule holds.
         detail: One sentence with the observed value and the threshold.

@@ -1,11 +1,14 @@
 """Exercises run commands against tiny local fixtures and stub CLIP towers."""
 
+import functools
+import hashlib
 from importlib import metadata
 import importlib.util
 import io
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 from types import SimpleNamespace
 from typing import Any
@@ -14,14 +17,19 @@ import numpy as np
 import pandas as pd
 from PIL import Image
 import pytest
+import torch
+import wordfreq
 
+from clipfam import captions
 from clipfam import concepts
+from clipfam import dotarrays
 from clipfam import embed
 from clipfam import features
 from clipfam import fetch
 from clipfam import letitwag
 from clipfam import models
 from clipfam.analysis import gates
+from clipfam.analysis import number
 
 
 def test_entry_point_module_exists() -> None:
@@ -787,3 +795,756 @@ def test_gates_write_both_gates_and_the_decision(
         "rn50-cc12m",
         "rn50-yfcc15m",
     ]
+
+
+def test_help_documents_stimuli_and_fetch_number(
+    cli: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for args in (["--help"], ["fetch", "--help"], ["stimuli", "--help"]):
+        with pytest.raises(SystemExit) as exit_info:
+            cli.main(args)
+        assert exit_info.value.code == 0
+        assert {
+            "--help": "stimuli",
+            "fetch": "--number",
+            "stimuli": "--out",
+        }[args[0]] in capsys.readouterr().out
+
+
+def test_fetch_number_selects_the_openai_b32_weights_only(
+    cli: Any, workspace: Any
+) -> None:
+    assert cli.main(["fetch", "--number", "--run", "offline"]) == 0
+    body = _artifact("offline", "fetch")
+    assert set(body["metrics"]["assets"]) == {"b32-openai"}
+    assert body["inputs"]["selected"] == ["b32-openai"]
+    assert [call[1] for call in workspace if call[0] == "weights"] == [
+        "b32-openai"
+    ]
+    assert not [call for call in workspace if call[0] in {"counts", "shards"}]
+
+
+def test_fetch_without_options_still_fetches_only_the_counts(
+    cli: Any, workspace: Any
+) -> None:
+    assert cli.main(["fetch", "--run", "offline"]) == 0
+    assert set(_artifact("offline", "fetch")["metrics"]["assets"]) == {"counts"}
+    assert [call[0] for call in workspace] == ["counts"]
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["seen", "--model", "b32-openai"],
+        ["fetch", "--weights", "--model", "b32-openai"],
+    ],
+)
+def test_number_model_stays_out_of_model_choices(
+    cli: Any, args: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(args)
+    assert exit_info.value.code == 2
+    assert "usage:" in capsys.readouterr().err
+
+
+@pytest.fixture
+def tiny_grid(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
+    grid = dotarrays.grid_params
+    picked = [params for _, params in zip(range(3), grid(5), strict=False)]
+    monkeypatch.setattr(
+        dotarrays,
+        "grid_params",
+        lambda seed: [p for _, p in zip(range(3), grid(seed), strict=False)],
+    )
+    return picked
+
+
+def _manifest(folder: Path) -> list[dict[str, Any]]:
+    lines = (folder / "manifest.jsonl").read_text(encoding="utf-8").splitlines()
+    return [json.loads(line) for line in lines]
+
+
+def test_stimuli_writes_pngs_with_a_matching_manifest(
+    cli: Any, tiny_grid: list[Any], tmp_path: Path
+) -> None:
+    out = tmp_path / "stimuli"
+    assert cli.main(["stimuli", "--seed", "5", "--out", str(out)]) == 0
+    records = _manifest(out)
+    assert len(records) == len(tiny_grid)
+    for record, params in zip(records, tiny_grid, strict=True):
+        image = dotarrays.render(params)
+        assert record == {
+            "file": record["file"],
+            **dotarrays.manifest_record(
+                params, image, dotarrays.png_bytes(image)
+            ),
+        }
+        assert record["seed"] == 5
+        data = (out / record["file"]).read_bytes()
+        assert data == dotarrays.png_bytes(image)
+        assert hashlib.sha256(data).hexdigest() == record["sha256"]
+    assert len({record["file"] for record in records}) == len(records)
+    assert sorted(path.name for path in out.glob("*.png")) == sorted(
+        record["file"] for record in records
+    )
+
+
+def test_stimuli_rerun_skips_files_whose_hash_matches(
+    cli: Any,
+    tiny_grid: list[Any],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    out = tmp_path / "stimuli"
+    assert cli.main(["stimuli", "--out", str(out)]) == 0
+    manifest = (out / "manifest.jsonl").read_bytes()
+    first, second, third = _manifest(out)
+    (out / second["file"]).write_bytes(b"corrupt")
+    (out / third["file"]).unlink()
+    rendered: list[Any] = []
+    render = dotarrays.render
+    monkeypatch.setattr(
+        dotarrays,
+        "render",
+        lambda params: rendered.append(params) or render(params),
+    )
+    stamp = (out / first["file"]).stat().st_mtime_ns
+
+    assert cli.main(["stimuli", "--out", str(out)]) == 0
+    assert [params.replicate for params in rendered] == [
+        second["replicate"],
+        third["replicate"],
+    ]
+    assert (out / first["file"]).stat().st_mtime_ns == stamp
+    assert (out / "manifest.jsonl").read_bytes() == manifest
+    for record in _manifest(out):
+        data = (out / record["file"]).read_bytes()
+        assert hashlib.sha256(data).hexdigest() == record["sha256"]
+
+
+def test_stimuli_rerenders_when_the_seed_changes(
+    cli: Any, tiny_grid: list[Any], tmp_path: Path
+) -> None:
+    out = tmp_path / "stimuli"
+    assert cli.main(["stimuli", "--out", str(out)]) == 0
+    assert cli.main(["stimuli", "--seed", "5", "--out", str(out)]) == 0
+    assert {record["seed"] for record in _manifest(out)} == {5}
+    assert [record["sha256"] for record in _manifest(out)] == [
+        hashlib.sha256(
+            dotarrays.png_bytes(dotarrays.render(params))
+        ).hexdigest()
+        for params in tiny_grid
+    ]
+
+
+def test_stimuli_defaults_to_the_data_directory_without_results(
+    cli: Any,
+    tiny_grid: list[Any],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    assert cli.main(["stimuli"]) == 0
+    records = _manifest(Path("data/stimuli"))
+    assert {record["seed"] for record in records} == {0}
+    assert not Path("results").exists()
+
+
+_NUMBER_MODELS = (
+    "b32-laion400m-e32",
+    "b32-openai",
+    "b32-400m-3b",
+    "b32-400m-13b",
+    "b32-400m-34b",
+)
+_NUMBER_SECTIONS = {
+    "primary",
+    "image_reader",
+    "text_reader",
+    "shared_axis",
+    "transfer",
+    "scale",
+    "zero_shot",
+    "readout",
+}
+
+
+@functools.cache
+def _stub_text(model: str, template: str, text: str) -> np.ndarray:
+    key = list(f"{model}|{template}|{text}".encode())
+    return np.random.default_rng(key).normal(size=8)
+
+
+def _stub_image(model: str, pixel: tuple[int, int, int]) -> np.ndarray:
+    rng = np.random.default_rng([*pixel, *model.encode()])
+    return np.array([np.log2(pixel[0]), *rng.normal(size=7)])
+
+
+def _tiny_number_stimuli(
+    folder: Path,
+    seed: int = 0,
+    shade: int = 0,
+    shapes: tuple[str, str] = ("dot", "square"),
+) -> None:
+    folder.mkdir(parents=True)
+    lines = []
+    for code, shape in enumerate(shapes):
+        for n in (*dotarrays.PRIMARY_N_VALUES, 13, 16):
+            for replicate in range(2):
+                size_level = (n + replicate) % 3
+                spacing_level = (n + 2 * replicate + code) % 3
+                name = f"{shape}-{n}-{replicate}.png"
+                buffer = io.BytesIO()
+                pixel = (n, replicate, code + shade)
+                Image.new("RGB", (2, 2), pixel).save(buffer, format="PNG")
+                (folder / name).write_bytes(buffer.getvalue())
+                record = {
+                    "file": name,
+                    "n": n,
+                    "size_level": size_level,
+                    "spacing_level": spacing_level,
+                    "shape": shape,
+                    "replicate": replicate,
+                    "seed": seed,
+                    "size": dotarrays.SIZE_LEVELS[size_level],
+                    "spacing": dotarrays.SPACING_LEVELS[spacing_level],
+                    "sha256": hashlib.sha256(buffer.getvalue()).hexdigest(),
+                }
+                lines.append(json.dumps(record) + "\n")
+    (folder / "manifest.jsonl").write_text("".join(lines), encoding="utf-8")
+
+
+@pytest.fixture
+def number_workspace(
+    cli: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> list[tuple[Any, ...]]:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        subprocess,
+        "check_output",
+        lambda args, **_: "deadbeef" if args[1] == "rev-parse" else "",
+    )
+    for name, value in (
+        ("NULL_SAMPLES", 4),
+        ("ISOTROPIC_PAIRS", 50),
+        ("AXIS_RESAMPLES", 10),
+        ("SCALE_RESAMPLES", 10),
+    ):
+        monkeypatch.setattr(number, name, value)
+    _tiny_number_stimuli(Path("data/stimuli"))
+    calls: list[tuple[Any, ...]] = []
+
+    def make_handle(spec: models.ModelSpec, device: str) -> SimpleNamespace:
+        calls.append(("model", spec.name, device))
+        return SimpleNamespace(logit_scale=10.0, name=spec.name)
+
+    def embed_images(handle: Any, images: Any, batch_size: int) -> np.ndarray:
+        rows = [
+            _stub_image(handle.name, image.getpixel((0, 0))) for image in images
+        ]
+        calls.append(("image", len(rows)))
+        return np.asarray(rows)
+
+    def embed_texts(
+        handle: Any, texts: tuple[str, ...], templates: str, batch_size: int
+    ) -> np.ndarray:
+        calls.append(("text", templates, len(texts)))
+        return np.stack(
+            [_stub_text(handle.name, templates, text) for text in texts]
+        )
+
+    monkeypatch.setattr(models, "load_model", make_handle)
+    monkeypatch.setattr(embed, "embed_images", embed_images)
+    monkeypatch.setattr(embed, "embed_texts", embed_texts)
+    monkeypatch.setattr(
+        embed,
+        "token_counts",
+        lambda handle, texts: np.array([len(text.split()) for text in texts]),
+    )
+    return calls
+
+
+@pytest.fixture
+def decision_models(cli: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(cli, "_NUMBER_MODELS", _NUMBER_MODELS[:2])
+
+
+def test_help_documents_the_number_command(
+    cli: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit):
+        cli.main(["--help"])
+    assert "\n    number " in capsys.readouterr().out
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(["number", "--help"])
+    assert exit_info.value.code == 0
+    help_text = capsys.readouterr().out
+    for option in ("--model", "--device", "--seed", "--run", "--stimuli"):
+        assert option in help_text
+
+
+def test_number_writes_model_steps_decision_and_summary(
+    cli: Any, number_workspace: Any
+) -> None:
+    assert cli.main(["number"]) == 0
+    for name in _NUMBER_MODELS:
+        body = _artifact("number", name)
+        metrics = body["metrics"]
+        assert set(metrics) == _NUMBER_SECTIONS
+        assert body["model_spec"]["name"] == name
+        assert set(metrics["primary"]) == {
+            "rho_I",
+            "rho_X",
+            "rho_T",
+            "tau",
+            "c",
+        }
+        assert set(metrics["shared_axis"]) == {"difference_of_means", "ridge"}
+        assert set(metrics["transfer"]) == {"difference_of_means", "ridge"}
+        assert set(metrics["scale"]) == {"image", "text"}
+        assert all(
+            set(tower) == {"primary", "wide"}
+            for tower in metrics["scale"].values()
+        )
+        assert metrics["scale"]["image"]["wide"]["n_values"][-1] == 16
+        assert metrics["scale"]["image"]["primary"]["n_values"][-1] == 10
+        assert set(metrics["zero_shot"]["shapes"]) == {"dot", "square"}
+        assert {"top1", "mean_deviation", "within_shape_spearman"} <= set(
+            metrics["zero_shot"]["pooled"]
+        )
+        arms = metrics["readout"]["arms"]
+        assert set(arms) == set(number.GAP_ARMS)
+        for arm in arms.values():
+            assert set(arm["phrases"]) == set(captions.READOUT_PHRASES)
+            assert len(arm["calibration"]["positions"]) == 10
+        assert (
+            arms["centered_zscored"]["calibration"]["positions"]
+            != arms["none"]["calibration"]["positions"]
+        )
+        assert set(
+            metrics["shared_axis"]["difference_of_means"]["comparisons"]
+        ) == {"plural", "label"}
+    verdict = _artifact("number", "decision")
+    decision = verdict["metrics"]["decision"]
+    assert decision in {"kill", "hold", "continue"}
+    assert set(verdict["model_spec"]) == {"b32-laion400m-e32", "b32-openai"}
+    summary = Path("results/number/summary.md").read_text(encoding="utf-8")
+    assert summary.startswith(f"# Run: number\n\nDecision: **{decision}**\n")
+    failed = verdict["metrics"]["failed"]
+    assert failed
+    for reason in verdict["metrics"]["reasons"]:
+        assert f"- {reason}\n" in summary
+    for name in failed:
+        assert f"- {name}: " in summary
+
+
+def test_number_decision_inputs_hold_only_counts_up_to_ten(
+    cli: Any,
+    number_workspace: Any,
+    decision_models: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen_n: dict[str, list[int]] = {}
+
+    def spy(name: str) -> None:
+        original = getattr(number, name)
+
+        def wrapped(*args: Any, **kwargs: Any) -> Any:
+            for value in args:
+                if isinstance(value, (number.Images, number.Captions)):
+                    seen_n.setdefault(name, []).append(int(value.n.max()))
+            if name == "scale":
+                seen_n.setdefault(name, []).append(int(np.max(args[1])))
+            return original(*args, **kwargs)
+
+        monkeypatch.setattr(number, name, wrapped)
+
+    for name in ("image_reader", "text_reader", "shared_axis", "transfer"):
+        spy(name)
+    spy("scale")
+    decided: list[Any] = []
+    decide = number.decide_number
+    monkeypatch.setattr(
+        number,
+        "decide_number",
+        lambda *args: decided.append(args) or decide(*args),
+    )
+    assert cli.main(["number", "--model", "all"]) == 0
+    assert len(decided) == 1
+    for name in ("image_reader", "text_reader", "shared_axis", "transfer"):
+        assert seen_n[name]
+        assert max(seen_n[name]) == 10
+    assert 16 in seen_n["scale"]
+    assert max(seen_n["scale"]) == max(dotarrays.N_VALUES)
+
+
+@pytest.mark.parametrize(
+    ("options", "stimulus_seed"),
+    [
+        (["--model", "b32-openai"], 0),
+        (["--model", "b32-laion400m-e32"], 0),
+        (["--seed", "1"], 0),
+        ([], 3),
+    ],
+)
+def test_number_decides_only_with_both_models_at_seed_zero(
+    cli: Any,
+    number_workspace: Any,
+    decision_models: None,
+    options: list[str],
+    stimulus_seed: int,
+) -> None:
+    if stimulus_seed:
+        for path in Path("data/stimuli").iterdir():
+            path.unlink()
+        Path("data/stimuli").rmdir()
+        _tiny_number_stimuli(Path("data/stimuli"), stimulus_seed)
+    assert cli.main(["number", *options]) == 0
+    assert not Path("results/number/decision.json").exists()
+    summary = Path("results/number/summary.md").read_text(encoding="utf-8")
+    assert "Decision:" not in summary
+    steps = {path.stem for path in Path("results/number").glob("*.json")}
+    expected = {options[1]} if "--model" in options else set(_NUMBER_MODELS[:2])
+    assert steps == expected
+
+
+def test_number_without_a_manifest_fails_cleanly(
+    cli: Any, number_workspace: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    Path("data/stimuli/manifest.jsonl").unlink()
+    assert cli.main(["number"]) == 1
+    error = capsys.readouterr().err
+    assert error.startswith("clipfam number: ")
+    assert "clipfam stimuli" in error
+    assert not [call for call in number_workspace if call[0] == "model"]
+    assert not Path("results/number").exists()
+
+
+def test_number_rejects_a_png_that_does_not_match_its_hash(
+    cli: Any, number_workspace: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    Path("data/stimuli/dot-3-1.png").write_bytes(b"changed")
+    assert cli.main(["number", "--model", "b32-openai"]) == 1
+    assert "dot-3-1.png" in capsys.readouterr().err
+
+
+def test_number_reads_stimuli_from_another_directory(
+    cli: Any, number_workspace: Any
+) -> None:
+    Path("data/stimuli").rename("elsewhere")
+    assert cli.main(["number", "--model", "b32-openai"]) == 1
+    assert (
+        cli.main(["number", "--model", "b32-openai", "--stimuli", "elsewhere"])
+        == 0
+    )
+    body = _artifact("number", "b32-openai")
+    assert body["inputs"]["stimuli"] == "elsewhere"
+    assert body["inputs"]["images"] == 48
+
+
+def test_number_rerun_reuses_cached_embeddings(
+    cli: Any, number_workspace: Any
+) -> None:
+    assert cli.main(["number", "--model", "b32-openai"]) == 0
+    first = _artifact("number", "b32-openai")["metrics"]
+    del number_workspace[:]
+    assert cli.main(["number", "--model", "b32-openai"]) == 0
+    assert number_workspace == []
+    assert _artifact("number", "b32-openai")["metrics"] == first
+
+
+@pytest.mark.slow
+@pytest.mark.network
+def test_number_runs_end_to_end_on_cuda(
+    cli: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if not torch.cuda.is_available():
+        pytest.skip("CUDA required for five checkpoints")
+    grid = dotarrays.grid_params
+    monkeypatch.setattr(
+        dotarrays,
+        "grid_params",
+        lambda seed: (
+            params
+            for params in grid(seed)
+            if params.replicate == 0 and params.shape in {"dot", "square"}
+        ),
+    )
+    stimuli = tmp_path / "stimuli"
+    assert cli.main(["stimuli", "--out", str(stimuli)]) == 0
+    for name, value in (
+        ("NULL_SAMPLES", 10),
+        ("ISOTROPIC_PAIRS", 500),
+        ("AXIS_RESAMPLES", 50),
+        ("SCALE_RESAMPLES", 50),
+    ):
+        monkeypatch.setattr(number, name, value)
+    monkeypatch.setattr(cli, "_CACHE_DIR", tmp_path / "cache")
+    monkeypatch.setenv("CLIPFAM_RESULTS_DIR", str(tmp_path / "results"))
+    assert (
+        cli.main(["number", "--device", "cuda", "--stimuli", str(stimuli)]) == 0
+    )
+    root = tmp_path / "results" / "number"
+    for name in _NUMBER_MODELS:
+        body = json.loads(
+            (root / f"{name}.json").read_text(encoding="utf-8"),
+            parse_constant=pytest.fail,
+        )
+        assert body["inputs"]["images"] == 360
+        print(name, body["metrics"]["primary"])
+    verdict = json.loads((root / "decision.json").read_text(encoding="utf-8"))
+    assert verdict["metrics"]["decision"] in {"kill", "hold", "continue"}
+    summary = (root / "summary.md").read_text(encoding="utf-8")
+    assert summary.startswith("# Run: number\n\nDecision: **")
+
+
+def _unit(x: np.ndarray) -> np.ndarray:
+    return np.asarray(x / np.linalg.norm(x, axis=-1, keepdims=True))
+
+
+def _stub_units(model: str, texts: list[str]) -> np.ndarray:
+    return _unit(np.stack([_stub_text(model, "raw", text) for text in texts]))
+
+
+_SPIED = (
+    "image_reader",
+    "text_reader",
+    "shared_axis",
+    "transfer",
+    "zero_shot_counting",
+    "decide_number",
+)
+
+
+def _spy_number(
+    monkeypatch: pytest.MonkeyPatch,
+) -> dict[str, list[tuple[tuple[Any, ...], dict[str, Any], Any]]]:
+    calls: dict[str, list[tuple[tuple[Any, ...], dict[str, Any], Any]]] = {
+        name: [] for name in _SPIED
+    }
+    for name in _SPIED:
+        original = getattr(number, name)
+
+        def wrapped(
+            *args: Any, _name: str = name, _call: Any = original, **kwargs: Any
+        ) -> Any:
+            result = _call(*args, **kwargs)
+            calls[_name].append((args, kwargs, result))
+            return result
+
+        monkeypatch.setattr(number, name, wrapped)
+    return calls
+
+
+@pytest.mark.parametrize("tamper", ["change", "delete"])
+def test_number_rerun_detects_a_changed_or_missing_png(
+    cli: Any,
+    number_workspace: Any,
+    capsys: pytest.CaptureFixture[str],
+    tamper: str,
+) -> None:
+    assert cli.main(["number", "--model", "b32-openai"]) == 0
+    path = Path("data/stimuli/dot-3-1.png")
+    if tamper == "change":
+        path.write_bytes(b"changed")
+    else:
+        path.unlink()
+    capsys.readouterr()
+    assert cli.main(["number", "--model", "b32-openai"]) == 1
+    error = capsys.readouterr().err
+    assert error.startswith("clipfam number: ")
+    assert "dot-3-1.png" in error
+    assert "clipfam stimuli" in error
+
+
+def test_number_rejects_stimuli_without_a_known_shape(
+    cli: Any, number_workspace: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    shutil.rmtree("data/stimuli")
+    _tiny_number_stimuli(Path("data/stimuli"), shapes=("blob", "drop"))
+    assert cli.main(["number", "--model", "b32-openai"]) == 1
+    error = capsys.readouterr().err
+    assert error.startswith("clipfam number: ")
+    assert "shape" in error
+    assert not [call for call in number_workspace if call[0] == "model"]
+
+
+def test_number_fits_w_txt_on_object_noun_captions_only(
+    cli: Any, number_workspace: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _spy_number(monkeypatch)
+    assert cli.main(["number", "--model", "b32-openai"]) == 0
+    for name in ("shared_axis", "transfer"):
+        assert len(calls[name]) == 2
+        for args, _, _ in calls[name]:
+            assert set(args[0].nouns.tolist()) == set(captions.OBJECT_NOUNS)
+            assert set(args[0].n.tolist()) == set(dotarrays.PRIMARY_N_VALUES)
+
+
+def test_number_text_reader_controls_are_tokens_numeral_zipf_and_raw_norm(
+    cli: Any, number_workspace: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _spy_number(monkeypatch)
+    assert cli.main(["number", "--model", "b32-openai"]) == 0
+    ((args, _, _),) = calls["text_reader"]
+    fit, controls, names = args
+    items = [item for item in captions.count_captions() if (item.n or 0) <= 10]
+    numerals = [
+        str(item.n)
+        if item.format == "digit"
+        else captions.number_word(item.n or 0)
+        for item in items
+    ]
+    raw = np.stack(
+        [_stub_text("b32-openai", "raw", item.text) for item in items]
+    )
+    assert tuple(names) == ("token_count", "numeral_zipf", "norm")
+    np.testing.assert_array_equal(
+        controls[:, 0], [len(item.text.split()) for item in items]
+    )
+    np.testing.assert_allclose(
+        controls[:, 1],
+        [wordfreq.zipf_frequency(text, "en") for text in numerals],
+    )
+    np.testing.assert_allclose(controls[:, 2], np.linalg.norm(raw, axis=1))
+    np.testing.assert_allclose(fit.x, _unit(raw))
+    assert {call[1] for call in number_workspace if call[0] == "text"} == {
+        "raw"
+    }
+
+
+def test_number_compares_the_plural_and_label_directions(
+    cli: Any, number_workspace: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _spy_number(monkeypatch)
+    assert cli.main(["number", "--model", "b32-openai"]) == 0
+    plurals = captions.plural_captions()
+    singular = _stub_units(
+        "b32-openai", [c.text for c in plurals if c.format == "singular"]
+    )
+    plural = _stub_units(
+        "b32-openai", [c.text for c in plurals if c.format == "plural"]
+    )
+    expected_plural = _unit(plural.mean(axis=0) - singular.mean(axis=0))
+    labels = [c for c in captions.label_captions() if (c.n or 0) <= 10]
+    label_n = np.array([c.n for c in labels])
+    label_data = number.Captions(
+        _stub_units("b32-openai", [c.text for c in labels]),
+        label_n,
+        label_n,
+        label_n,
+    )
+    methods = []
+    for args, kwargs, _ in calls["shared_axis"]:
+        methods.append(kwargs["method"])
+        comparisons = args[2]
+        np.testing.assert_allclose(comparisons["plural"], expected_plural)
+        np.testing.assert_allclose(
+            comparisons["label"],
+            number.count_direction(label_data, kwargs["method"]),
+        )
+    assert methods == ["difference_of_means", "ridge"]
+    for args, _, _ in calls["transfer"]:
+        np.testing.assert_allclose(args[3], expected_plural)
+
+
+def test_number_zero_shot_class_text_is_the_mean_of_unit_shape_captions(
+    cli: Any, number_workspace: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _spy_number(monkeypatch)
+    assert cli.main(["number", "--model", "b32-openai"]) == 0
+    by_shape = {}
+    for args, _, _ in calls["zero_shot_counting"]:
+        (shape,) = set(args[0].shapes.tolist())
+        by_shape[shape] = args[1]
+    assert set(by_shape) == {"dot", "square"}
+    texts = [
+        c.text for c in captions.count_captions() if (c.noun, c.n) == ("dot", 3)
+    ]
+    assert len(texts) == 12
+    units = _stub_units("b32-openai", texts)
+    np.testing.assert_allclose(by_shape["dot"][2], _unit(units.mean(axis=0)))
+
+
+def test_number_images_carry_log2_size_and_spacing(
+    cli: Any, number_workspace: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _spy_number(monkeypatch)
+    assert cli.main(["number", "--model", "b32-openai"]) == 0
+    ((args, _, _),) = calls["image_reader"]
+    images = args[0]
+    records = [
+        record
+        for record in _manifest(Path("data/stimuli"))
+        if record["n"] <= 10
+    ]
+    np.testing.assert_allclose(
+        images.log_size, np.log2([record["size"] for record in records])
+    )
+    np.testing.assert_allclose(
+        images.log_spacing, np.log2([record["spacing"] for record in records])
+    )
+    assert images.cells.tolist() == [
+        f"sz{record['size_level']}-sp{record['spacing_level']}"
+        for record in records
+    ]
+
+
+def test_number_image_cache_misses_when_the_stimuli_change(
+    cli: Any, number_workspace: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _spy_number(monkeypatch)
+    assert cli.main(["number", "--model", "b32-openai"]) == 0
+    shutil.rmtree("data/stimuli")
+    _tiny_number_stimuli(Path("data/stimuli"), shade=5)
+    del number_workspace[:]
+    assert cli.main(["number", "--model", "b32-openai"]) == 0
+    assert ("image", 48) in number_workspace
+    first, second = (args[0].x for args, _, _ in calls["image_reader"])
+    assert not np.allclose(first, second)
+
+
+def test_number_decides_on_the_decision_model_then_openai(
+    cli: Any,
+    number_workspace: Any,
+    decision_models: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = _spy_number(monkeypatch)
+    assert cli.main(["number"]) == 0
+    loaded = [call[1] for call in number_workspace if call[0] == "model"]
+    assert loaded == ["b32-laion400m-e32", "b32-openai"]
+    ((args, _, _),) = calls["decide_number"]
+    readers, texts, shared, transfers = (
+        [result for _, _, result in calls[name]]
+        for name in ("image_reader", "text_reader", "shared_axis", "transfer")
+    )
+    assert args[0] is readers[0]
+    assert args[1] is texts[0]
+    assert args[2] is shared[0]
+    assert args[3] is transfers[0]
+    assert args[4] is shared[2]
+    assert args[5] is transfers[2]
+    assert shared[0].cosine != shared[2].cosine
+
+
+def test_stimuli_encodes_each_png_once(
+    cli: Any,
+    tiny_grid: list[Any],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    encoded: list[Any] = []
+    png_bytes = dotarrays.png_bytes
+    monkeypatch.setattr(
+        dotarrays,
+        "png_bytes",
+        lambda image: encoded.append(image) or png_bytes(image),
+    )
+    out = tmp_path / "stimuli"
+    assert cli.main(["stimuli", "--out", str(out)]) == 0
+    assert len(encoded) == len(tiny_grid)
+    for record in _manifest(out):
+        data = (out / record["file"]).read_bytes()
+        assert hashlib.sha256(data).hexdigest() == record["sha256"]

@@ -1,4 +1,4 @@
-"""Defines the pilot and gate CLIP models and loads them for inference."""
+"""Defines the pilot, gate and number axis CLIP models and loads them."""
 
 from collections.abc import Callable
 import contextlib
@@ -138,6 +138,22 @@ GATE_MODEL_SPECS = MappingProxyType(
     }
 )
 """Checkpoints for the data specificity gate, kept out of the ladder."""
+NUMBER_MODEL_SPECS = MappingProxyType(
+    {
+        spec.name: spec
+        for spec in (
+            ModelSpec(
+                name="b32-openai",
+                repo_id="timm/vit_base_patch32_clip_224.openai",
+                revision="a6f597a30f7b82c51704746581f9a4e41421e878",
+                filename="open_clip_model.safetensors",
+                samples_seen=0,
+                pretrained_tag="openai",
+            ),
+        )
+    }
+)
+"""Reported checkpoints of the number axis pilot, kept out of the ladder."""
 _LADDER_SPECS = frozenset(
     spec for spec in MODEL_SPECS.values() if spec.pretrained_tag is None
 )

@@ -11,6 +11,7 @@ import dataclasses
 from functools import cached_property
 import hashlib
 from importlib import metadata
+import io
 import json
 import logging
 import os
@@ -26,7 +27,9 @@ import pandas as pd
 from PIL import Image
 import torch
 
+from clipfam import captions
 from clipfam import concepts
+from clipfam import dotarrays
 from clipfam import embed
 from clipfam import features
 from clipfam import fetch
@@ -37,6 +40,7 @@ from clipfam.analysis import _arrays
 from clipfam.analysis import controls
 from clipfam.analysis import gates
 from clipfam.analysis import known
+from clipfam.analysis import number
 from clipfam.analysis import seen
 
 _LOG = logging.getLogger(__name__)
@@ -51,6 +55,18 @@ _GROUP_CORPUS = "laion400m"
 _COUNTS_DIR = Path("data/counts")
 _RESULTS_DIR = Path("results")
 _CACHE_DIR = Path("cache")
+_STIMULI_DIR = Path("data/stimuli")
+_MANIFEST = "manifest.jsonl"
+_NUMBER_DECISION_MODELS = (_PRIMARY_MODEL, "b32-openai")
+"""S6 scope: the decision model and the openai checkpoint for C4."""
+_NUMBER_DECISION_SEED = 0
+_NUMBER_MODELS = (
+    _PRIMARY_MODEL,
+    *models.NUMBER_MODEL_SPECS,
+    *(name for name in models.MODEL_SPECS if name != _PRIMARY_MODEL),
+)
+"""Models measured by number --model all, the S6 scope first."""
+_PRIMARY_MAX_N = max(dotarrays.PRIMARY_N_VALUES)
 _CACHE_VERSION = 2
 """Bump whenever embed or models.load_model changes embedding computation."""
 
@@ -93,6 +109,7 @@ def _parser() -> argparse.ArgumentParser:
         "pilot": "Run both full analyses and apply the pilot decision.",
         "smoke": "Run the pipeline on a small real-data subset.",
         "gates": "Run the word frequency and data specificity gates.",
+        "number": "Measure the number axis and apply the pre-registered rule.",
     }
     for command, description in descriptions.items():
         step = commands.add_parser(
@@ -119,12 +136,14 @@ def _parser() -> argparse.ArgumentParser:
             step.set_defaults(grouping="dataset")
         elif command != "ladder":
             model_choices = list(models.MODEL_SPECS)
-            if command == "fetch":
+            if command == "number":
+                model_choices.extend(models.NUMBER_MODEL_SPECS)
+            if command in {"fetch", "number"}:
                 model_choices.append("all")
             step.add_argument(
                 "--model",
                 choices=model_choices,
-                default=_PRIMARY_MODEL,
+                default="all" if command == "number" else _PRIMARY_MODEL,
                 help="Checkpoint identifier (default: %(default)s).",
             )
         if command != "fetch":
@@ -163,6 +182,14 @@ def _parser() -> argparse.ArgumentParser:
                 default="all",
                 help="Image dataset (default: all).",
             )
+        if command == "number":
+            step.add_argument(
+                "--stimuli",
+                type=Path,
+                default=_STIMULI_DIR,
+                help="Directory written by clipfam stimuli (default: "
+                "%(default)s).",
+            )
         if command == "fetch":
             step.add_argument(
                 "--counts",
@@ -194,6 +221,27 @@ def _parser() -> argparse.ArgumentParser:
                 action="store_true",
                 help="Fetch the gate count files and both RN50 checkpoints.",
             )
+            step.add_argument(
+                "--number",
+                action="store_true",
+                help="Fetch the openai B/32 checkpoint for the number axis.",
+            )
+    description = "Write the number axis image stimuli and their manifest."
+    step = commands.add_parser(
+        "stimuli", help=description, description=description
+    )
+    step.add_argument(
+        "--seed",
+        type=_seed,
+        default=0,
+        help="Global seed of the stimulus set (default: %(default)s).",
+    )
+    step.add_argument(
+        "--out",
+        type=Path,
+        default=_STIMULI_DIR,
+        help="Output directory for PNGs and manifest (default: %(default)s).",
+    )
     return parser
 
 
@@ -238,7 +286,13 @@ def _fetch_inputs(args: argparse.Namespace) -> None:
     if (
         args.all
         or args.counts
-        or not (args.weights or args.let_it_wag or args.cifar100 or args.gates)
+        or not (
+            args.weights
+            or args.let_it_wag
+            or args.cifar100
+            or args.gates
+            or args.number
+        )
     ):
         _LOG.info("Fetching pinned counts")
         result["counts"] = _files(fetch.fetch_counts(_COUNTS_DIR))
@@ -257,6 +311,10 @@ def _fetch_inputs(args: argparse.Namespace) -> None:
         _LOG.info("Fetching gate counts")
         result["gate_counts"] = _files(fetch.fetch_gate_counts(_COUNTS_DIR))
         for name, spec in models.GATE_MODEL_SPECS.items():
+            _LOG.info("Fetching weights for %s", name)
+            result[name] = _files((models.fetch_model(spec),))
+    if args.number:
+        for name, spec in models.NUMBER_MODEL_SPECS.items():
             _LOG.info("Fetching weights for %s", name)
             result[name] = _files((models.fetch_model(spec),))
     for dataset, enabled in (
@@ -1053,6 +1111,440 @@ def _gates(args: argparse.Namespace) -> gates.GatesDecision:
     return decision
 
 
+def _file_sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _read_jsonl(path: Path) -> list[dict[str, Any]]:
+    lines = path.read_text(encoding="utf-8").splitlines()
+    return [json.loads(line) for line in lines]
+
+
+def _number_spec(name: str) -> models.ModelSpec:
+    return models.MODEL_SPECS.get(name) or models.NUMBER_MODEL_SPECS[name]
+
+
+def _load_stimuli(folder: Path) -> list[dict[str, Any]]:
+    manifest = folder / _MANIFEST
+    if not manifest.is_file():
+        raise FileNotFoundError(
+            f"No stimulus manifest at {manifest}; run clipfam stimuli first"
+        )
+    records = _read_jsonl(manifest)
+    if not records:
+        raise ValueError(f"The stimulus manifest {manifest} is empty")
+    return records
+
+
+def _verify_stimuli(
+    folder: Path, records: Sequence[Mapping[str, Any]]
+) -> list[bytes]:
+    """Checks every PNG against the manifest before any model runs.
+
+    The image embedding cache is keyed by the manifest hashes, so a cache hit
+    alone would not notice a changed or deleted PNG. The checked bytes are
+    returned so every model decodes the same files without reading them
+    again.
+    """
+    pngs = []
+    for record in records:
+        path = folder / record["file"]
+        if not path.is_file():
+            raise FileNotFoundError(
+                f"{record['file']} is missing from {folder}; rerun clipfam "
+                "stimuli"
+            )
+        data = path.read_bytes()
+        if hashlib.sha256(data).hexdigest() != record["sha256"]:
+            raise ValueError(
+                f"{record['file']} does not match its manifest hash; rerun "
+                "clipfam stimuli"
+            )
+        pngs.append(data)
+    if not {record["shape"] for record in records} & set(captions.SHAPE_NOUNS):
+        raise ValueError(
+            f"No stimulus shape in {folder} is a caption shape noun, so "
+            "zero-shot counting has no class texts"
+        )
+    return pngs
+
+
+def _number_images(
+    records: Sequence[Mapping[str, Any]], x: _arrays.FloatArray
+) -> number.Images:
+    return number.Images(
+        x=x,
+        n=np.array([record["n"] for record in records]),
+        shapes=np.array([record["shape"] for record in records]),
+        cells=np.array(
+            [
+                f"sz{record['size_level']}-sp{record['spacing_level']}"
+                for record in records
+            ]
+        ),
+        log_size=np.log2([float(record["size"]) for record in records]),
+        log_spacing=np.log2([float(record["spacing"]) for record in records]),
+    )
+
+
+def _number_image_embeddings(
+    run: _Run, records: Sequence[Mapping[str, Any]], pngs: Sequence[bytes]
+) -> _Cached:
+    def images() -> Iterator[Image.Image]:
+        for data in pngs:
+            with Image.open(io.BytesIO(data)) as image:
+                yield image.convert("RGB")
+
+    def build() -> _Arrays:
+        _LOG.info("Embedding %d stimuli", len(records))
+        raw = embed.embed_images(run._handle, images(), run.image_batch)
+        return {
+            "raw": raw,
+            "logit_scale": np.asarray(run._handle.logit_scale),
+        }
+
+    key = _key("number-images", [record["sha256"] for record in records])
+    return run._cached(key, None, build)
+
+
+@dataclasses.dataclass(frozen=True)
+class _NumberResult:
+    metrics: dict[str, object]
+    inputs: dict[str, object]
+    reader: number.ImageReader
+    text: number.TextReader
+    shared: number.SharedAxis
+    transfer: number.Transfer
+
+
+def _measure_number(
+    run: _Run,
+    folder: Path,
+    records: Sequence[Mapping[str, Any]],
+    pngs: Sequence[bytes],
+) -> _NumberResult:
+    seed = run.args.seed
+    nulls = number.NULL_SAMPLES
+    items = (
+        *captions.count_captions(),
+        *captions.readout_captions(),
+        *captions.plural_captions(),
+        *captions.label_captions(),
+    )
+    image_cache = _number_image_embeddings(run, records, pngs)
+    text_cache = run._text_embeddings(tuple(item.text for item in items), "raw")
+    raw_text = np.asarray(text_cache.arrays["raw"], dtype=np.float64)
+    unit_text = _arrays.unit_rows(raw_text)
+    kinds = np.array([item.kind for item in items])
+
+    count_rows = np.flatnonzero(kinds == "count")
+    count_items = [items[i] for i in count_rows]
+    counts = number.Captions(
+        x=unit_text[count_rows],
+        n=np.array([item.n for item in count_items]),
+        groups=np.array([f"{item.noun}|{item.format}" for item in count_items]),
+        nouns=np.array([item.noun for item in count_items]),
+    )
+    images = _number_images(
+        records,
+        _arrays.unit_rows(
+            np.asarray(image_cache.arrays["raw"], dtype=np.float64)
+        ),
+    )
+    images_p = images.subset(images.n <= _PRIMARY_MAX_N)
+    primary_counts = counts.n <= _PRIMARY_MAX_N
+    counts_p = counts.subset(primary_counts)
+    objects_p = counts.subset(
+        primary_counts & np.isin(counts.nouns, captions.OBJECT_NOUNS)
+    )
+
+    control_names = ("token_count", "numeral_zipf", "norm")
+    zipf = features.word_frequency(
+        captions.numeral(n, item.format)
+        for n, item in zip(counts.n.tolist(), count_items, strict=True)
+    )
+    covariates = np.column_stack(
+        [
+            np.asarray(text_cache.arrays["token_counts"])[count_rows],
+            zipf["word_frequency"].to_numpy(dtype=np.float64),
+            np.linalg.norm(raw_text[count_rows], axis=1),
+        ]
+    )
+    reader = number.image_reader(
+        images_p,
+        n_directions=nulls,
+        n_permutations=nulls,
+        n_resamples=number.AXIS_RESAMPLES,
+        seed=seed,
+    )
+    text = number.text_reader(
+        counts_p,
+        covariates[primary_counts],
+        control_names,
+        n_directions=nulls,
+        n_permutations=nulls,
+        seed=seed,
+    )
+
+    plural_items = np.flatnonzero(kinds == "plural")
+    singular = np.array([items[i].format == "singular" for i in plural_items])
+    plural = number.plural_direction(
+        unit_text[plural_items[singular]], unit_text[plural_items[~singular]]
+    )
+    label_rows = np.flatnonzero(kinds == "label")
+    labels = number.Captions(
+        x=unit_text[label_rows],
+        n=np.array([items[i].n for i in label_rows]),
+        groups=np.array([items[i].format for i in label_rows]),
+        nouns=np.array([items[i].template for i in label_rows]),
+    )
+    labels = labels.subset(labels.n <= _PRIMARY_MAX_N)
+    shared = {}
+    transfers = {}
+    for method in ("difference_of_means", "ridge"):
+        text_nulls = number.refit_nulls(
+            objects_p,
+            objects_p.groups,
+            method,
+            n_permutations=nulls,
+            n_covariance=nulls,
+            seed=seed,
+        )
+        shared[method] = number.shared_axis(
+            objects_p,
+            images_p,
+            {
+                "plural": plural,
+                "label": number.count_direction(labels, method),
+            },
+            method=method,
+            n_random=number.ISOTROPIC_PAIRS,
+            n_permutations=nulls,
+            n_covariance=nulls,
+            seed=seed,
+            text_nulls=text_nulls,
+        )
+        transfers[method] = number.transfer(
+            objects_p,
+            images_p,
+            reader,
+            plural,
+            method=method,
+            n_resamples=number.AXIS_RESAMPLES,
+            seed=seed,
+            text_nulls=text_nulls,
+        )
+
+    resamples = number.SCALE_RESAMPLES
+    scales = {
+        "image": {
+            "primary": number.scale(
+                images_p.x,
+                images_p.n,
+                images_p.shapes,
+                n_resamples=resamples,
+                seed=seed,
+            ),
+            "wide": number.scale(
+                images.x,
+                images.n,
+                images.shapes,
+                n_resamples=resamples,
+                seed=seed,
+            ),
+        },
+        "text": {
+            "primary": number.scale(
+                counts_p.x,
+                counts_p.n,
+                counts_p.nouns,
+                n_resamples=resamples,
+                seed=seed,
+            ),
+            "wide": number.scale(
+                counts.x,
+                counts.n,
+                counts.nouns,
+                n_resamples=resamples,
+                seed=seed,
+            ),
+        },
+    }
+
+    logit_scale = float(image_cache.arrays["logit_scale"])
+    zero_shot = number.pooled_zero_shot(
+        images_p,
+        counts,
+        logit_scale,
+        n_resamples=number.AXIS_RESAMPLES,
+        seed=seed,
+    )
+    readout_rows = np.flatnonzero(kinds == "readout")
+    readout = number.readout(
+        objects_p.x,
+        unit_text[readout_rows],
+        np.array([items[i].label for i in readout_rows]),
+        images_p,
+        shared["difference_of_means"].text_direction,
+        n_resamples=resamples,
+        seed=seed,
+    )
+
+    dom = transfers["difference_of_means"]
+    metrics: dict[str, object] = {
+        "primary": {
+            "rho_I": reader.rho,
+            "rho_X": text.rho,
+            "rho_T": dom.rho,
+            "tau": dom.tau,
+            "c": shared["difference_of_means"].cosine,
+        },
+        "image_reader": reader.to_dict(),
+        "text_reader": text.to_dict(),
+        "shared_axis": {name: item.to_dict() for name, item in shared.items()},
+        "transfer": {name: item.to_dict() for name, item in transfers.items()},
+        "scale": {
+            tower: {span: item.to_dict() for span, item in fits.items()}
+            for tower, fits in scales.items()
+        },
+        "zero_shot": zero_shot,
+        "readout": {"direction": "difference_of_means", "arms": readout},
+    }
+    inputs: dict[str, object] = {
+        "stimuli": folder,
+        "manifest_sha256": _file_sha256(folder / _MANIFEST),
+        "stimulus_seeds": sorted({int(record["seed"]) for record in records}),
+        "images": len(records),
+        "primary_images": len(images_p.n),
+        "count_captions": len(counts.n),
+        "primary_count_captions": len(counts_p.n),
+        "object_captions": len(objects_p.n),
+        "primary_max_n": _PRIMARY_MAX_N,
+        "controls": control_names,
+        "random_directions": nulls,
+        "permutations": nulls,
+        "covariance_refits": nulls,
+        "isotropic_pairs": number.ISOTROPIC_PAIRS,
+        "axis_resamples": number.AXIS_RESAMPLES,
+        "scale_resamples": resamples,
+        "logit_scale": logit_scale,
+        "embedding_caches": {
+            "images": image_cache.path,
+            "texts": text_cache.path,
+        },
+    }
+    return _NumberResult(
+        metrics,
+        inputs,
+        reader,
+        text,
+        shared["difference_of_means"],
+        dom,
+    )
+
+
+def _number(args: argparse.Namespace) -> number.NumberDecision | None:
+    records = _load_stimuli(args.stimuli)
+    pngs = _verify_stimuli(args.stimuli, records)
+    results = {}
+    for name in _selected(args.model, _NUMBER_MODELS):
+        spec = _number_spec(name)
+        _LOG.info("Measuring the number axis on %s", name)
+        result = _measure_number(_Run(args, spec), args.stimuli, records, pngs)
+        _write(args, name, result.metrics, result.inputs, spec)
+        results[name] = result
+    seeds = {int(record["seed"]) for record in records}
+    if not (
+        set(_NUMBER_DECISION_MODELS) <= results.keys()
+        and args.seed == _NUMBER_DECISION_SEED
+        and seeds == {_NUMBER_DECISION_SEED}
+    ):
+        _LOG.info(
+            "No decision: it needs %s at run and stimulus seed %d",
+            " and ".join(_NUMBER_DECISION_MODELS),
+            _NUMBER_DECISION_SEED,
+        )
+        return None
+    primary, openai = (results[name] for name in _NUMBER_DECISION_MODELS)
+    decision = number.decide_number(
+        primary.reader,
+        primary.text,
+        primary.shared,
+        primary.transfer,
+        openai.shared,
+        openai.transfer,
+    )
+    _write(
+        args,
+        "decision",
+        decision.to_dict(),
+        {
+            "models": _NUMBER_DECISION_MODELS,
+            "steps": [f"{name}.json" for name in _NUMBER_DECISION_MODELS],
+            "primary_max_n": _PRIMARY_MAX_N,
+            "method": "difference_of_means",
+            "thresholds": {
+                "kill_rho": number.KILL_RHO,
+                "continue_rho": number.CONTINUE_RHO,
+                "continue_tau": number.CONTINUE_TAU,
+                "axis_min_fraction": number.AXIS_MIN_FRACTION,
+            },
+        },
+        [_number_spec(name) for name in _NUMBER_DECISION_MODELS],
+    )
+    return decision
+
+
+def _stimulus_file(params: dotarrays.StimulusParams) -> str:
+    return (
+        f"n{params.n:03d}_sz{params.size_level}_sp{params.spacing_level}"
+        f"_{params.shape}_r{params.replicate}.png"
+    )
+
+
+def _reusable(
+    record: Mapping[str, Any], params: dotarrays.StimulusParams, path: Path
+) -> bool:
+    identity = dotarrays.manifest_identity(params)
+    return (
+        all(record.get(key) == value for key, value in identity.items())
+        and path.is_file()
+        and _file_sha256(path) == record.get("sha256")
+    )
+
+
+def _write_stimuli(args: argparse.Namespace) -> None:
+    out: Path = args.out
+    out.mkdir(parents=True, exist_ok=True)
+    manifest = out / _MANIFEST
+    prior: dict[str, dict[str, Any]] = {}
+    if manifest.is_file():
+        prior = {record["file"]: record for record in _read_jsonl(manifest)}
+    records = []
+    written = 0
+    for params in dotarrays.grid_params(args.seed):
+        name = _stimulus_file(params)
+        path = out / name
+        record = prior.get(name)
+        if record is None or not _reusable(record, params, path):
+            image = dotarrays.render(params)
+            encoded = dotarrays.png_bytes(image)
+            path.write_bytes(encoded)
+            record = {
+                "file": name,
+                **dotarrays.manifest_record(params, image, encoded),
+            }
+            written += 1
+        records.append(record)
+    staging = out / f"{_MANIFEST}.tmp"
+    staging.write_text(
+        "".join(json.dumps(item, allow_nan=False) + "\n" for item in records),
+        encoding="utf-8",
+    )
+    staging.replace(manifest)
+    _LOG.info("Wrote %d of %d stimuli to %s", written, len(records), out)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Runs a command and returns its process exit code."""
     parser = _parser()
@@ -1062,12 +1554,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     _LOG.setLevel(logging.INFO)
     try:
         decision: report.Verdict | None = None
+        if args.command == "stimuli":
+            _write_stimuli(args)
+            return 0
         if args.command == "fetch":
             _fetch_inputs(args)
         elif args.command == "ladder":
             _ladder(args)
         elif args.command == "gates":
             decision = _gates(args)
+        elif args.command == "number":
+            decision = _number(args)
         else:
             decision = _Run(args, models.MODEL_SPECS[args.model]).run()
         report.write_summary(args.results_dir, args.run, decision)
