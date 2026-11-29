@@ -7,6 +7,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 from types import SimpleNamespace
 from typing import Any
@@ -16,6 +17,7 @@ import pandas as pd
 from PIL import Image
 import pytest
 import torch
+import wordfreq
 
 from clipfam import captions
 from clipfam import concepts
@@ -963,19 +965,33 @@ _NUMBER_SECTIONS = {
 }
 
 
-def _tiny_number_stimuli(folder: Path, seed: int = 0) -> None:
+def _stub_text(model: str, template: str, text: str) -> np.ndarray:
+    key = list(f"{model}|{template}|{text}".encode())
+    return np.random.default_rng(key).normal(size=8)
+
+
+def _stub_image(model: str, pixel: tuple[int, int, int]) -> np.ndarray:
+    rng = np.random.default_rng([*pixel, *model.encode()])
+    return np.array([np.log2(pixel[0]), *rng.normal(size=7)])
+
+
+def _tiny_number_stimuli(
+    folder: Path,
+    seed: int = 0,
+    shade: int = 0,
+    shapes: tuple[str, str] = ("dot", "square"),
+) -> None:
     folder.mkdir(parents=True)
     lines = []
-    for code, shape in enumerate(("dot", "square")):
+    for code, shape in enumerate(shapes):
         for n in (*dotarrays.PRIMARY_N_VALUES, 13, 16):
             for replicate in range(2):
                 size_level = (n + replicate) % 3
                 spacing_level = (n + 2 * replicate + code) % 3
                 name = f"{shape}-{n}-{replicate}.png"
                 buffer = io.BytesIO()
-                Image.new("RGB", (2, 2), (n, replicate, code)).save(
-                    buffer, format="PNG"
-                )
+                pixel = (n, replicate, code + shade)
+                Image.new("RGB", (2, 2), pixel).save(buffer, format="PNG")
                 (folder / name).write_bytes(buffer.getvalue())
                 record = {
                     "file": name,
@@ -1015,14 +1031,12 @@ def number_workspace(
 
     def make_handle(spec: models.ModelSpec, device: str) -> SimpleNamespace:
         calls.append(("model", spec.name, device))
-        return SimpleNamespace(logit_scale=10.0)
+        return SimpleNamespace(logit_scale=10.0, name=spec.name)
 
     def embed_images(handle: Any, images: Any, batch_size: int) -> np.ndarray:
-        rows = []
-        for image in images:
-            n, replicate, code = image.getpixel((0, 0))
-            rng = np.random.default_rng([n, replicate, code])
-            rows.append([np.log2(n), *rng.normal(size=7)])
+        rows = [
+            _stub_image(handle.name, image.getpixel((0, 0))) for image in images
+        ]
         calls.append(("image", len(rows)))
         return np.asarray(rows)
 
@@ -1031,10 +1045,7 @@ def number_workspace(
     ) -> np.ndarray:
         calls.append(("text", templates, len(texts)))
         return np.stack(
-            [
-                np.random.default_rng(list(text.encode())).normal(size=8)
-                for text in texts
-            ]
+            [_stub_text(handle.name, templates, text) for text in texts]
         )
 
     monkeypatch.setattr(models, "load_model", make_handle)
@@ -1271,3 +1282,319 @@ def test_number_runs_end_to_end_on_cuda(
     assert verdict["metrics"]["decision"] in {"kill", "hold", "continue"}
     summary = (root / "summary.md").read_text(encoding="utf-8")
     assert summary.startswith("# Run: number\n\nDecision: **")
+
+
+def _unit(x: np.ndarray) -> np.ndarray:
+    return np.asarray(x / np.linalg.norm(x, axis=-1, keepdims=True))
+
+
+def _stub_units(model: str, texts: list[str]) -> np.ndarray:
+    return _unit(np.stack([_stub_text(model, "raw", text) for text in texts]))
+
+
+_SPIED = (
+    "image_reader",
+    "text_reader",
+    "shared_axis",
+    "transfer",
+    "zero_shot_counting",
+    "decide_number",
+)
+
+
+def _spy_number(
+    monkeypatch: pytest.MonkeyPatch,
+) -> dict[str, list[tuple[tuple[Any, ...], dict[str, Any], Any]]]:
+    calls: dict[str, list[tuple[tuple[Any, ...], dict[str, Any], Any]]] = {
+        name: [] for name in _SPIED
+    }
+    for name in _SPIED:
+        original = getattr(number, name)
+
+        def wrapped(
+            *args: Any, _name: str = name, _call: Any = original, **kwargs: Any
+        ) -> Any:
+            result = _call(*args, **kwargs)
+            calls[_name].append((args, kwargs, result))
+            return result
+
+        monkeypatch.setattr(number, name, wrapped)
+    return calls
+
+
+@pytest.mark.parametrize("tamper", ["change", "delete"])
+def test_number_rerun_detects_a_changed_or_missing_png(
+    cli: Any,
+    number_workspace: Any,
+    capsys: pytest.CaptureFixture[str],
+    tamper: str,
+) -> None:
+    assert cli.main(["number", "--model", "b32-openai"]) == 0
+    path = Path("data/stimuli/dot-3-1.png")
+    if tamper == "change":
+        path.write_bytes(b"changed")
+    else:
+        path.unlink()
+    capsys.readouterr()
+    assert cli.main(["number", "--model", "b32-openai"]) == 1
+    error = capsys.readouterr().err
+    assert error.startswith("clipfam number: ")
+    assert "dot-3-1.png" in error
+    assert "clipfam stimuli" in error
+
+
+def test_number_rejects_stimuli_without_a_known_shape(
+    cli: Any, number_workspace: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    shutil.rmtree("data/stimuli")
+    _tiny_number_stimuli(Path("data/stimuli"), shapes=("blob", "drop"))
+    assert cli.main(["number", "--model", "b32-openai"]) == 1
+    error = capsys.readouterr().err
+    assert error.startswith("clipfam number: ")
+    assert "shape" in error
+    assert not [call for call in number_workspace if call[0] == "model"]
+
+
+def test_number_fits_w_txt_on_object_noun_captions_only(
+    cli: Any, number_workspace: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _spy_number(monkeypatch)
+    assert cli.main(["number", "--model", "b32-openai"]) == 0
+    for name in ("shared_axis", "transfer"):
+        assert len(calls[name]) == 2
+        for args, _, _ in calls[name]:
+            assert set(args[0].nouns.tolist()) == set(captions.OBJECT_NOUNS)
+            assert set(args[0].n.tolist()) == set(dotarrays.PRIMARY_N_VALUES)
+
+
+def test_number_text_reader_controls_are_tokens_numeral_zipf_and_raw_norm(
+    cli: Any, number_workspace: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _spy_number(monkeypatch)
+    assert cli.main(["number", "--model", "b32-openai"]) == 0
+    ((args, _, _),) = calls["text_reader"]
+    fit, controls, names = args
+    items = [item for item in captions.count_captions() if (item.n or 0) <= 10]
+    numerals = [
+        str(item.n)
+        if item.format == "digit"
+        else captions.number_word(item.n or 0)
+        for item in items
+    ]
+    raw = np.stack(
+        [_stub_text("b32-openai", "raw", item.text) for item in items]
+    )
+    assert tuple(names) == ("token_count", "numeral_zipf", "norm")
+    np.testing.assert_array_equal(
+        controls[:, 0], [len(item.text.split()) for item in items]
+    )
+    np.testing.assert_allclose(
+        controls[:, 1],
+        [wordfreq.zipf_frequency(text, "en") for text in numerals],
+    )
+    np.testing.assert_allclose(controls[:, 2], np.linalg.norm(raw, axis=1))
+    np.testing.assert_allclose(fit.x, _unit(raw))
+    assert {call[1] for call in number_workspace if call[0] == "text"} == {
+        "raw"
+    }
+
+
+def test_number_compares_the_plural_and_label_directions(
+    cli: Any, number_workspace: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _spy_number(monkeypatch)
+    assert cli.main(["number", "--model", "b32-openai"]) == 0
+    plurals = captions.plural_captions()
+    singular = _stub_units(
+        "b32-openai", [c.text for c in plurals if c.format == "singular"]
+    )
+    plural = _stub_units(
+        "b32-openai", [c.text for c in plurals if c.format == "plural"]
+    )
+    expected_plural = _unit(plural.mean(axis=0) - singular.mean(axis=0))
+    labels = [c for c in captions.label_captions() if (c.n or 0) <= 10]
+    label_n = np.array([c.n for c in labels])
+    label_data = number.Captions(
+        _stub_units("b32-openai", [c.text for c in labels]),
+        label_n,
+        label_n,
+        label_n,
+    )
+    methods = []
+    for args, kwargs, _ in calls["shared_axis"]:
+        methods.append(kwargs["method"])
+        comparisons = args[2]
+        np.testing.assert_allclose(comparisons["plural"], expected_plural)
+        np.testing.assert_allclose(
+            comparisons["label"],
+            number.count_direction(label_data, kwargs["method"]),
+        )
+    assert methods == ["difference_of_means", "ridge"]
+    for args, _, _ in calls["transfer"]:
+        np.testing.assert_allclose(args[3], expected_plural)
+
+
+def test_number_zero_shot_class_text_is_the_mean_of_unit_shape_captions(
+    cli: Any, number_workspace: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _spy_number(monkeypatch)
+    assert cli.main(["number", "--model", "b32-openai"]) == 0
+    by_shape = {}
+    for args, _, _ in calls["zero_shot_counting"]:
+        (shape,) = set(args[0].shapes.tolist())
+        by_shape[shape] = args[1]
+    assert set(by_shape) == {"dot", "square"}
+    texts = [
+        c.text for c in captions.count_captions() if (c.noun, c.n) == ("dot", 3)
+    ]
+    assert len(texts) == 12
+    units = _stub_units("b32-openai", texts)
+    np.testing.assert_allclose(by_shape["dot"][2], _unit(units.mean(axis=0)))
+
+
+def test_number_images_carry_log2_size_and_spacing(
+    cli: Any, number_workspace: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _spy_number(monkeypatch)
+    assert cli.main(["number", "--model", "b32-openai"]) == 0
+    ((args, _, _),) = calls["image_reader"]
+    images = args[0]
+    records = [
+        record
+        for record in _manifest(Path("data/stimuli"))
+        if record["n"] <= 10
+    ]
+    np.testing.assert_allclose(
+        images.log_size, np.log2([record["size"] for record in records])
+    )
+    np.testing.assert_allclose(
+        images.log_spacing, np.log2([record["spacing"] for record in records])
+    )
+    assert images.cells.tolist() == [
+        f"sz{record['size_level']}-sp{record['spacing_level']}"
+        for record in records
+    ]
+
+
+def test_number_image_cache_misses_when_the_stimuli_change(
+    cli: Any, number_workspace: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _spy_number(monkeypatch)
+    assert cli.main(["number", "--model", "b32-openai"]) == 0
+    shutil.rmtree("data/stimuli")
+    _tiny_number_stimuli(Path("data/stimuli"), shade=5)
+    del number_workspace[:]
+    assert cli.main(["number", "--model", "b32-openai"]) == 0
+    assert ("image", 48) in number_workspace
+    first, second = (args[0].x for args, _, _ in calls["image_reader"])
+    assert not np.allclose(first, second)
+
+
+def test_number_decides_on_the_decision_model_then_openai(
+    cli: Any, number_workspace: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _spy_number(monkeypatch)
+    assert cli.main(["number"]) == 0
+    loaded = [call[1] for call in number_workspace if call[0] == "model"]
+    assert loaded[:2] == ["b32-laion400m-e32", "b32-openai"]
+    ((args, _, _),) = calls["decide_number"]
+    readers, texts, shared, transfers = (
+        [result for _, _, result in calls[name]]
+        for name in ("image_reader", "text_reader", "shared_axis", "transfer")
+    )
+    assert args[0] is readers[0]
+    assert args[1] is texts[0]
+    assert args[2] is shared[0]
+    assert args[3] is transfers[0]
+    assert args[4] is shared[2]
+    assert args[5] is transfers[2]
+    assert shared[0].cosine != shared[2].cosine
+
+
+def test_readout_projections_use_the_fit_caption_statistics(cli: Any) -> None:
+    rng = np.random.default_rng(0)
+    fit = rng.normal(size=(30, 4)) + 2.0
+    phrases = rng.normal(size=(5, 4)) - 1.0
+    images = rng.normal(size=(20, 4)) + 0.5
+    direction = _unit(rng.normal(size=4))
+
+    def project(arm: str) -> tuple[np.ndarray, np.ndarray]:
+        result: tuple[np.ndarray, np.ndarray] = cli._readout_projections(
+            fit, phrases, images, direction, arm
+        )
+        return result
+
+    phrase, image = project("none")
+    np.testing.assert_allclose(phrase, phrases @ direction)
+    np.testing.assert_allclose(image, images @ direction)
+    centered_phrases = _unit(phrases - fit.mean(axis=0)) @ direction
+    centered_images = _unit(images - images.mean(axis=0)) @ direction
+    phrase, image = project("centered")
+    np.testing.assert_allclose(phrase, centered_phrases)
+    np.testing.assert_allclose(image, centered_images)
+    reference = _unit(fit - fit.mean(axis=0)) @ direction
+    phrase, image = project("centered_zscored")
+    np.testing.assert_allclose(
+        phrase, (centered_phrases - reference.mean()) / reference.std()
+    )
+    np.testing.assert_allclose(
+        image,
+        (centered_images - centered_images.mean()) / centered_images.std(),
+    )
+    with pytest.raises(ValueError, match="gap arm"):
+        project("other")
+
+
+def test_readout_zscore_treats_a_zero_spread_as_zeros(cli: Any) -> None:
+    direction = _unit(np.array([1.0, 2.0, 2.0]))
+    phrase, image = cli._readout_projections(
+        np.ones((4, 3)),
+        np.array([[1.0, 0.0, 3.0]]),
+        np.ones((5, 3)),
+        direction,
+        "centered_zscored",
+    )
+    np.testing.assert_array_equal(phrase, np.zeros(1))
+    np.testing.assert_array_equal(image, np.zeros(5))
+
+
+def test_interpolated_n_is_log_linear_between_increasing_centroids(
+    cli: Any,
+) -> None:
+    calibration = SimpleNamespace(n_values=(1, 2, 4), positions=(0.0, 1.0, 2.0))
+    assert cli._interpolated_n(0.5, calibration) == pytest.approx(2**0.5)
+    assert cli._interpolated_n(2.0, calibration) == pytest.approx(4.0)
+    assert cli._interpolated_n(-0.1, calibration) is None
+    assert cli._interpolated_n(2.1, calibration) is None
+    for positions in ((0.0, 2.0, 1.0), (0.0, 1.0, 1.0)):
+        bent = SimpleNamespace(n_values=(1, 2, 4), positions=positions)
+        assert cli._interpolated_n(0.5, bent) is None
+
+
+def test_log_fit_n_inverts_the_log_line(cli: Any) -> None:
+    line = number.LineFit(slope=2.0, intercept=1.0, r2=None)
+    assert cli._log_fit_n(5.0, line) == pytest.approx(4.0)
+    assert cli._log_fit_n(-1.0, line) == pytest.approx(0.5)
+    assert cli._log_fit_n(1.0, number.LineFit(0.0, 1.0, None)) is None
+    assert cli._log_fit_n(3000.0, line) is None
+
+
+def test_stimuli_encodes_each_png_once(
+    cli: Any,
+    tiny_grid: list[Any],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    encoded: list[Any] = []
+    png_bytes = dotarrays.png_bytes
+    monkeypatch.setattr(
+        dotarrays,
+        "png_bytes",
+        lambda image: encoded.append(image) or png_bytes(image),
+    )
+    out = tmp_path / "stimuli"
+    assert cli.main(["stimuli", "--out", str(out)]) == 0
+    assert len(encoded) == len(tiny_grid)
+    for record in _manifest(out):
+        data = (out / record["file"]).read_bytes()
+        assert hashlib.sha256(data).hexdigest() == record["sha256"]

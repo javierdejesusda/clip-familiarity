@@ -232,3 +232,14 @@ def test_item_centers_seed_order_is_seed_cell_replicate():
         middle + distance[0] * math.sin(angle[0]),
     ]
     np.testing.assert_allclose(dotarrays.item_centers(p), [expected])
+
+
+def test_manifest_record_hashes_the_given_png_bytes():
+    p = next(dotarrays.grid_params())
+    image = dotarrays.render(p)
+    data = dotarrays.png_bytes(image)
+    assert dotarrays.manifest_record(p, image, data) == (
+        dotarrays.manifest_record(p, image)
+    )
+    record = dotarrays.manifest_record(p, image, b"other")
+    assert record["sha256"] == hashlib.sha256(b"other").hexdigest()

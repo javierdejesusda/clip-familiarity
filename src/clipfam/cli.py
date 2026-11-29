@@ -11,7 +11,6 @@ import dataclasses
 from functools import cached_property
 import hashlib
 from importlib import metadata
-import io
 import json
 import logging
 import os
@@ -1116,6 +1115,31 @@ def _load_stimuli(folder: Path) -> list[dict[str, Any]]:
     return [json.loads(line) for line in lines]
 
 
+def _verify_stimuli(folder: Path, records: Sequence[Mapping[str, Any]]) -> None:
+    """Checks every PNG against the manifest before any model runs.
+
+    The image embedding cache is keyed by the manifest hashes, so a cache hit
+    alone would not notice a changed or deleted PNG.
+    """
+    for record in records:
+        path = folder / record["file"]
+        if not path.is_file():
+            raise FileNotFoundError(
+                f"{record['file']} is missing from {folder}; rerun clipfam "
+                "stimuli"
+            )
+        if hashlib.sha256(path.read_bytes()).hexdigest() != record["sha256"]:
+            raise ValueError(
+                f"{record['file']} does not match its manifest hash; rerun "
+                "clipfam stimuli"
+            )
+    if not {record["shape"] for record in records} & set(captions.SHAPE_NOUNS):
+        raise ValueError(
+            f"No stimulus shape in {folder} is a caption shape noun, so "
+            "zero-shot counting has no class texts"
+        )
+
+
 def _subset[T: (number.Images, number.Captions)](
     data: T, rows: npt.NDArray[np.bool_]
 ) -> T:
@@ -1150,13 +1174,7 @@ def _number_image_embeddings(
 ) -> _Cached:
     def images() -> Iterator[Image.Image]:
         for record in records:
-            data = (folder / record["file"]).read_bytes()
-            if hashlib.sha256(data).hexdigest() != record["sha256"]:
-                raise ValueError(
-                    f"{record['file']} does not match its manifest hash; "
-                    "rerun clipfam stimuli"
-                )
-            with Image.open(io.BytesIO(data)) as image:
+            with Image.open(folder / record["file"]) as image:
                 yield image.convert("RGB")
 
     def build() -> _Arrays:
@@ -1211,9 +1229,19 @@ def _readout_projections(
         raise ValueError(f"Unknown gap arm: {arm}")
     reference = _arrays.unit_rows(fit_x - text_mean) @ direction
     return (
-        (phrases - reference.mean()) / reference.std(),
-        (images - images.mean()) / images.std(),
+        _zscore_by(phrases, reference),
+        _zscore_by(images, images),
     )
+
+
+def _zscore_by(
+    values: _arrays.FloatArray, reference: _arrays.FloatArray
+) -> _arrays.FloatArray:
+    """Z-scores values by the reference, or zeros for a zero spread."""
+    spread = reference.std()
+    if spread == 0:
+        return np.zeros_like(values)
+    return np.asarray((values - reference.mean()) / spread, dtype=np.float64)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -1498,6 +1526,7 @@ def _measure_number(
 
 def _number(args: argparse.Namespace) -> number.NumberDecision | None:
     records = _load_stimuli(args.stimuli)
+    _verify_stimuli(args.stimuli, records)
     names = (
         (
             _PRIMARY_MODEL,
@@ -1595,8 +1624,12 @@ def _write_stimuli(args: argparse.Namespace) -> None:
         record = prior.get(name)
         if record is None or not _reusable(record, params, path):
             image = dotarrays.render(params)
-            path.write_bytes(dotarrays.png_bytes(image))
-            record = {"file": name, **dotarrays.manifest_record(params, image)}
+            encoded = dotarrays.png_bytes(image)
+            path.write_bytes(encoded)
+            record = {
+                "file": name,
+                **dotarrays.manifest_record(params, image, encoded),
+            }
             written += 1
         records.append(record)
     staging = out / f"{_MANIFEST}.tmp"

@@ -457,13 +457,15 @@ def measure(image: Image.Image, params: StimulusParams) -> dict[str, float]:
 
 
 def manifest_record(
-    params: StimulusParams, image: Image.Image
+    params: StimulusParams, image: Image.Image, encoded: bytes | None = None
 ) -> dict[str, Any]:
     """Builds the JSON manifest record of one image.
 
     Args:
         params: Image parameters.
         image: Image made by render(params).
+        encoded: png_bytes(image) when the caller already has it, so the
+            image is not encoded twice.
 
     Returns:
         The parameters, the nominal geometry, the measured covariates and
@@ -482,5 +484,9 @@ def manifest_record(
     ):
         record[key] = getattr(params, key)
     record.update(measure(image, params))
-    record["sha256"] = png_sha256(image)
+    record["sha256"] = (
+        png_sha256(image)
+        if encoded is None
+        else hashlib.sha256(encoded).hexdigest()
+    )
     return record
