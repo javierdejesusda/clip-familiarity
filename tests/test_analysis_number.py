@@ -1286,3 +1286,319 @@ def test_pooled_zero_shot_counts_each_shape_on_its_mean_class_texts():
         images.subset(images.shapes == "dot"), classes, 100.0, n_resamples=10
     )
     assert result["shapes"]["dot"] == direct.to_dict()
+
+
+def _decide_model(**overrides):
+    inputs = {
+        "reader": _image_result(),
+        "text": _text_result(),
+        "shared": _shared_result(),
+        "transfer": _transfer_result(),
+    }
+    return number.decide_number_model(**(inputs | overrides))
+
+
+_MODEL_CONDITION_NAMES = (
+    "K1",
+    "K2",
+    "K3",
+    "K4",
+    "K5",
+    "C1_readers",
+    "C2_transfer",
+    "C3_shared_axis",
+)
+
+_FAMILIES = {
+    "b16-laion400m-e32": "b16",
+    "b16-openai": "b16",
+    "l14-laion400m-e32": "l14",
+    "l14-openai": "l14",
+    "siglip-b16-webli": "siglip",
+}
+
+
+def _model_verdict(decision):
+    if decision == number.CONTINUE:
+        return _decide_model()
+    if decision == number.HOLD:
+        return _decide_model(text=_text_result(rho=0.45))
+    return _decide_model(transfer=_transfer_result(random=0.7))
+
+
+def test_replication_thresholds_are_the_preregistered_constants():
+    assert number.REPLICATION_MIN_PASSING_MODELS == 3
+    assert number.REPLICATION_MIN_PASSING_FAMILIES == 2
+
+
+def test_model_decision_continues_when_all_eight_conditions_hold():
+    result = _decide_model()
+    assert result.decision == number.CONTINUE == "continue"
+    assert result.failed == ()
+    assert (
+        tuple(item.name for item in result.conditions) == _MODEL_CONDITION_NAMES
+    )
+    assert {item.gate for item in result.conditions} == {"kill", "continue"}
+    assert len(result.reasons) == len(_MODEL_CONDITION_NAMES)
+
+
+@pytest.mark.parametrize(
+    ("overrides", "expected_failed"),
+    [
+        ({"reader": _image_result(rho=0.29)}, ("K1", "C1_readers")),
+        ({"text": _text_result(rho=0.29)}, ("K1", "C1_readers")),
+        ({"reader": _image_result(rho=0.6, random=0.6)}, ("K1",)),
+        ({"reader": _image_result(rho=0.6, permutation=0.65)}, ("K1",)),
+        ({"text": _text_result(rho=0.6, random=0.6)}, ("K1",)),
+        ({"text": _text_result(rho=0.6, permutation=0.65)}, ("K1",)),
+        ({"reader": _image_result(fraction=0.94)}, ("K2",)),
+        ({"transfer": _transfer_result(rho=0.29)}, ("K3", "C2_transfer")),
+        ({"transfer": _transfer_result(random=0.6)}, ("K3",)),
+        ({"transfer": _transfer_result(permuted=0.6)}, ("K3",)),
+        ({"transfer": _transfer_result(covariance=0.6)}, ("K3",)),
+        ({"transfer": _transfer_result(fraction=0.94)}, ("K4",)),
+        ({"transfer": _transfer_result(many=0.3, plural=0.3)}, ("K5",)),
+        ({"transfer": _transfer_result(many=0.2, plural=0.3)}, ("K5",)),
+    ],
+)
+def test_model_decision_kills_on_each_kill_condition(
+    overrides, expected_failed
+):
+    result = _decide_model(**overrides)
+    assert result.decision == number.KILL == "kill"
+    assert result.failed == expected_failed
+
+
+@pytest.mark.parametrize(
+    ("overrides", "expected_failed"),
+    [
+        ({"reader": _image_result(rho=0.45)}, ("C1_readers",)),
+        ({"text": _text_result(rho=0.45)}, ("C1_readers",)),
+        ({"transfer": _transfer_result(rho=0.45)}, ("C2_transfer",)),
+        ({"transfer": _transfer_result(tau=0.45)}, ("C2_transfer",)),
+        ({"shared": _shared_result(c=0.0)}, ("C3_shared_axis",)),
+        ({"shared": _shared_result(c=-0.6)}, ("C3_shared_axis",)),
+        ({"shared": _shared_result(random=0.6)}, ("C3_shared_axis",)),
+        ({"shared": _shared_result(permutation=0.7)}, ("C3_shared_axis",)),
+        ({"shared": _shared_result(covariance=0.6)}, ("C3_shared_axis",)),
+    ],
+)
+def test_model_decision_holds_on_each_continue_condition(
+    overrides, expected_failed
+):
+    result = _decide_model(**overrides)
+    assert result.decision == number.HOLD == "hold"
+    assert result.failed == expected_failed
+
+
+def test_model_decision_boundaries_undefined_and_method_check():
+    for overrides in (
+        {"reader": _image_result(rho=0.30)},
+        {"text": _text_result(rho=0.30)},
+    ):
+        at_floor = _decide_model(**overrides)
+        assert "K1" not in at_floor.failed
+        assert at_floor.decision == number.HOLD
+    transfer_floor = _decide_model(transfer=_transfer_result(rho=0.30))
+    assert "K3" not in transfer_floor.failed
+    assert transfer_floor.decision == number.HOLD
+
+    at_continue = _decide_model(
+        reader=_image_result(rho=0.50, fraction=0.95),
+        text=_text_result(rho=0.50),
+        transfer=_transfer_result(rho=0.50, tau=0.50, fraction=0.95),
+    )
+    assert at_continue.decision == number.CONTINUE
+
+    negative_band = _decide_model(
+        transfer=_transfer_result(rho=-0.6, random=0.6)
+    )
+    assert negative_band.decision == number.KILL
+    assert negative_band.failed == ("K3", "C2_transfer")
+
+    missing_reader = _decide_model(reader=_image_result(rho=None))
+    assert missing_reader.decision == number.KILL
+    assert missing_reader.failed == ("K1", "C1_readers")
+
+    missing_cosine = _decide_model(shared=_shared_result(c=None))
+    assert missing_cosine.decision == number.HOLD
+    assert missing_cosine.failed == ("C3_shared_axis",)
+
+    with pytest.raises(ValueError, match="difference_of_means"):
+        _decide_model(
+            shared=dataclasses.replace(_shared_result(), method="ridge")
+        )
+    with pytest.raises(ValueError, match="difference_of_means"):
+        _decide_model(
+            transfer=dataclasses.replace(_transfer_result(), method="ridge")
+        )
+
+
+def test_replication_continues_with_three_models_across_two_families():
+    verdicts = {
+        "b16-laion400m-e32": _model_verdict(number.CONTINUE),
+        "b16-openai": _model_verdict(number.KILL),
+        "l14-laion400m-e32": _model_verdict(number.CONTINUE),
+        "l14-openai": _model_verdict(number.CONTINUE),
+        "siglip-b16-webli": _model_verdict(number.KILL),
+    }
+    result = number.decide_number_replication(verdicts, _FAMILIES)
+    assert result.decision == number.CONTINUE == "continue"
+    assert result.failed == ()
+    assert tuple(item.name for item in result.conditions) == (
+        "RK1",
+        "RC1_models",
+        "RC2_families",
+    )
+    assert [item.gate for item in result.conditions] == [
+        "kill",
+        "continue",
+        "continue",
+    ]
+    assert len(result.reasons) == 3
+    assert result.surviving_models == (
+        "b16-laion400m-e32",
+        "l14-laion400m-e32",
+        "l14-openai",
+    )
+    assert result.continuing_models == result.surviving_models
+    assert result.continuing_families == ("b16", "l14")
+    assert isinstance(result.models, types.MappingProxyType)
+    assert isinstance(result.families, types.MappingProxyType)
+
+
+def test_decide_number_replication_continues_when_all_five_continue():
+    verdicts = {name: _model_verdict(number.CONTINUE) for name in _FAMILIES}
+    result = number.decide_number_replication(verdicts, _FAMILIES)
+    assert result.decision == number.CONTINUE
+    assert result.failed == ()
+    assert result.surviving_models == tuple(_FAMILIES)
+    assert result.continuing_models == tuple(_FAMILIES)
+    assert result.continuing_families == ("b16", "l14", "siglip")
+
+
+def test_decide_number_replication_kills_when_fewer_than_three_survive():
+    two_families = {
+        "b16-laion400m-e32": _model_verdict(number.CONTINUE),
+        "b16-openai": _model_verdict(number.KILL),
+        "l14-laion400m-e32": _model_verdict(number.CONTINUE),
+        "l14-openai": _model_verdict(number.KILL),
+        "siglip-b16-webli": _model_verdict(number.KILL),
+    }
+    result = number.decide_number_replication(two_families, _FAMILIES)
+    assert result.decision == number.KILL == "kill"
+    assert result.failed == ("RK1", "RC1_models")
+    assert result.surviving_models == ("b16-laion400m-e32", "l14-laion400m-e32")
+    assert result.continuing_families == ("b16", "l14")
+
+    one_family = {
+        "b16-laion400m-e32": _model_verdict(number.CONTINUE),
+        "b16-openai": _model_verdict(number.CONTINUE),
+        "l14-laion400m-e32": _model_verdict(number.KILL),
+        "l14-openai": _model_verdict(number.KILL),
+        "siglip-b16-webli": _model_verdict(number.KILL),
+    }
+    one_fam_result = number.decide_number_replication(one_family, _FAMILIES)
+    assert one_fam_result.decision == number.KILL
+    assert one_fam_result.failed == ("RK1", "RC1_models", "RC2_families")
+
+
+def test_replication_holds_when_three_survive_but_fewer_continue():
+    two_continue_one_hold = {
+        "b16-laion400m-e32": _model_verdict(number.CONTINUE),
+        "b16-openai": _model_verdict(number.HOLD),
+        "l14-laion400m-e32": _model_verdict(number.CONTINUE),
+        "l14-openai": _model_verdict(number.KILL),
+        "siglip-b16-webli": _model_verdict(number.KILL),
+    }
+    first = number.decide_number_replication(two_continue_one_hold, _FAMILIES)
+    assert first.decision == number.HOLD == "hold"
+    assert first.failed == ("RC1_models",)
+    assert first.surviving_models == (
+        "b16-laion400m-e32",
+        "b16-openai",
+        "l14-laion400m-e32",
+    )
+    assert first.continuing_models == ("b16-laion400m-e32", "l14-laion400m-e32")
+    assert first.continuing_families == ("b16", "l14")
+
+    three_hold = {
+        "b16-laion400m-e32": _model_verdict(number.HOLD),
+        "b16-openai": _model_verdict(number.HOLD),
+        "l14-laion400m-e32": _model_verdict(number.HOLD),
+        "l14-openai": _model_verdict(number.KILL),
+        "siglip-b16-webli": _model_verdict(number.KILL),
+    }
+    second = number.decide_number_replication(three_hold, _FAMILIES)
+    assert second.decision == number.HOLD
+    assert second.failed == ("RC1_models", "RC2_families")
+    assert second.continuing_models == ()
+    assert second.continuing_families == ()
+
+
+def test_decide_number_replication_holds_when_continuing_span_one_family():
+    synthetic_families = {
+        "m1": "f1",
+        "m2": "f1",
+        "m3": "f1",
+        "m4": "f2",
+        "m5": "f3",
+    }
+    verdicts = {
+        "m1": _model_verdict(number.CONTINUE),
+        "m2": _model_verdict(number.CONTINUE),
+        "m3": _model_verdict(number.CONTINUE),
+        "m4": _model_verdict(number.KILL),
+        "m5": _model_verdict(number.KILL),
+    }
+    result = number.decide_number_replication(verdicts, synthetic_families)
+    assert result.decision == number.HOLD
+    assert result.failed == ("RC2_families",)
+    assert result.continuing_models == ("m1", "m2", "m3")
+    assert result.continuing_families == ("f1",)
+
+
+def test_decide_number_replication_rejects_invalid_inputs():
+    with pytest.raises(ValueError, match="At least one"):
+        number.decide_number_replication({}, {})
+    verdicts = {name: _model_verdict(number.CONTINUE) for name in _FAMILIES}
+    with pytest.raises(ValueError, match="families"):
+        number.decide_number_replication(
+            verdicts,
+            {k: v for k, v in _FAMILIES.items() if k != "siglip-b16-webli"},
+        )
+    bad = dict(verdicts)
+    bad["siglip-b16-webli"] = dataclasses.replace(
+        bad["siglip-b16-webli"], decision="unclear"
+    )
+    with pytest.raises(ValueError, match="decision"):
+        number.decide_number_replication(bad, _FAMILIES)
+
+
+def test_replication_decision_to_dict_is_json_ready():
+    verdicts = {
+        "b16-laion400m-e32": _model_verdict(number.CONTINUE),
+        "b16-openai": _model_verdict(number.HOLD),
+        "l14-laion400m-e32": _model_verdict(number.CONTINUE),
+        "l14-openai": _model_verdict(number.KILL),
+        "siglip-b16-webli": _model_verdict(number.KILL),
+    }
+    result = number.decide_number_replication(verdicts, _FAMILIES)
+    data = json.loads(json.dumps(result.to_dict(), allow_nan=False))
+    assert data["decision"] == "hold"
+    assert data["failed"] == ["RC1_models"]
+    assert data["reasons"] == [f"RC1_models: {result.conditions[1].detail}"]
+    assert len(data["conditions"]) == 3
+    assert set(data["models"]) == set(_FAMILIES)
+    assert data["models"]["b16-laion400m-e32"]["decision"] == "continue"
+    assert data["families"] == _FAMILIES
+    assert data["surviving_models"] == [
+        "b16-laion400m-e32",
+        "b16-openai",
+        "l14-laion400m-e32",
+    ]
+    assert data["continuing_models"] == [
+        "b16-laion400m-e32",
+        "l14-laion400m-e32",
+    ]
+    assert data["continuing_families"] == ["b16", "l14"]
