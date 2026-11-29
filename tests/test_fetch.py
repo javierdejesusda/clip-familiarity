@@ -106,3 +106,29 @@ def test_fetch_real_gate_counts():
         counts = json.loads(path.read_text(encoding="utf-8"))
         assert counts
         assert all(type(value) is int for value in counts.values())
+
+
+def test_fetch_image_shards_pins_countbench(monkeypatch, tmp_path):
+    calls = []
+
+    def download(**kwargs):
+        calls.append(kwargs)
+        path = tmp_path / "countbench.parquet"
+        path.write_bytes(b"cb")
+        return str(path)
+
+    monkeypatch.setattr(fetch.huggingface_hub, "hf_hub_download", download)
+    monkeypatch.setattr(
+        fetch.huggingface_hub, "try_to_load_from_cache", lambda **_: None
+    )
+    paths = fetch.fetch_image_shards("countbench")
+    assert len(paths) == 1
+    assert calls == [
+        {
+            "repo_id": "vikhyatk/CountBenchQA",
+            "filename": "data/test-00000-of-00001.parquet",
+            "revision": "76d600309e9d6147bd3713b4cd431518ac1206c8",
+            "repo_type": "dataset",
+            "token": False,
+        }
+    ]
