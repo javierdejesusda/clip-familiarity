@@ -11,8 +11,6 @@ import pathlib
 import re
 from types import MappingProxyType
 
-import huggingface_hub
-
 from clipfam import fetch
 from clipfam import models
 
@@ -415,8 +413,8 @@ def _sha256_of(path: pathlib.Path) -> str:
 def fetch_pinned(pin: HubFile) -> pathlib.Path:
     """Returns one pinned file from the Hugging Face cache, fetching on miss.
 
-    The size is checked on every call. The pinned SHA-256, when present, is
-    checked after a fresh download, so cache hits stay cheap.
+    The size and the pinned SHA-256, when present, are checked on every call,
+    so a cached file that once failed the check is never accepted later.
 
     Args:
         pin: The file to fetch.
@@ -427,12 +425,6 @@ def fetch_pinned(pin: HubFile) -> pathlib.Path:
     Raises:
         ValueError: The file's size or SHA-256 differs from the pin.
     """
-    cached = huggingface_hub.try_to_load_from_cache(
-        repo_id=pin.repo_id,
-        filename=pin.filename,
-        revision=pin.revision,
-        repo_type=pin.repo_type,
-    )
     path = fetch._fetch_hub(
         pin.repo_id, pin.filename, pin.revision, pin.repo_type
     )
@@ -442,7 +434,7 @@ def fetch_pinned(pin: HubFile) -> pathlib.Path:
             f"{pin.repo_id}/{pin.filename}: size {size} differs from the "
             f"pinned {pin.size} bytes ({path})"
         )
-    if pin.sha256 is not None and not isinstance(cached, str):
+    if pin.sha256 is not None:
         digest = _sha256_of(path)
         if digest != pin.sha256:
             raise ValueError(

@@ -495,11 +495,14 @@ def test_fetch_pinned_rejects_a_size_mismatch(monkeypatch, tmp_path, use_cache):
         p3.fetch_pinned(_pin(payload, size=len(payload) + 1))
 
 
-def test_fetch_pinned_rejects_a_sha256_mismatch_after_download(
-    monkeypatch, tmp_path
+@pytest.mark.parametrize("use_cache", [False, True])
+def test_fetch_pinned_rejects_a_sha256_mismatch(
+    monkeypatch, tmp_path, use_cache
 ):
     payload = b"tampered"
-    _fake_hub(monkeypatch, tmp_path, payload)
+    cached = tmp_path / "cached.bin"
+    cached.write_bytes(payload)
+    _fake_hub(monkeypatch, tmp_path, payload, cached if use_cache else None)
     with pytest.raises(ValueError, match="SHA-256"):
         p3.fetch_pinned(_pin(payload, sha256="0" * 64))
 
