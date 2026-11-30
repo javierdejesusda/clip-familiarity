@@ -199,6 +199,9 @@ class Phase3Decision:
         t4: T4 state per benchmark and checkpoint.
         strong_share: Share of the 18 checkpoints with rho_wc at least
             STRONG_RHO per benchmark (secondary S6, no gate).
+        sign_tests: Exact one-sided sign test on lineage medians of the
+            random-intercept value, per P1 benchmark (mu > 0) and per P2
+            rung and benchmark (mu < 0); reported, never decisive.
         settings: The recorded settings the inputs were computed with.
     """
 
@@ -211,6 +214,7 @@ class Phase3Decision:
     failures: Mapping[str, tuple[str, ...]]
     t4: Mapping[str, Mapping[str, str]]
     strong_share: Mapping[str, float]
+    sign_tests: Mapping[str, crossmodel.SignTest]
     settings: Mapping[str, float]
 
     @property
@@ -237,6 +241,16 @@ class Phase3Decision:
             },
             "t4": {bench: dict(states) for bench, states in self.t4.items()},
             "strong_share": dict(self.strong_share),
+            "sign_tests": {
+                key: {
+                    "medians": dict(test.medians),
+                    "positive": test.positive,
+                    "negative": test.negative,
+                    "p": test.p,
+                    "alternative": test.alternative,
+                }
+                for key, test in self.sign_tests.items()
+            },
             "settings": dict(self.settings),
         }
 
@@ -504,17 +518,30 @@ def _count_condition(
     return gates.Condition(gate, name, holds, detail), holds
 
 
+def _fit_size(result: crossmodel.RandomIntercept) -> str:
+    return (
+        f"{result.n_models} checkpoints, {result.n_lineages} lineages, "
+        f"df {result.df}"
+    )
+
+
 def _reml_detail(result: crossmodel.RandomIntercept, direction: str) -> str:
     if result.p is None:
         return (
             f"random-intercept test for mu {direction} 0 is undefined "
-            f"({result.n_models} checkpoints, {result.n_lineages} lineages)."
+            f"({result.message}; {_fit_size(result)})"
         )
     return (
         f"random-intercept mu = {_fmt(result.mu)} (se {_fmt(result.se)}, "
-        f"df {result.df}), one-sided p for mu {direction} 0 = "
+        f"{_fit_size(result)}), one-sided p for mu {direction} 0 = "
         f"{result.p:.3g}"
     )
+
+
+def _difference(value: float | None, other: float | None) -> float | None:
+    """Returns value - other, or None when either is undefined."""
+    value, other = _value(value), _value(other)
+    return None if value is None or other is None else value - other
 
 
 def _benchmark_p1(
@@ -523,7 +550,7 @@ def _benchmark_p1(
     instrument_rho: float | None,
     failures: dict[str, list[str]],
     t4: dict[str, str],
-) -> tuple[list[gates.Condition], dict[str, bool], bool]:
+) -> tuple[list[gates.Condition], dict[str, bool], bool, crossmodel.SignTest]:
     valid = _instrument_valid(instrument_rho)
     instrument = gates.Condition(
         "P1",
@@ -552,11 +579,13 @@ def _benchmark_p1(
         failures[name].extend(f"{bench} {line}" for line in lines)
         for line in lines:
             failing[_test(line)].append(name)
-        bands = [result.null_q95.get(band) for band in NULL_BANDS]
+        bands = [_value(result.null_q95.get(band)) for band in NULL_BANDS]
+        defined = [band for band in bands if band is not None]
+        # Any undefined band leaves the checkpoint out of the fit.
         y[name] = (
-            None
-            if result.rho_wc is None or None in bands
-            else result.rho_wc - max(b for b in bands if b is not None)
+            _difference(result.rho_wc, max(defined))
+            if len(defined) == len(NULL_BANDS)
+            else None
         )
     # The instrument cause is named apart from axis failures (A2 item 5).
     t4_label = (
@@ -585,7 +614,8 @@ def _benchmark_p1(
         f"{_reml_detail(fit, '>')}, for y = rho_wc - max null q95 (must be "
         f"below {P_MAX:.2f}).",
     )
-    return [instrument, count, reml], flags, count_ok and reml_ok
+    sign = crossmodel.lineage_sign_test(y, alternative="greater")
+    return [instrument, count, reml], flags, count_ok and reml_ok, sign
 
 
 def _rung(
@@ -593,10 +623,16 @@ def _rung(
     by_bench: Mapping[str, Mapping[str, P2Result]],
     failures: dict[str, list[str]],
     models: dict[str, dict[str, bool]],
-) -> tuple[list[gates.Condition], bool, list[float | None]]:
+) -> tuple[
+    list[gates.Condition],
+    bool,
+    list[crossmodel.RandomIntercept],
+    list[crossmodel.SignTest],
+]:
     conditions = []
     counts_ok = True
-    p_values: list[float | None] = []
+    fits: list[crossmodel.RandomIntercept] = []
+    signs: list[crossmodel.SignTest] = []
     for bench in DECISION_BENCHMARKS:
         results = by_bench.get(bench, {})
         flags: dict[str, bool] = {}
@@ -614,11 +650,7 @@ def _rung(
             failures[name].extend(f"{rung} {bench} {line}" for line in lines)
             for test in dict.fromkeys(_test(line) for line in lines):
                 failing[test].append(name)
-            y[name] = (
-                None
-                if result.mae is None or result.mae_b2 is None
-                else result.mae - result.mae_b2
-            )
+            y[name] = _difference(result.mae, result.mae_b2)
         for name in phase3_registry.PHASE3_LINEAGES:
             models[name][f"P2_{rung}_{bench}"] = flags.get(name, False)
         condition, ok = _count_condition(
@@ -630,10 +662,9 @@ def _rung(
         )
         conditions.append(condition)
         counts_ok = counts_ok and ok
-        p_values.append(
-            crossmodel.random_intercept_test(y, alternative="less").p
-        )
-    return conditions, counts_ok, p_values
+        fits.append(crossmodel.random_intercept_test(y, alternative="less"))
+        signs.append(crossmodel.lineage_sign_test(y, alternative="less"))
+    return conditions, counts_ok, fits, signs
 
 
 def _rung_p(p_values: Sequence[float | None]) -> float | None:
@@ -680,14 +711,17 @@ def decide_phase3(
     conditions: list[gates.Condition] = []
     p1_holds: dict[str, bool] = {}
     p1_conditions: dict[str, list[gates.Condition]] = {}
+    sign_tests: dict[str, crossmodel.SignTest] = {}
     for bench in DECISION_BENCHMARKS:
         t4[bench] = {}
-        found, flags, p1_holds[bench] = _benchmark_p1(
-            bench,
-            p1.get(bench, {}),
-            instrument_rho.get(bench),
-            failures,
-            t4[bench],
+        found, flags, p1_holds[bench], sign_tests[f"P1_{bench}"] = (
+            _benchmark_p1(
+                bench,
+                p1.get(bench, {}),
+                instrument_rho.get(bench),
+                failures,
+                t4[bench],
+            )
         )
         p1_conditions[bench] = found
         conditions.extend(found)
@@ -695,12 +729,16 @@ def decide_phase3(
             models[name][f"P1_{bench}"] = flags.get(name, False)
 
     rung_counts: dict[str, bool] = {}
+    rung_fits: dict[str, list[crossmodel.RandomIntercept]] = {}
     rung_p: dict[str, list[float | None]] = {}
     rung_conditions: dict[str, list[gates.Condition]] = {}
     for rung in RUNGS:
-        rung_conditions[rung], rung_counts[rung], rung_p[rung] = _rung(
-            rung, p2.get(rung, {}), failures, models
+        rung_conditions[rung], rung_counts[rung], rung_fits[rung], signs = (
+            _rung(rung, p2.get(rung, {}), failures, models)
         )
+        rung_p[rung] = [fit.p for fit in rung_fits[rung]]
+        for bench, sign in zip(DECISION_BENCHMARKS, signs, strict=True):
+            sign_tests[f"P2_{rung}_{bench}"] = sign
     adjusted = dict(
         zip(
             RUNGS,
@@ -713,9 +751,11 @@ def decide_phase3(
         value = adjusted[rung]
         p_ok = value is not None and value < P_MAX
         rung_holds[rung] = rung_counts[rung] and p_ok
-        raw = ", ".join(
-            f"{bench} {_fmt_p(p)}"
-            for bench, p in zip(DECISION_BENCHMARKS, rung_p[rung], strict=True)
+        raw = "; ".join(
+            f"{bench} {_fit_size(fit)}: p = {_fmt_p(fit.p)}"
+            for bench, fit in zip(
+                DECISION_BENCHMARKS, rung_fits[rung], strict=True
+            )
         )
         conditions.extend(rung_conditions[rung])
         conditions.append(
@@ -816,6 +856,7 @@ def decide_phase3(
             {bench: MappingProxyType(states) for bench, states in t4.items()}
         ),
         strong_share=MappingProxyType(strong),
+        sign_tests=MappingProxyType(sign_tests),
         settings=MappingProxyType(dict(settings)),
     )
 
@@ -841,6 +882,17 @@ def summary_text(decision: Phase3Decision) -> str:
         "",
     ]
     lines.extend(f"- {reason}" for reason in decision.reasons)
+    lines.extend(
+        ("", "Sign tests on lineage medians (reported, not decisive):", "")
+    )
+    for key, test in decision.sign_tests.items():
+        above = test.alternative == "greater"
+        side = "above" if above else "below"
+        hits = test.positive if above else test.negative
+        lines.append(
+            f"- {key}: {hits} of {len(test.medians)} lineage medians {side} "
+            f"0, one-sided p = {_fmt_p(test.p)}."
+        )
     failed = [
         f"- {name}: {line}"
         for name, items in decision.failures.items()

@@ -8,6 +8,7 @@ the counting rule follow section 6 of the Phase 3 design. Thresholds live in
 from collections.abc import Mapping
 from collections.abc import Sequence
 import dataclasses
+import functools
 import math
 from typing import Literal
 
@@ -26,7 +27,8 @@ class RandomIntercept:
     """REML fit of ``y_m = mu + u_lineage + e_m`` and its one-sided test.
 
     Attributes:
-        mu: GLS mean, or None when the test is undefined.
+        mu: GLS mean, or None when the test is undefined: fewer than two
+            lineages, no spread, or an optimizer that did not converge.
         se: Standard error of mu.
         t: mu divided by se.
         df: Lineages minus 1.
@@ -36,6 +38,8 @@ class RandomIntercept:
         n_models: Checkpoints with a defined value.
         n_lineages: Lineages with at least one defined value.
         alternative: "greater" tests mu > 0, "less" tests mu < 0.
+        converged: Whether L-BFGS-B reported success; False without a fit.
+        message: The optimizer message, or why no fit was run.
     """
 
     mu: float | None
@@ -48,6 +52,8 @@ class RandomIntercept:
     n_models: int
     n_lineages: int
     alternative: str
+    converged: bool
+    message: str
 
 
 @dataclasses.dataclass(frozen=True)
@@ -160,8 +166,8 @@ def random_intercept_test(
         alternative: "greater" for mu > 0, "less" for mu < 0.
 
     Returns:
-        RandomIntercept; mu and p are None with fewer than two lineages or
-        no spread in the defined values.
+        RandomIntercept; mu and p are None with fewer than two lineages, no
+        spread in the defined values, or a fit that did not converge.
 
     Raises:
         ValueError: A checkpoint has no lineage or the alternative is not
@@ -174,18 +180,22 @@ def random_intercept_test(
     df = len(groups) - 1
     pooled = np.concatenate(groups) if groups else np.zeros(0)
     variance = float(np.var(pooled, ddof=1)) if n_models > 1 else 0.0
+    undefined = functools.partial(
+        RandomIntercept,
+        None,
+        None,
+        None,
+        df,
+        None,
+        None,
+        None,
+        n_models,
+        len(groups),
+        alternative,
+    )
     if len(groups) < 2 or not variance > 0:
-        return RandomIntercept(
-            None,
-            None,
-            None,
-            df,
-            None,
-            None,
-            None,
-            n_models,
-            len(groups),
-            alternative,
+        return undefined(
+            False, "not fitted: fewer than two lineages or no spread"
         )
     start = np.full(2, math.log(variance / 2))
     fit = optimize.minimize(
@@ -196,6 +206,9 @@ def random_intercept_test(
         method="L-BFGS-B",
         options={"ftol": 1e-15, "gtol": 1e-12, "maxiter": 10_000},
     )
+    message = str(fit.message)
+    if not fit.success:
+        return undefined(False, message)
     var_lineage, var_residual = (math.exp(item) for item in fit.x)
     _, mu, weight = _reml_terms(groups, var_lineage, var_residual)
     se = weight**-0.5
@@ -212,6 +225,8 @@ def random_intercept_test(
         n_models=n_models,
         n_lineages=len(groups),
         alternative=alternative,
+        converged=True,
+        message=message,
     )
 
 

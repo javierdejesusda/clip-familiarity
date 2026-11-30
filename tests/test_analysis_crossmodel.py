@@ -4,6 +4,7 @@ import math
 
 import numpy as np
 import pytest
+from scipy import optimize
 from scipy import stats
 
 from clipfam import phase3_registry
@@ -225,3 +226,39 @@ def test_counting_rule_treats_missing_and_undefined_as_failures():
     assert result.total_models == 3
     with pytest.raises(ValueError, match="lineage"):
         crossmodel.count_passing({"zz": True}, lineages)
+
+
+def test_reml_records_convergence_of_a_successful_fit():
+    values, lineages = _flatten(_BALANCED)
+    result = crossmodel.random_intercept_test(
+        values, lineages, alternative="greater"
+    )
+    assert result.converged is True
+    assert result.message
+
+
+def test_reml_is_undefined_when_the_optimizer_does_not_converge(monkeypatch):
+    values, lineages = _flatten(_BALANCED)
+
+    def no_convergence(fun, x0, **kwargs):
+        return optimize.OptimizeResult(
+            x=np.asarray(x0), success=False, message="forced stop"
+        )
+
+    monkeypatch.setattr(crossmodel.optimize, "minimize", no_convergence)
+    result = crossmodel.random_intercept_test(
+        values, lineages, alternative="greater"
+    )
+    assert result.converged is False
+    assert result.message == "forced stop"
+    assert result.p is None
+    assert result.mu is None
+    assert result.n_models == 12
+
+
+def test_reml_without_a_fit_is_not_converged():
+    result = crossmodel.random_intercept_test(
+        {"a0": 0.1}, {"a0": "a"}, alternative="greater"
+    )
+    assert result.converged is False
+    assert "not fitted" in result.message

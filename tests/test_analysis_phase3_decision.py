@@ -825,3 +825,125 @@ def test_nan_counts_as_undefined_in_p3(result):
     inputs = _inputs()
     inputs["p3"]["b32-openai"] = result
     assert not _flag(_decide(inputs), "b32-openai", "P3")
+
+
+def _spy_reml(monkeypatch):
+    calls = []
+
+    def spy(values, lineages=phase3_registry.PHASE3_LINEAGES, *, alternative):
+        calls.append((alternative, dict(values)))
+        return _REAL_REML(values, lineages, alternative=alternative)
+
+    monkeypatch.setattr(crossmodel, "random_intercept_test", spy)
+    return calls
+
+
+@pytest.mark.parametrize(
+    "bands",
+    [
+        {
+            "random": 0.1,
+            "permuted_text": float("nan"),
+            "covariance_matched": 0.2,
+        },
+        {
+            "random": float("nan"),
+            "permuted_text": 0.1,
+            "covariance_matched": 0.2,
+        },
+        {"random": 0.1, "permuted_text": None, "covariance_matched": 0.2},
+    ],
+    ids=["nan_middle", "nan_first", "none"],
+)
+def test_an_undefined_band_leaves_the_checkpoint_out_of_the_p1_fit(
+    monkeypatch, bands
+):
+    calls = _spy_reml(monkeypatch)
+    inputs = _inputs()
+    inputs["p1"][_PIXMO]["b32-openai"] = _p1(0.6, bands=bands)
+    _decide(inputs)
+    pixmo_values = next(values for alt, values in calls if alt == "greater")
+    assert pixmo_values["b32-openai"] is None
+    assert pixmo_values["b16-openai"] is not None
+
+
+def test_a_nan_rho_leaves_the_checkpoint_out_of_the_p1_fit(monkeypatch):
+    calls = _spy_reml(monkeypatch)
+    inputs = _inputs()
+    inputs["p1"][_PIXMO]["b32-openai"] = _p1(float("nan"))
+    _decide(inputs)
+    pixmo_values = next(values for alt, values in calls if alt == "greater")
+    assert pixmo_values["b32-openai"] is None
+
+
+def test_reml_details_show_how_many_checkpoints_and_lineages_entered():
+    inputs = _inputs()
+    del inputs["p1"][_PIXMO]["b32-openai"]
+    del inputs["p2"]["R1"][_TALLY]["siglip-b16-webli"]
+    result = _decide(inputs)
+    p1_detail = _detail(result, "P1_pixmo-test_reml")
+    assert "17 checkpoints, 7 lineages, df 6" in p1_detail
+    assert "18 checkpoints, 7 lineages, df 6" in _detail(
+        result, "P1_tallyqa-simple_reml"
+    )
+    holm = _detail(result, "P2_R1_holm")
+    assert "tallyqa-simple 17 checkpoints, 6 lineages, df 5" in holm
+    assert "pixmo-test 18 checkpoints, 7 lineages, df 6" in holm
+    payload = result.to_dict()
+    assert any(
+        "17 checkpoints, 7 lineages, df 6" in item["detail"]
+        for item in payload["conditions"]
+    )
+
+
+def test_sign_tests_are_reported_for_every_p1_benchmark_and_p2_rung():
+    result = _decide()
+    keys = [
+        "P1_pixmo-test",
+        "P1_tallyqa-simple",
+        *(f"P2_{rung}_{bench}" for rung in _RUNGS for bench in _BENCHES),
+    ]
+    assert list(result.sign_tests) == keys
+    p1 = result.sign_tests["P1_pixmo-test"]
+    assert p1.alternative == "greater"
+    assert p1.positive == 7
+    assert p1.p == pytest.approx(1 / 128)
+    p2 = result.sign_tests["P2_R0_pixmo-test"]
+    assert p2.alternative == "less"
+    assert p2.negative == 7
+    payload = result.to_dict()
+    assert payload["sign_tests"]["P2_R3_tallyqa-simple"]["p"] == (
+        pytest.approx(1 / 128)
+    )
+    assert payload["sign_tests"]["P1_pixmo-test"]["medians"]["openai"] > 0
+    json.dumps(payload, allow_nan=False)
+    text = d.summary_text(result)
+    assert "Sign tests on lineage medians (reported, not decisive):" in text
+    assert (
+        "- P1_pixmo-test: 7 of 7 lineage medians above 0, one-sided p = "
+        "0.00781." in text
+    )
+    assert (
+        "- P2_R0_tallyqa-simple: 7 of 7 lineage medians below 0, one-sided "
+        "p = 0.00781." in text
+    )
+
+
+@pytest.mark.parametrize(
+    "inputs", [_inputs(), _boundary_inputs()], ids=["all", "boundary"]
+)
+def test_the_sign_test_never_changes_any_verdict(monkeypatch, inputs):
+    baseline = d.decide_phase3(**inputs, settings=_SETTINGS)
+
+    def mutated(
+        values, lineages=phase3_registry.PHASE3_LINEAGES, *, alternative
+    ):
+        return crossmodel.SignTest({}, 0, 7, 1.0, alternative)
+
+    monkeypatch.setattr(crossmodel, "lineage_sign_test", mutated)
+    changed = d.decide_phase3(**inputs, settings=_SETTINGS)
+    assert changed.sign_tests != baseline.sign_tests
+    for field in ("decision", "transfer", "repair", "failed", "reasons"):
+        assert getattr(changed, field) == getattr(baseline, field)
+    assert changed.conditions == baseline.conditions
+    assert changed.models == baseline.models
