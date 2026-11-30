@@ -551,7 +551,8 @@ def _fig4_countbench_repair(
     )
     ax.set_ylabel("Spearman on CountBenchQA (n=491)")
     ax.set_title("A. Zero-leakage transfer to real photographs")
-    ax.legend(frameon=False, fontsize=8, loc="upper left")
+    ax.set_ylim(top=1.0)
+    ax.legend(frameon=False, fontsize=8, loc="upper center", ncol=3)
     _style_axis(ax)
 
     ax2 = axes[1]
@@ -565,10 +566,6 @@ def _fig4_countbench_repair(
     ]
     axis_log_mae = [
         float(cb_data[m]["metrics"]["counting"]["axis_log"]["mae"])
-        for m in models
-    ]
-    rand_q05 = [
-        _opt_float(cb_data[m]["metrics"]["counting"]["random_mae_q05"])
         for m in models
     ]
     ax2.bar(
@@ -592,23 +589,14 @@ def _fig4_countbench_repair(
         color="#009E73",
         label=r"AxisCount ($\alpha=0.5$)",
     )
-    ax2.scatter(
-        x + 0.24,
-        rand_q05,
-        color="#D55E00",
-        marker="_",
-        s=90,
-        linewidths=2.0,
-        zorder=5,
-        label="Random-axis q05",
-    )
     ax2.set_xticks(x)
     ax2.set_xticklabels(
         [SHORT_LABELS.get(m, m) for m in models], rotation=35, ha="right"
     )
     ax2.set_ylabel("Mean absolute count error (lower is better)")
-    ax2.set_title("B. Training-free counting repair on CountBenchQA")
-    ax2.legend(frameon=False, fontsize=8, loc="upper right")
+    ax2.set_title("B. AxisCount reranking on CountBenchQA (transductive)")
+    ax2.set_ylim(top=1.25 * max(base_mae + axis_log_mae + rerank_mae))
+    ax2.legend(frameon=False, fontsize=8, loc="upper center", ncol=3)
     _style_axis(ax2)
 
     fig.tight_layout()
