@@ -153,8 +153,10 @@ def summarize_detections(
 ) -> DetectionCovariates:
     """Turns raw detections into the four detector covariates.
 
-    Boxes are clipped to the image before NMS and before any area is taken.
-    Both thresholds are inclusive.
+    Boxes are clipped to the image, and boxes left with no area (for
+    example boxes inside the padding of a non-square image) are dropped
+    before NMS and before any count or area is taken. Both thresholds are
+    inclusive.
 
     Args:
         raw: Outputs for one image and one query.
@@ -166,8 +168,11 @@ def summarize_detections(
         The detector covariates.
     """
     boxes = _clipped(raw.boxes, raw.width, raw.height)
-    kept = boxes[_nms_count(boxes, raw.scores, det_score, nms_iou)]
-    objectness_scores = 1.0 / (1.0 + np.exp(-raw.objectness_logits))
+    proper = (boxes[:, 2] > boxes[:, 0]) & (boxes[:, 3] > boxes[:, 1])
+    boxes = boxes[proper]
+    scores = raw.scores[proper]
+    kept = boxes[_nms_count(boxes, scores, det_score, nms_iou)]
+    objectness_scores = 1.0 / (1.0 + np.exp(-raw.objectness_logits[proper]))
     objects = _nms_count(boxes, objectness_scores, objectness, nms_iou)
     areas = (kept[:, 2] - kept[:, 0]) * (kept[:, 3] - kept[:, 1])
     item_area = (

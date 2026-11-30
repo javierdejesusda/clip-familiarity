@@ -75,6 +75,24 @@ def test_boxes_are_clipped_to_the_image():
     assert result.total_area == pytest.approx(0.25)
 
 
+def test_boxes_inside_the_padding_are_dropped():
+    raw = _raw(
+        [[100, 300, 200, 400], [0, 0, 128, 128], [300, 260, 400, 300]],
+        [0.9, 0.5, 0.8],
+        [0.9, 0.1, 0.9],
+        width=512,
+        height=256,
+    )
+    result = covariates.summarize_detections(raw, **_THRESHOLDS)
+    assert result.det_count == 1
+    assert result.item_area == pytest.approx(128 * 128 / (512 * 256))
+    assert result.n_objects == 0
+    only = _raw([[100, 300, 200, 400]], [0.9], [0.9], width=512, height=256)
+    empty = covariates.summarize_detections(only, **_THRESHOLDS)
+    assert empty.det_count == 0
+    assert empty.item_area is None
+
+
 def test_objectness_count_ignores_the_query_and_applies_nms():
     boxes = [
         [0, 0, 100, 100],

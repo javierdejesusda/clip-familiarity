@@ -338,20 +338,32 @@ def _detected_items(
     )
 
 
+def _eligible_names(
+    items: _Items, min_category: int, min_distinct: int
+) -> tuple[str, ...]:
+    return tuple(
+        _eligible(items.count, items.category, min_category, min_distinct)
+    )
+
+
+def _members(
+    items: _Items, rows: _arrays.Indices, categories: tuple[str, ...]
+) -> list[_arrays.Indices]:
+    labels = items.category[rows].astype(str)
+    return [rows[labels == name] for name in categories]
+
+
 def _partial_statistic(
-    items: _Items, rows: _arrays.Indices, min_category: int, min_distinct: int
-) -> tuple[float | None, tuple[str, ...]]:
-    count = items.count[rows]
-    groups = _eligible(count, items.category[rows], min_category, min_distinct)
+    items: _Items, rows: _arrays.Indices, categories: tuple[str, ...]
+) -> float | None:
+    groups = _members(items, rows, categories)
     values = [
         seen.partial_spearman(
-            items.score[rows][group],
-            count[group],
-            items.regressors[rows][group, 1:],
+            items.score[group], items.count[group], items.regressors[group, 1:]
         )
-        for group in groups.values()
+        for group in groups
     ]
-    return _weighted(values, [len(g) for g in groups.values()]), tuple(groups)
+    return _weighted(values, [len(group) for group in groups])
 
 
 def partial_within_category(
@@ -377,9 +389,11 @@ def partial_within_category(
     On items with det_count at least 1, the item-weighted mean over eligible
     categories of `seen.partial_spearman(score, N, [log item_area,
     n_objects, mean_gradient, jpeg_bpp])`, with a percentile interval from
-    image-level bootstrap resamples (stream BOOTSTRAP_STREAM). Eligibility
-    is recomputed inside every resample. For the threshold sensitivity, pass
-    covariates computed at another detector threshold.
+    image-level bootstrap resamples (stream BOOTSTRAP_STREAM). The eligible
+    categories are fixed on the full sample and kept in every resample; a
+    resample in which one of them has an undefined statistic is undefined.
+    For the threshold sensitivity, pass covariates computed at another
+    detector threshold.
 
     Args:
         score: Projection p per item, shape (n,).
@@ -418,12 +432,12 @@ def partial_within_category(
         jpeg_bpp,
         exact_only,
     )
-    everything = np.arange(len(items.score))
-    estimate, categories = _partial_statistic(
-        items, everything, min_category, min_distinct
+    categories = _eligible_names(items, min_category, min_distinct)
+    estimate = _partial_statistic(
+        items, np.arange(len(items.score)), categories
     )
     replicates = [
-        _partial_statistic(items, rows, min_category, min_distinct)[0]
+        _partial_statistic(items, rows, categories)
         for rows in _image_resamples(items.image_ids, n_resamples, seed)
     ]
     return PartialSpearman(
@@ -587,25 +601,24 @@ def _zscores(x: _arrays.FloatArray) -> _arrays.FloatArray | None:
 
 
 def _ols_statistic(
-    items: _Items, rows: _arrays.Indices, min_category: int, min_distinct: int
-) -> tuple[_arrays.FloatArray | None, tuple[str, ...]]:
-    labels = items.category[rows]
-    groups = _eligible(items.count[rows], labels, min_category, min_distinct)
+    items: _Items, rows: _arrays.Indices, categories: tuple[str, ...]
+) -> _arrays.FloatArray | None:
+    groups = _members(items, rows, categories)
     if not groups:
-        return None, ()
-    kept = np.concatenate(list(groups.values()))
-    target = _zscores(items.score[rows][kept, None])
-    regressors = _zscores(items.regressors[rows][kept])
+        return None
+    kept = np.concatenate(groups)
+    target = _zscores(items.score[kept, None])
+    regressors = _zscores(items.regressors[kept])
     if target is None or regressors is None:
-        return None, tuple(groups)
-    indicators = np.stack(
-        [labels[kept] == name for name in groups], axis=1
-    ).astype(np.float64)
+        return None
+    indicators = np.repeat(
+        np.eye(len(groups)), [len(group) for group in groups], axis=0
+    )
     design = np.column_stack((regressors, indicators))
     if np.linalg.matrix_rank(design) < design.shape[1]:
-        return None, tuple(groups)
+        return None
     beta = np.linalg.lstsq(design, target[:, 0], rcond=None)[0]
-    return beta[: len(REGRESSORS)], tuple(groups)
+    return np.asarray(beta[: len(REGRESSORS)], dtype=np.float64)
 
 
 def _dominant(beta: _arrays.FloatArray | None) -> bool:
@@ -638,8 +651,10 @@ def dominance_ols(
     On items with det_count at least 1 in eligible categories, fits OLS of
     z(score) on z(log N), z(log item_area), z(n_objects), z(mean_gradient),
     z(jpeg_bpp) and one indicator per eligible category (no intercept).
-    Standardization and eligibility are recomputed inside every image-level
-    resample (stream BOOTSTRAP_STREAM).
+    The eligible categories are fixed on the full sample and kept in every
+    image-level resample (stream BOOTSTRAP_STREAM); standardization is
+    recomputed inside each resample, and a resample that leaves the design
+    rank-deficient is undefined.
 
     Args:
         score: Projection p per item, shape (n,).
@@ -677,12 +692,10 @@ def dominance_ols(
         jpeg_bpp,
         False,
     )
-    everything = np.arange(len(items.score))
-    beta, categories = _ols_statistic(
-        items, everything, min_category, min_distinct
-    )
+    categories = _eligible_names(items, min_category, min_distinct)
+    beta = _ols_statistic(items, np.arange(len(items.score)), categories)
     replicates = [
-        _ols_statistic(items, rows, min_category, min_distinct)[0]
+        _ols_statistic(items, rows, categories)
         for rows in _image_resamples(items.image_ids, n_resamples, seed)
     ]
     fraction = (
@@ -725,7 +738,10 @@ def tercile_strata(
     """Computes within_category_rho inside terciles of a covariate (R3 item 4).
 
     Tercile edges are the 1/3 and 2/3 quantiles of the finite covariate
-    values; items with a non-finite covariate are left out.
+    values, and an item falls in the lowest tercile whose upper edge it
+    does not exceed; items with a non-finite covariate are left out. Ties
+    in an integer covariate such as n_objects can make the strata unequal
+    or leave one empty; each stratum reports its own item count.
 
     Args:
         score: Score per item, shape (n,).

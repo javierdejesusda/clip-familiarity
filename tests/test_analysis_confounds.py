@@ -179,6 +179,69 @@ def test_evaluate_t4_fails_on_an_undefined_interval():
     )
 
 
+def _two_categories(sizes, signs, seed=11):
+    rng = np.random.default_rng(seed)
+    n = sum(sizes)
+    count = rng.integers(2, 11, size=n)
+    sign = np.repeat(signs, sizes)
+    return {
+        "score": sign * (count + rng.normal(0, 1.0, size=n)),
+        "count": count,
+        "category": np.repeat(["a", "edge"], sizes),
+        "image_ids": np.array([f"img{i}" for i in range(n)]),
+        "det_count": count.copy(),
+        "item_area": np.exp(rng.normal(-3, 0.5, size=n)),
+        "n_objects": rng.integers(1, 20, size=n).astype(float),
+        "mean_gradient": rng.normal(0.1, 0.02, size=n),
+        "jpeg_bpp": rng.normal(2.0, 0.3, size=n),
+    }
+
+
+def test_partial_weights_categories_by_items():
+    data = _two_categories((60, 20), (1.0, -1.0))
+    controls = np.column_stack(
+        (
+            np.log(data["item_area"]),
+            data["n_objects"],
+            data["mean_gradient"],
+            data["jpeg_bpp"],
+        )
+    )
+    parts = [
+        seen.partial_spearman(
+            data["score"][rows], data["count"][rows], controls[rows]
+        )
+        for rows in (slice(0, 60), slice(60, 80))
+    ]
+    result = _partial(data)
+    assert result.categories == ("a", "edge")
+    assert result.estimate == pytest.approx(
+        (60 * parts[0] + 20 * parts[1]) / 80
+    )
+    assert result.estimate != pytest.approx((parts[0] + parts[1]) / 2)
+
+
+def test_partial_keeps_an_edge_category_in_every_resample():
+    data = _two_categories((60, 20), (1.0, -1.0))
+    result = _partial(data)
+    assert result.categories == ("a", "edge")
+    assert result.estimate < 0.6
+    assert result.n_undefined == 0
+    assert result.interval[1] < 0.7
+
+
+def test_ols_keeps_an_edge_category_in_every_resample():
+    data = _two_categories((60, 20), (1.0, 0.0))
+    edge = slice(60, 80)
+    data["score"][edge] = -50.0 * np.log(data["item_area"][edge])
+    result = confounds.dominance_ols(
+        **data, **_ELIGIBILITY, **_BOOT, dominant_fraction=0.95
+    )
+    assert result.categories == ("a", "edge")
+    assert result.n_undefined == 0
+    assert result.dominant_fraction < 0.05
+
+
 def test_partial_uses_detected_items_and_the_exact_only_variant():
     data = _planted("n")
     data["det_count"][:10] = 0
@@ -267,6 +330,23 @@ def test_tercile_strata_split_defined_covariate_values():
     for stratum in strata:
         assert 90 <= stratum.n_items <= 106
         assert stratum.result.rho is not None
+
+
+def test_tercile_strata_with_tied_integer_values_can_be_empty():
+    count = np.tile(np.arange(2, 8), 10)
+    covariate = np.ones(60)
+    covariate[:6] = 2.0
+    strata = confounds.tercile_strata(
+        count + 0.01 * np.arange(60),
+        count,
+        np.repeat("a", 60),
+        covariate,
+        **_ELIGIBILITY,
+    )
+    assert [s.n_items for s in strata] == [54, 0, 6]
+    assert strata[0].result.rho is not None
+    assert strata[1].result.rho is None
+    assert strata[1].result.n_items == 0
 
 
 def test_share_of_images_whose_counts_differ():
