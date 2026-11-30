@@ -352,3 +352,20 @@ def test_generate_figures_handles_none_optional_metrics_and_real_schema(
                 dest.joinpath(src.name).write_bytes(src.read_bytes())
         hybrid_written = figures.generate_figures(hybrid, tmp_path / "out2")
         assert len(hybrid_written) == len(figures.FIGURE_NAMES) * 2
+
+
+def test_generate_figures_tolerates_nonfinite_counting_errors(
+    tmp_path: Path,
+) -> None:
+    results_dir = tmp_path / "results"
+    _populate_results(results_dir)
+    for path in (results_dir / "countbench").glob("*.json"):
+        body = json.loads(path.read_text(encoding="utf-8"))
+        if "metrics" not in body:
+            continue
+        body["metrics"]["counting"]["baseline"]["mae"] = float("nan")
+        path.write_text(json.dumps(body), encoding="utf-8")
+
+    written = figures.generate_figures(results_dir, tmp_path / "figures")
+
+    assert len(written) == len(figures.FIGURE_NAMES) * 2

@@ -595,7 +595,11 @@ def _fig4_countbench_repair(
     )
     ax2.set_ylabel("Mean absolute count error (lower is better)")
     ax2.set_title("B. AxisCount reranking on CountBenchQA (transductive)")
-    ax2.set_ylim(top=1.25 * max(base_mae + axis_log_mae + rerank_mae))
+    finite_mae = [
+        v for v in base_mae + axis_log_mae + rerank_mae if np.isfinite(v)
+    ]
+    if finite_mae and max(finite_mae) > 0:
+        ax2.set_ylim(top=1.25 * max(finite_mae))
     ax2.legend(frameon=False, fontsize=8, loc="upper center", ncol=3)
     _style_axis(ax2)
 
