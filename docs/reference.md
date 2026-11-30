@@ -246,6 +246,29 @@ when either fails:
 `phase3_integrity`. The ten earlier checkpoints come from `fetch --number`,
 `fetch --replication` and `fetch --weights --model all`.
 
+```bash
+uv run --no-sync clipfam covariates --device cuda
+```
+
+`covariates` reruns both gates, then writes `countbench.json`,
+`pixmo-test.json` and `tallyqa-simple.json` to `results/phase3-covariates/`
+(`--run` changes the folder, `--batch-size` the detector batch, default 4).
+The `pixmo-val` calibration pool gets no covariates. Per image hash it
+records:
+
+| Field | Meaning |
+| --- | --- |
+| `det_count` | OWLv2 boxes for the query "a photo of {singular noun phrase}" with score at least 0.2, after NMS at IoU 0.5 |
+| `item_area` | Median kept box area over the image area; `null` without a box |
+| `total_area` | Share of a 256 by 256 grid covered by the kept boxes |
+| `n_objects` | Boxes with objectness at least 0.3 after NMS, whatever the query |
+| `mean_gradient`, `jpeg_bpp` | Sobel gradient and JPEG bits per pixel at a longer side of 512 |
+
+The detector fields are keyed by score threshold: `0.2` decides, `0.1` and
+`0.3` are the sensitivity analysis. `instrument` holds Spearman(`det_count`,
+N): below 0.50 the detector is not a valid instrument on that benchmark, so
+T4 is "not assessable" there and counts as not passed.
+
 Licenses: MetaCLIP weights are CC-BY-NC-4.0 and DFN weights are under the
 Apple AMLR license (research use only); the PixMo and TallyQA mirrors declare
 no license. The repository commits only result JSON derived from them.

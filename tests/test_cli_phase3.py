@@ -4,6 +4,8 @@ import argparse
 import json
 from pathlib import Path
 import subprocess
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -171,3 +173,103 @@ def test_fetch_without_options_keeps_fetching_only_the_counts(
     body = json.loads(Path("results/fetch/fetch.json").read_text("utf-8"))
     assert calls == ["counts"]
     assert set(body["metrics"]) == {"assets", "total_bytes"}
+
+
+def _stub_covariates(
+    monkeypatch: pytest.MonkeyPatch, calls: list[tuple[str, object]]
+) -> None:
+    benchmarks = {
+        key: SimpleNamespace(key=key, paths=(Path(f"{key}.parquet"),))
+        for key in phase3_pipeline.BENCHMARKS
+    }
+
+    class Detector:
+        def __init__(self, device: str) -> None:
+            calls.append(("device", device))
+
+    def compute(benchmark: Any, detector: Any, *, batch_size: int) -> Any:
+        calls.append((benchmark.key, batch_size))
+        return {"benchmark": benchmark.key, "instrument": {"valid": True}}
+
+    monkeypatch.setattr(phase3_pipeline, "load_benchmarks", lambda: benchmarks)
+    monkeypatch.setattr(cli.covariates, "OwlDetector", Detector)
+    monkeypatch.setattr(phase3_pipeline, "compute_covariates", compute)
+
+
+def test_covariates_writes_one_step_per_benchmark(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[tuple[str, object]] = []
+    _stub_covariates(monkeypatch, calls)
+
+    assert cli.main(["covariates", "--device", "cuda:1"]) == 0
+
+    assert calls == [
+        ("device", "cuda:1"),
+        ("countbench", 4),
+        ("pixmo-test", 4),
+        ("tallyqa-simple", 4),
+    ]
+    folder = Path("results/phase3-covariates")
+    assert sorted(path.name for path in folder.iterdir()) == [
+        "countbench.json",
+        "pixmo-test.json",
+        "summary.md",
+        "tallyqa-simple.json",
+    ]
+    body = json.loads((folder / "pixmo-test.json").read_text("utf-8"))
+    assert body["metrics"] == {
+        "benchmark": "pixmo-test",
+        "instrument": {"valid": True},
+    }
+    assert body["inputs"]["device"] == "cuda:1"
+    assert body["inputs"]["batch_size"] == 4
+    assert body["inputs"]["detector"] == {
+        "repo_id": "google/owlv2-base-patch16-ensemble",
+        "revision": "cfd3195ba4ea9592eec887ded089f4c08eff231d",
+    }
+    assert body["inputs"]["shards"] == ["pixmo-test.parquet"]
+
+
+def test_covariates_takes_run_and_batch_size(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[tuple[str, object]] = []
+    _stub_covariates(monkeypatch, calls)
+
+    assert cli.main(["covariates", "--run", "cov-b", "--batch-size", "2"]) == 0
+
+    assert calls[0] == ("device", "cpu")
+    assert {size for _, size in calls[1:]} == {2}
+    assert Path("results/cov-b/tallyqa-simple.json").is_file()
+
+
+def test_covariates_stops_on_a_failed_integrity_gate(
+    workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def fail() -> None:
+        raise ValueError("pixmo-test: 463 mirror rows, expected 464")
+
+    monkeypatch.setattr(phase3_pipeline, "load_benchmarks", fail)
+
+    assert cli.main(["covariates"]) == 1
+
+    assert capsys.readouterr().err == (
+        "clipfam covariates: pixmo-test: 463 mirror rows, expected 464\n"
+    )
+    assert not Path("results/phase3-covariates").exists()
+
+
+def test_covariates_help_documents_its_options(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit):
+        cli.main(["covariates", "--help"])
+
+    text = capsys.readouterr().out
+    for option in ("--device", "--run", "--batch-size", "phase3-covariates"):
+        assert option in text
+    assert "--seed" not in text
+    assert "--model" not in text

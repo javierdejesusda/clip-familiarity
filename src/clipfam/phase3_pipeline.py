@@ -10,18 +10,33 @@ arguments and call the functions here.
 from collections.abc import Mapping
 from collections.abc import Sequence
 import dataclasses
+import io
+import math
 from pathlib import Path
+from typing import Protocol
 
+from PIL import Image
 from pyarrow import parquet
 
+from clipfam import covariates
 from clipfam import fetch
 from clipfam import phase3_registry
 from clipfam import realbench
+from clipfam.analysis import confounds
+from clipfam.analysis import phase3_decision
 
+RUN = "phase3"
+"""Default run name of the phase3 command."""
+COVARIATES_RUN = "phase3-covariates"
+"""Default run name of the covariates command, read by phase3."""
 PIXMO_EXPECTED_ROWS: Mapping[str, int] = {"pixmo-test": 464, "pixmo-val": 501}
 """Mirror rows per PixMo split that must match the official table (L4)."""
 BENCHMARKS = ("countbench", "pixmo-test", "pixmo-val", "tallyqa-simple")
 """Every benchmark the study reads, in scan order."""
+COVARIATE_BENCHMARKS = ("countbench", "pixmo-test", "tallyqa-simple")
+"""Benchmarks that get detector covariates; pixmo-val is only a pool."""
+DET_SCORE_SENSITIVITY = (0.1, 0.3)
+"""Detector thresholds of the T4 sensitivity analysis (memo R3 item 2)."""
 _OFFICIAL = "pixmo-official"
 _IDENTITY_COLUMNS = ["image_sha256", "count", "label"]
 
@@ -100,6 +115,36 @@ class Benchmark:
     paths: tuple[Path, ...]
     scan: realbench.BenchmarkScan
     integrity: dict[str, object]
+
+    def limited(self, max_images: int) -> "Benchmark":
+        """Keeps the items of about `max_images` images, spread over counts.
+
+        For smoke runs only: the first ceil(max_images / |K|) images of each
+        count, by the count of their first item, in scan order.
+
+        Args:
+            max_images: Approximate number of images to keep.
+
+        Returns:
+            A benchmark with the same paths and a reduced scan.
+        """
+        counts = phase3_registry.CANDIDATE_COUNTS[self.key]
+        per_count = math.ceil(max_images / len(counts))
+        first: dict[str, int] = {}
+        for item in self.scan.items:
+            first.setdefault(item.image_sha256, item.count)
+        kept: set[str] = set()
+        taken = dict.fromkeys(counts, 0)
+        for image, count in first.items():
+            if taken[count] < per_count:
+                taken[count] += 1
+                kept.add(image)
+        items = tuple(
+            item for item in self.scan.items if item.image_sha256 in kept
+        )
+        return dataclasses.replace(
+            self, scan=dataclasses.replace(self.scan, items=items)
+        )
 
 
 def load_benchmarks() -> dict[str, Benchmark]:
@@ -193,3 +238,137 @@ def fetch_phase3() -> FetchResult:
     assets[_OFFICIAL] = phase3_registry.fetch_dataset_files(_OFFICIAL)
     integrity = {key: item.integrity for key, item in benchmarks.items()}
     return FetchResult(assets, integrity)
+
+
+class Detector(Protocol):
+    """The detector interface of `covariates.OwlDetector`."""
+
+    def detect(
+        self,
+        images: Sequence[Image.Image],
+        queries: Sequence[str],
+        *,
+        batch_size: int = 8,
+    ) -> list[covariates.RawDetections]:
+        """Returns raw detections, one per image and query."""
+        ...
+
+
+def _thresholds() -> tuple[float, ...]:
+    return (phase3_decision.DET_SCORE, *DET_SCORE_SENSITIVITY)
+
+
+_Covariates = dict[str, dict[str, object]]
+"""Detector covariates of one item, keyed by score threshold."""
+
+
+def _summaries(raw: covariates.RawDetections) -> _Covariates:
+    return {
+        str(threshold): dataclasses.asdict(
+            covariates.summarize_detections(
+                raw,
+                det_score=threshold,
+                nms_iou=phase3_decision.NMS_IOU,
+                objectness=phase3_decision.OBJECTNESS,
+            )
+        )
+        for threshold in _thresholds()
+    }
+
+
+def compute_covariates(
+    benchmark: Benchmark, detector: Detector, *, batch_size: int
+) -> dict[str, object]:
+    """Computes the detector covariates and image statistics of one benchmark.
+
+    Each item is queried once with "a photo of {singular noun phrase}" and
+    summarized at DET_SCORE and at each DET_SCORE_SENSITIVITY threshold.
+    The instrument check uses DET_SCORE.
+
+    Args:
+        benchmark: A scanned benchmark.
+        detector: The OWLv2 detector or a compatible stub.
+        batch_size: Images per detector forward pass.
+
+    Returns:
+        Metrics keyed by image hash, with the scan summary, the settings and
+        the instrument check.
+
+    Raises:
+        ValueError: An item's image is absent from the shards.
+    """
+    by_image: dict[str, list[str]] = {}
+    for item in benchmark.scan.items:
+        by_image.setdefault(item.image_sha256, []).append(item.noun_phrase)
+    queries: dict[str, str] = {}
+    images: dict[str, dict[str, object]] = {}
+    found: dict[str, dict[str, _Covariates]] = {}
+    pending: list[tuple[str, str, Image.Image, str]] = []
+    det_count: dict[tuple[str, str], int] = {}
+
+    def flush() -> None:
+        raw = detector.detect(
+            [entry[2] for entry in pending],
+            [entry[3] for entry in pending],
+            batch_size=batch_size,
+        )
+        for (sha, phrase, _, _), result in zip(pending, raw, strict=True):
+            found[sha][phrase] = _summaries(result)
+            det_count[sha, phrase] = covariates.summarize_detections(
+                result,
+                det_score=phase3_decision.DET_SCORE,
+                nms_iou=phase3_decision.NMS_IOU,
+                objectness=phase3_decision.OBJECTNESS,
+            ).det_count
+        pending.clear()
+
+    for sha, data in realbench.iter_images(
+        benchmark.paths, benchmark.key, wanted=set(by_image)
+    ):
+        with Image.open(io.BytesIO(data)) as decoded:
+            image = decoded.convert("RGB")
+        statistics = covariates.image_statistics(image)
+        found[sha] = {}
+        images[sha] = {
+            **dataclasses.asdict(statistics),
+            "items": found[sha],
+        }
+        for phrase in by_image[sha]:
+            if phrase not in queries:
+                queries[phrase] = covariates.detector_query(
+                    realbench.singular_phrase(phrase)
+                )
+            pending.append((sha, phrase, image, queries[phrase]))
+            if len(pending) >= batch_size:
+                flush()
+    if pending:
+        flush()
+    missing = [sha for sha in by_image if sha not in images]
+    if missing:
+        raise ValueError(
+            f"{len(missing)} images of {benchmark.key} are absent from its "
+            f"shards (first: {missing[0]})"
+        )
+    instrument = confounds.instrument_check(
+        [
+            det_count[item.image_sha256, item.noun_phrase]
+            for item in benchmark.scan.items
+        ],
+        [item.count for item in benchmark.scan.items],
+        min_rho=phase3_decision.INSTRUMENT_MIN_RHO,
+    )
+    return {
+        "benchmark": benchmark.key,
+        "scan": benchmark.scan.summary(),
+        "settings": {
+            "det_score": phase3_decision.DET_SCORE,
+            "nms_iou": phase3_decision.NMS_IOU,
+            "objectness": phase3_decision.OBJECTNESS,
+            "det_score_sensitivity": list(DET_SCORE_SENSITIVITY),
+        },
+        "instrument": dataclasses.asdict(instrument),
+        "n_images": len(images),
+        "n_items": len(benchmark.scan.items),
+        "queries": dict(sorted(queries.items())),
+        "images": {sha: images[sha] for sha in by_image},
+    }

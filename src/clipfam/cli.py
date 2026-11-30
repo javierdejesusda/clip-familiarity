@@ -30,6 +30,7 @@ import torch
 from clipfam import captions
 from clipfam import concepts
 from clipfam import countbench as countbench_data
+from clipfam import covariates
 from clipfam import dotarrays
 from clipfam import embed
 from clipfam import features
@@ -38,6 +39,7 @@ from clipfam import figures
 from clipfam import letitwag
 from clipfam import models
 from clipfam import phase3_pipeline
+from clipfam import phase3_registry
 from clipfam import report
 from clipfam.analysis import _arrays
 from clipfam.analysis import controls
@@ -83,6 +85,8 @@ _FIGURES_DIR = Path("reports/figures")
 _PRIMARY_MAX_N = max(dotarrays.PRIMARY_N_VALUES)
 _CACHE_VERSION = 2
 """Bump whenever embed or models.load_model changes embedding computation."""
+_DETECTOR_BATCH = 4
+"""OWLv2 images per forward pass, about 4 GB of GPU memory (memo 8)."""
 
 
 def _run_name(value: str) -> str:
@@ -310,6 +314,29 @@ def _parser() -> argparse.ArgumentParser:
         type=Path,
         default=_FIGURES_DIR,
         help="Output directory for PNG and PDF figures (default: %(default)s).",
+    )
+    description = (
+        "Compute the OWLv2 detector covariates and image statistics of the "
+        "Phase 3 benchmarks."
+    )
+    step = commands.add_parser(
+        "covariates", help=description, description=description
+    )
+    step.add_argument(
+        "--run",
+        type=_run_name,
+        default=phase3_pipeline.COVARIATES_RUN,
+        help="Result directory name (default: %(default)s).",
+    )
+    step.add_argument(
+        "--device",
+        default="cpu",
+        help="Torch device, for example cpu, cuda or cuda:0.",
+    )
+    step.add_argument(
+        "--batch-size",
+        type=_positive_int,
+        help=f"Override the detector batch size (default: {_DETECTOR_BATCH}).",
     )
     return parser
 
@@ -1947,6 +1974,35 @@ def _reusable(
     )
 
 
+def _covariates(args: argparse.Namespace) -> None:
+    benchmarks = phase3_pipeline.load_benchmarks()
+    detector = covariates.OwlDetector(args.device)
+    batch_size = args.batch_size or _DETECTOR_BATCH
+    pin = phase3_registry.DETECTOR_FILES[0]
+    for key in phase3_pipeline.COVARIATE_BENCHMARKS:
+        benchmark = benchmarks[key]
+        _LOG.info("Computing covariates of %s", key)
+        metrics = phase3_pipeline.compute_covariates(
+            benchmark, detector, batch_size=batch_size
+        )
+        path = report.write_step(
+            args.results_dir,
+            args.run,
+            key,
+            metrics,
+            inputs={
+                "device": args.device,
+                "batch_size": batch_size,
+                "detector": {"repo_id": pin.repo_id, "revision": pin.revision},
+                "shards": [path.name for path in benchmark.paths],
+            },
+            model_spec=None,
+            count_kind=None,
+            seeds={},
+        )
+        _LOG.info("Wrote %s", path)
+
+
 def _write_stimuli(args: argparse.Namespace) -> None:
     out: Path = args.out
     out.mkdir(parents=True, exist_ok=True)
@@ -2010,6 +2066,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             decision = _countbench(args)
         elif args.command == "diagnostics":
             _diagnostics(args)
+        elif args.command == "covariates":
+            _covariates(args)
         else:
             decision = _Run(args, models.MODEL_SPECS[args.model]).run()
         report.write_summary(args.results_dir, args.run, decision)

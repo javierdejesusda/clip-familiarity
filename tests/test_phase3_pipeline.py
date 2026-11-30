@@ -1,16 +1,23 @@
 """Tests the Phase 3 orchestration on tiny local fixtures and stub towers."""
 
+import io
 import pathlib
+from types import SimpleNamespace
 from typing import Any
 
+import numpy as np
+from PIL import Image
 import pyarrow as pa
 from pyarrow import parquet
 import pytest
 
+from clipfam import covariates
+from clipfam import features
 from clipfam import fetch
 from clipfam import phase3_pipeline
 from clipfam import phase3_registry as p3
 from clipfam import realbench
+from clipfam.analysis import phase3_decision
 
 _IMAGE = pa.struct([("bytes", pa.binary()), ("path", pa.string())])
 
@@ -311,3 +318,160 @@ def test_fetch_phase3_fetches_new_weights_detector_and_benchmarks(
     )
     assert result.integrity["pixmo-test"] == {"rows": 464, "matched": 464}
     assert result.integrity["tallyqa-simple"]["rows_considered"] == 22_262
+
+
+@pytest.fixture
+def wordnet(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Replaces WordNet with a small morphy table."""
+    table = {"dogs": "dog", "cars": "car"}
+    monkeypatch.setattr(
+        features,
+        "_load_wordnet",
+        lambda data_dir: SimpleNamespace(
+            morphy=lambda token, pos: table.get(token)
+        ),
+    )
+
+
+def _png(count: int, shade: int) -> bytes:
+    """A small PNG whose red channel encodes the count for the stub."""
+    buffer = io.BytesIO()
+    Image.new("RGB", (16, 12), (count * 20, shade, 0)).save(buffer, "PNG")
+    return buffer.getvalue()
+
+
+def _pixmo_benchmark(
+    tmp_path: pathlib.Path, rows: list[tuple[int, str]]
+) -> phase3_pipeline.Benchmark:
+    mirror_rows = []
+    for index, (count, label) in enumerate(rows):
+        data = _png(count, index)
+        mirror_rows.append((data, _sha(data), count, label))
+    path = _mirror(tmp_path / "pixmo.parquet", mirror_rows)
+    scan = realbench.scan_pixmo([path], "pixmo-test")
+    return phase3_pipeline.Benchmark("pixmo-test", (path,), scan, {})
+
+
+class _StubDetector:
+    """Returns N boxes at score 0.9 and one at 0.15 for an image of N."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[list[str], int]] = []
+
+    def detect(
+        self,
+        images: list[Image.Image],
+        queries: list[str],
+        *,
+        batch_size: int = 8,
+    ) -> list[covariates.RawDetections]:
+        self.calls.append((list(queries), batch_size))
+        results = []
+        for image in images:
+            count = image.getpixel((0, 0))[0] // 20
+            boxes = [[i * 1.5, 0.0, i * 1.5 + 1.0, 2.0] for i in range(count)]
+            boxes.append([0.0, 6.0, 4.0, 10.0])
+            scores = [0.9] * count + [0.15]
+            results.append(
+                covariates.RawDetections(
+                    scores=np.array(scores),
+                    boxes=np.array(boxes),
+                    objectness_logits=np.full(count + 1, 5.0),
+                    width=image.width,
+                    height=image.height,
+                )
+            )
+        return results
+
+
+def test_compute_covariates_writes_every_item_at_each_detector_threshold(
+    tmp_path: pathlib.Path, wordnet: None
+) -> None:
+    rows = [(2, "dogs"), (3, "dogs"), (5, "people"), (7, "dogs/cars")]
+    benchmark = _pixmo_benchmark(tmp_path, rows)
+    detector = _StubDetector()
+
+    result = phase3_pipeline.compute_covariates(
+        benchmark, detector, batch_size=3
+    )
+
+    assert [len(queries) for queries, _ in detector.calls] == [3, 1]
+    assert {size for _, size in detector.calls} == {3}
+    assert [q for queries, _ in detector.calls for q in queries] == [
+        "a photo of dog",
+        "a photo of dog",
+        "a photo of person",
+        "a photo of dogs or car",
+    ]
+    assert result["benchmark"] == "pixmo-test"
+    assert result["scan"] == benchmark.scan.summary()
+    assert result["settings"] == {
+        "det_score": phase3_decision.DET_SCORE,
+        "nms_iou": phase3_decision.NMS_IOU,
+        "objectness": phase3_decision.OBJECTNESS,
+        "det_score_sensitivity": [0.1, 0.3],
+    }
+    images = result["images"]
+    assert list(images) == [item.image_sha256 for item in benchmark.scan.items]
+    for item in benchmark.scan.items:
+        entry = images[item.image_sha256]
+        assert set(entry) == {"mean_gradient", "jpeg_bpp", "items"}
+        by_threshold = entry["items"][item.noun_phrase]
+        assert list(by_threshold) == ["0.2", "0.1", "0.3"]
+        assert by_threshold["0.2"]["det_count"] == item.count
+        assert by_threshold["0.3"]["det_count"] == item.count
+        assert by_threshold["0.1"]["det_count"] == item.count + 1
+        assert by_threshold["0.2"]["n_objects"] == item.count + 1
+    assert result["queries"] == {
+        "dogs": "a photo of dog",
+        "dogs or cars": "a photo of dogs or car",
+        "people": "a photo of person",
+    }
+    assert result["instrument"]["spearman"] == pytest.approx(1.0)
+    assert result["instrument"]["valid"] is True
+    assert result["instrument"]["exact_match"] == 1.0
+
+
+def test_compute_covariates_fails_when_an_item_image_is_missing(
+    tmp_path: pathlib.Path, wordnet: None
+) -> None:
+    benchmark = _pixmo_benchmark(tmp_path, [(2, "dogs"), (3, "dogs")])
+    missing = p3.CountItem("0" * 64, "dogs", 4, "dogs", "pixmo-test")
+    scan = benchmark.scan
+    broken = phase3_pipeline.Benchmark(
+        "pixmo-test",
+        benchmark.paths,
+        realbench.BenchmarkScan(
+            scan.benchmark,
+            (*scan.items, missing),
+            scan.rows_read,
+            scan.rows_considered,
+            scan.dropped,
+            scan.rows_merged,
+            scan.rows_conflicting,
+            scan.hash_mismatches,
+        ),
+        {},
+    )
+
+    with pytest.raises(ValueError, match="1 images of pixmo-test"):
+        phase3_pipeline.compute_covariates(
+            broken, _StubDetector(), batch_size=4
+        )
+
+
+def test_limited_keeps_the_first_images_of_each_count(
+    tmp_path: pathlib.Path,
+) -> None:
+    rows = [(2, "dogs")] * 4 + [(3, "dogs")] * 4
+    benchmark = _pixmo_benchmark(tmp_path, rows)
+
+    limited = benchmark.limited(18)
+
+    kept = [item.count for item in limited.scan.items]
+    assert kept == [2, 2, 3, 3]
+    assert limited.scan.items == tuple(
+        item
+        for item in benchmark.scan.items
+        if item.image_sha256 in {i.image_sha256 for i in limited.scan.items}
+    )
