@@ -450,6 +450,75 @@ def test_iter_images_yields_each_wanted_image_once_in_order(
     ]
 
 
+def test_tallyqa_question_ends_at_the_first_question_mark() -> None:
+    messages = _messages("How many dogs?\nReply briefly.")
+    question = realbench.tallyqa_question(messages)
+    assert question == "How many dogs?"
+    assert realbench.noun_phrase(question) == ("dogs", None)
+
+
+def test_tallyqa_question_matches_the_role_case_insensitively() -> None:
+    messages = json.dumps(
+        [
+            {"role": "System", "content": "Answer with a number."},
+            {"role": "USER", "content": "How many cats?"},
+        ]
+    )
+    assert realbench.tallyqa_question(messages) == "How many cats?"
+
+
+def _scan(considered: int, dropped: int) -> realbench.BenchmarkScan:
+    return realbench.BenchmarkScan(
+        "tallyqa-simple",
+        (),
+        considered,
+        considered,
+        (("not_how_many", dropped),),
+        0,
+        0,
+        (),
+    )
+
+
+def test_verify_tallyqa_scan_accepts_the_expected_rows() -> None:
+    assert realbench.TALLYQA_EXPECTED_CONSIDERED == 22_262
+    assert realbench.TALLYQA_MIN_RETENTION == 0.93
+    realbench.verify_tallyqa_scan(_scan(22_262, 0))
+    realbench.verify_tallyqa_scan(_scan(22_262, 1_558))
+
+
+def test_verify_tallyqa_scan_rejects_a_different_row_count() -> None:
+    with pytest.raises(ValueError, match=r"considered 22261, expected 22262"):
+        realbench.verify_tallyqa_scan(_scan(22_261, 0))
+
+
+def test_verify_tallyqa_scan_rejects_low_retention() -> None:
+    with pytest.raises(ValueError, match=r"retention 0\.9200 is below 0\.93"):
+        realbench.verify_tallyqa_scan(_scan(22_262, 1_782))
+
+
+def test_iter_images_skips_unwanted_rows_before_validating_them(
+    tmp_path: pathlib.Path,
+) -> None:
+    path = tmp_path / "two.parquet"
+    rows = [
+        [{"bytes": b"a", "path": None}],
+        [{"bytes": b"x", "path": None}, {"bytes": b"y", "path": None}],
+        [{"bytes": b"c", "path": None}],
+    ]
+    parquet.write_table(
+        pa.table({"media": pa.array(rows, pa.list_(_IMAGE))}),
+        path,
+        row_group_size=1,
+    )
+    wanted = {_sha(b"a"), _sha(b"c")}
+    assert list(
+        realbench.iter_images([path], "tallyqa-simple", wanted=wanted)
+    ) == [(_sha(b"a"), b"a"), (_sha(b"c"), b"c")]
+    with pytest.raises(ValueError, match="exactly one"):
+        list(realbench.iter_images([path], "tallyqa-simple"))
+
+
 def test_tallyqa_rows_need_exactly_one_embedded_image(
     tmp_path: pathlib.Path, wordnet_dirs: list[pathlib.Path]
 ) -> None:

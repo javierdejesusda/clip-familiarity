@@ -1,11 +1,13 @@
 """Streams the Phase 3 real counting benchmarks and builds their prompts.
 
-Each benchmark is read in two streaming passes, never a whole shard at once.
-A scan (`scan_countbench`, `scan_pixmo`, `scan_tallyqa`) turns the rows into
-`phase3_registry.CountItem` objects and keeps no image bytes; `iter_images`
-then yields each distinct image once, with its SHA-256 identity, so items
-that share an image share one embedding. The noun-phrase rule, the singular
-form and the prompt texts follow sections 3.2 and 3.3 of the Phase 3 design.
+Each benchmark is read in two streaming passes with pyarrow `iter_batches`,
+which decodes one row group at a time, so memory is bounded by the largest
+row group, not by the shard. A scan (`scan_countbench`, `scan_pixmo`,
+`scan_tallyqa`) turns the rows into `phase3_registry.CountItem` objects and
+keeps no image bytes; `iter_images` then yields each distinct image once,
+with its SHA-256 identity, so items that share an image share one
+embedding. The noun-phrase rule, the singular form and the prompt texts
+follow sections 3.2 and 3.3 of the Phase 3 design.
 
 Item order is deterministic: shards in the order given (pass them in the
 order of `phase3_registry.PHASE3_DATASET_FILES`), then rows in shard order;
@@ -96,6 +98,17 @@ TALLYQA_MESSAGES_COLUMN = "messages"
 """Chat-style string holding the question; its layout is not verified."""
 TALLYQA_ANSWER_COLUMN = "answer"
 TALLYQA_SIMPLE_COLUMN = "is_simple"
+TALLYQA_EXPECTED_CONSIDERED = 22_262
+"""Simple TallyQA questions with an answer in 1..10 (design section 2.1).
+
+A data-integrity gate for the mirror, not an analysis threshold.
+"""
+TALLYQA_MIN_RETENTION = 0.93
+"""Lowest share of those questions the rule may drop to (sections 2.1, 11).
+
+A data-integrity gate for the question extraction, not an analysis
+threshold.
+"""
 
 _IMAGE_COLUMNS = {
     "countbench": COUNTBENCH_IMAGE_COLUMN,
@@ -262,10 +275,11 @@ def tallyqa_question(messages: str) -> str:
     """Extracts the question from a TallyQA mirror `messages` value.
 
     The layout is not verified. A JSON list of turns is read from its first
-    user turn (role or "from" equal to user or human), else its first turn;
-    the turn text is its "content" or "value", or the joined "text" parts of
-    a list. A value that is not JSON is used as it is. Markup such as
-    "<image>" is removed.
+    user turn (role or "from" equal to user or human, ignoring case), else
+    its first turn; the turn text is its "content" or "value", or the joined
+    "text" parts of a list. A value that is not JSON is used as it is.
+    Markup such as "<image>" is removed, and the text ends at its first "?"
+    (kept), the end of the question, so trailing instructions are cut.
 
     Args:
         messages: Raw value of TALLYQA_MESSAGES_COLUMN.
@@ -282,7 +296,8 @@ def tallyqa_question(messages: str) -> str:
         users = [
             turn
             for turn in turns
-            if turn.get("role", turn.get("from")) in _USER_ROLES
+            if str(turn.get("role", turn.get("from", ""))).lower()
+            in _USER_ROLES
         ]
         turn = (users or turns or [{}])[0]
         decoded = turn.get("content", turn.get("value", ""))
@@ -292,7 +307,33 @@ def tallyqa_question(messages: str) -> str:
             for part in decoded
             if isinstance(part, dict) and "text" in part
         )
-    return _PLACEHOLDER.sub(" ", str(decoded)).strip()
+    text = _PLACEHOLDER.sub(" ", str(decoded))
+    question, mark, _ = text.partition("?")
+    return (question + mark).strip()
+
+
+def verify_tallyqa_scan(scan: BenchmarkScan) -> None:
+    """Checks a TallyQA scan against the row facts of the design.
+
+    Args:
+        scan: Result of `scan_tallyqa` over all pinned shards.
+
+    Raises:
+        ValueError: `rows_considered` differs from
+            TALLYQA_EXPECTED_CONSIDERED, or retention is below
+            TALLYQA_MIN_RETENTION, which means the shards or the question
+            extraction do not match the mirror the design read.
+    """
+    if scan.rows_considered != TALLYQA_EXPECTED_CONSIDERED:
+        raise ValueError(
+            f"TallyQA rows considered {scan.rows_considered}, expected "
+            f"{TALLYQA_EXPECTED_CONSIDERED}"
+        )
+    if scan.retention < TALLYQA_MIN_RETENTION:
+        raise ValueError(
+            f"TallyQA retention {scan.retention:.4f} is below "
+            f"{TALLYQA_MIN_RETENTION}"
+        )
 
 
 def _check_batch_size(batch_size: int) -> None:
@@ -315,15 +356,20 @@ def _iter_rows(
                 yield from zip(*values, strict=True)
 
 
-def _image_bytes(value: Any) -> bytes:
+def _first_image_bytes(value: Any) -> bytes | None:
     if isinstance(value, list):
-        if len(value) != 1:
-            raise ValueError(
-                f"Row must embed exactly one image, found {len(value)}"
-            )
-        value = value[0]
+        value = value[0] if value else None
     payload = value.get("bytes") if isinstance(value, dict) else None
-    if not isinstance(payload, bytes):
+    return payload if isinstance(payload, bytes) else None
+
+
+def _image_bytes(value: Any) -> bytes:
+    if isinstance(value, list) and len(value) != 1:
+        raise ValueError(
+            f"Row must embed exactly one image, found {len(value)}"
+        )
+    payload = _first_image_bytes(value)
+    if payload is None:
         raise ValueError("Parquet image is missing embedded bytes")
     return payload
 
@@ -550,24 +596,26 @@ def iter_images(
     Args:
         paths: Local shards of the benchmark, in pinned order.
         benchmark: Benchmark key; selects the image column.
-        wanted: Image hashes to yield; None yields every image.
+        wanted: Image hashes to yield; None yields every image. Rows whose
+            first image is not wanted are skipped before validation.
         batch_size: Rows per Arrow batch.
 
     Yields:
         `(image_sha256, image_bytes)` in first-occurrence order.
 
     Raises:
-        ValueError: Unknown benchmark key, invalid batch size, or a row
-            without exactly one embedded image.
+        ValueError: Unknown benchmark key, invalid batch size, or a wanted
+            row without exactly one embedded image.
     """
     if benchmark not in _IMAGE_COLUMNS:
         raise ValueError(f"Unknown benchmark: {benchmark}")
     seen: set[str] = set()
     for (image,) in _iter_rows(paths, (_IMAGE_COLUMNS[benchmark],), batch_size):
-        payload = _image_bytes(image)
-        digest = phase3_registry.image_sha256(payload)
+        first = _first_image_bytes(image)
+        digest = "" if first is None else phase3_registry.image_sha256(first)
         if digest in seen or (wanted is not None and digest not in wanted):
             continue
+        payload = _image_bytes(image)
         seen.add(digest)
         yield digest, payload
 
