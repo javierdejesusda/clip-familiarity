@@ -40,7 +40,8 @@ class RealTransfer:
         permuted_text_q95: 95th percentile of |rho| for permuted text refits.
         covariance_q95: 95th percentile of |rho| for Gaussian text refits.
         plural_rho: Pooled Spearman of the bare plural direction on images.
-        image_reader_rho: 5-fold stratified CV upper-bound image reader.
+        image_reader_rho: 5-fold stratified CV image reader fit with the
+            same method (a reference, not an upper bound).
         tau: Transfer ratio rho / image_reader_rho.
     """
 
