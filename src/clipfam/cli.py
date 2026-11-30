@@ -37,6 +37,7 @@ from clipfam import fetch
 from clipfam import figures
 from clipfam import letitwag
 from clipfam import models
+from clipfam import phase3_pipeline
 from clipfam import report
 from clipfam.analysis import _arrays
 from clipfam.analysis import controls
@@ -268,6 +269,14 @@ def _parser() -> argparse.ArgumentParser:
                 action="store_true",
                 help="Fetch the pinned CountBenchQA parquet shard.",
             )
+            step.add_argument(
+                "--phase3",
+                action="store_true",
+                help=(
+                    "Fetch the Phase 3 checkpoints, detector and benchmarks, "
+                    "then run their integrity gates."
+                ),
+            )
     description = "Write the number axis image stimuli and their manifest."
     step = commands.add_parser(
         "stimuli", help=description, description=description
@@ -354,6 +363,7 @@ def _fetch_inputs(args: argparse.Namespace) -> None:
             or args.number
             or args.replication
             or args.countbench
+            or args.phase3
         )
     ):
         _LOG.info("Fetching pinned counts")
@@ -393,6 +403,14 @@ def _fetch_inputs(args: argparse.Namespace) -> None:
         if args.all or enabled:
             _LOG.info("Fetching %s", dataset)
             result[dataset] = _files(fetch.fetch_image_shards(dataset))
+    metrics: dict[str, object] = {}
+    if args.phase3:
+        _LOG.info("Fetching the Phase 3 inputs and running their gates")
+        phase3 = phase3_pipeline.fetch_phase3()
+        result.update(
+            (name, _files(paths)) for name, paths in phase3.assets.items()
+        )
+        metrics["phase3_integrity"] = phase3.integrity
     _write(
         args,
         "fetch",
@@ -401,6 +419,7 @@ def _fetch_inputs(args: argparse.Namespace) -> None:
             "total_bytes": sum(
                 file["bytes"] for files in result.values() for file in files
             ),
+            **metrics,
         },
         {"counts_revision": fetch.COUNTS_REVISION, "selected": list(result)},
     )

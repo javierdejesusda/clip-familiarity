@@ -216,6 +216,40 @@ ten checkpoints). `figures` reads `results/number/`,
 `results/diagnostics/` (override with `--results`) and writes no `results/`
 step.
 
+## Phase 3: number-axis generalization
+
+Phase 3 asks whether the frozen caption direction still ranks object counts
+on two new real-image benchmarks (`pixmo-test`, `tallyqa-simple`) across 18
+checkpoints in 7 lineages, and whether a calibration that reads no test-set
+statistic turns that ranking into better counting. Its rule and constants
+live in `src/clipfam/analysis/phase3_decision.py`, committed before any new
+data was fetched. CountBenchQA is a development set here: it is reported,
+never decided on.
+
+```bash
+uv run --no-sync clipfam fetch --phase3
+```
+
+`fetch --phase3` downloads, cache-first, the eight new checkpoints (SigLIP 2,
+MetaCLIP, DFN, EVA-02), the CounterCurate pair (exploratory), the OWLv2 base
+detector, the PixMo-Count mirror (test and validation), five TallyQA shards,
+the official PixMo table and the CountBenchQA shard, about 18 GB in all. It
+then runs two integrity gates and stops with an error, before any embedding,
+when either fails:
+
+| Gate | Requirement |
+| --- | --- |
+| PixMo | All 464 test and 501 validation mirror rows match a row of the official `allenai/pixmo-count` table on `image_sha256`, `count` and `label`, with no duplicates. Only those three columns are read. |
+| TallyQA | The scan considers exactly 22,262 simple questions with an answer in 1..10, and the noun-phrase rule keeps at least 93 percent of them. |
+
+`fetch.json` lists the files under `assets` and the gate results under
+`phase3_integrity`. The ten earlier checkpoints come from `fetch --number`,
+`fetch --replication` and `fetch --weights --model all`.
+
+Licenses: MetaCLIP weights are CC-BY-NC-4.0 and DFN weights are under the
+Apple AMLR license (research use only); the PixMo and TallyQA mirrors declare
+no license. The repository commits only result JSON derived from them.
+
 ## Storage and time
 
 The full input set is about 11 GB: 0.4 MB of count and class-list files, 6.1 GB
