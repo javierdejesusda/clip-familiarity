@@ -35,7 +35,7 @@ What the numbers support:
   Spearman 0.72 to 0.81 in all ten checkpoints. In every model this clears
   the random, permuted-text and covariance-matched null directions. It is
   also 0.95 to 1.02 times a ridge probe trained on the photographs with
-  5-fold cross-validation. The pre-registered ratio `tau_CB` (1.10 to 1.33)
+  5-fold cross-validation. The pre-registered ratio `tau_CB` (1.11 to 1.33)
   instead divides by a weaker difference-of-means probe, so it does not mean
   the direction beats supervised training.
 - **AxisCount.** This reranks zero-shot count captions using the axis, at a
@@ -105,11 +105,13 @@ output fields of every command.
 ## Outputs
 
 - `results/<run>/summary.md` opens with the verdict and lists every failed
-  condition. `decision.json` holds the same rule evaluation.
+  condition. The rule evaluation itself is in `decision.json` (`pilot.json`
+  for the P2 pilot and `gates.json` for the gates). The diagnostics have no
+  verdict.
 - `results/<run>/<model>.json` holds the metrics, together with the seeds,
   package versions, Git SHA and whether the working tree was dirty.
-- The decision thresholds are constants in `src/clipfam/analysis/`
-  (`gates.py`, `number.py` and `countbench.py`). Each was committed before
-  the run it decides.
+- The decision thresholds are constants in `src/clipfam/report.py` (P2
+  pilot) and `src/clipfam/analysis/` (`gates.py`, `number.py` and
+  `countbench.py`). Each was committed before the run it decides.
 - `cache/<model>/` stores embeddings, so a rerun skips inference. Set
   `CLIPFAM_RESULTS_DIR` to write results somewhere else.

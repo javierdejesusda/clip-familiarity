@@ -2,7 +2,7 @@
 
 Detailed inputs, options and output fields for every `clipfam` command. The [README](../README.md) gives the overview and the run order; `clipfam <command> --help` lists each command's options.
 
-Run the commands from the repository root. On an 8 GB RTX 4070 laptop, start with the default batch sizes. If CUDA runs out of memory, add `--batch-size 32` to the affected command. Use `--device cpu` on CPU-only installs. All commands except `stimuli` and `figures` accept `--seed` and `--run`; use a new run name to keep older results when changing settings.
+Run the commands from the repository root. On an 8 GB RTX 4070 laptop, start with the default batch sizes. If CUDA runs out of memory, add `--batch-size 32` to the affected command. Use `--device cpu` on CPU-only installs. All commands except `stimuli` and `figures` accept `--run`, and all except `figures` accept `--seed`; use a new run name to keep older results when changing settings.
 
 ## P2 pilot and ladder
 
