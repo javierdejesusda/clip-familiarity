@@ -273,3 +273,175 @@ def test_covariates_help_documents_its_options(
         assert option in text
     assert "--seed" not in text
     assert "--model" not in text
+
+
+def test_top_level_help_adds_the_two_phase3_commands(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(["--help"])
+
+    assert exit_info.value.code == 0
+    text = capsys.readouterr().out
+    for command in [*_EXISTING, "covariates", "phase3"]:
+        assert command in text
+    names = list(_subcommands())
+    assert names[-2:] == ["covariates", "phase3"]
+    assert sorted(names[:-2]) == _EXISTING
+
+
+def _stub_phase3(
+    monkeypatch: pytest.MonkeyPatch, calls: list[tuple[str, object]]
+) -> None:
+    benchmarks = {
+        key: SimpleNamespace(key=key, paths=(Path(f"{key}.parquet"),))
+        for key in phase3_pipeline.BENCHMARKS
+    }
+
+    def measure(
+        encoder: Any,
+        found: Any,
+        covariates: Any,
+        *,
+        seed: int,
+        settings: phase3_pipeline.Settings,
+    ) -> dict[str, object]:
+        name = encoder._run.spec.name
+        calls.append(("measure", name))
+        assert found is benchmarks
+        assert covariates == {"pixmo-test": {"instrument": {}}}
+        assert settings == phase3_pipeline.Settings()
+        return {"model": name, "seed": seed}
+
+    monkeypatch.setattr(
+        phase3_pipeline,
+        "read_covariates",
+        lambda results_dir: {"pixmo-test": {"instrument": {}}},
+    )
+    monkeypatch.setattr(phase3_pipeline, "load_benchmarks", lambda: benchmarks)
+    monkeypatch.setattr(phase3_pipeline, "measure_model", measure)
+    monkeypatch.setattr(
+        cli.phase3_registry,
+        "fetch_model_files",
+        lambda spec: calls.append(("fetch", spec.name)) or (),
+    )
+
+
+def test_phase3_writes_the_json_of_one_checkpoint(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[tuple[str, object]] = []
+    _stub_phase3(monkeypatch, calls)
+
+    argv = [
+        "phase3",
+        "--model",
+        "b32-openai",
+        "--device",
+        "cuda",
+        "--seed",
+        "1",
+        "--run",
+        "p3-s1",
+        "--batch-size",
+        "8",
+        "--stimuli-root",
+        "stim",
+    ]
+    assert cli.main(argv) == 0
+
+    assert calls == [("measure", "b32-openai")]
+    body = json.loads(Path("results/p3-s1/b32-openai.json").read_text("utf-8"))
+    assert body["metrics"] == {"model": "b32-openai", "seed": 1}
+    assert body["seeds"] == {"seed": 1}
+    assert body["model_spec"]["name"] == "b32-openai"
+    assert body["inputs"]["device"] == "cuda"
+    assert body["inputs"]["batch_size"] == 8
+    assert body["inputs"]["stimuli_root"] == "stim"
+    assert body["inputs"]["covariates_run"] == "phase3-covariates"
+    assert body["inputs"]["shards"]["pixmo-test"] == ["pixmo-test.parquet"]
+
+
+def test_phase3_all_measures_the_decision_then_the_context_checkpoints(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[tuple[str, object]] = []
+    _stub_phase3(monkeypatch, calls)
+
+    assert cli.main(["phase3", "--model", "all", "--seed", "1"]) == 0
+
+    measured = [name for kind, name in calls if kind == "measure"]
+    assert measured == [
+        *phase3_pipeline.DECISION_MODELS,
+        *phase3_pipeline.CONTEXT_MODELS,
+    ]
+    fetched = [name for kind, name in calls if kind == "fetch"]
+    assert fetched == [
+        name
+        for name in measured
+        if name in cli.phase3_registry.PHASE3_MODEL_SPECS
+        or name in cli.phase3_registry.PHASE3_CONTEXT_SPECS
+    ]
+    assert len(list(Path("results/phase3").glob("*.json"))) == 20
+
+
+def test_phase3_stops_when_the_covariates_are_missing(
+    workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def never() -> None:
+        raise AssertionError("benchmarks must not load")
+
+    monkeypatch.setattr(phase3_pipeline, "load_benchmarks", never)
+
+    assert cli.main(["phase3", "--model", "b32-openai"]) == 1
+
+    error = capsys.readouterr().err
+    assert error.startswith("clipfam phase3: no covariates at ")
+    assert "run clipfam covariates first" in error
+    assert not Path("results/phase3/b32-openai.json").exists()
+
+
+def test_phase3_rejects_an_unknown_model() -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(["phase3", "--model", "b32-unknown"])
+
+    assert exit_info.value.code == 2
+
+
+def test_phase3_help_documents_its_options(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit):
+        cli.main(["phase3", "--help"])
+
+    text = capsys.readouterr().out
+    for option in (
+        "--model",
+        "--device",
+        "--seed",
+        "--run",
+        "--batch-size",
+        "--stimuli-root",
+        "phase3",
+    ):
+        assert option in text
+
+
+def test_phase3_encoder_refuses_stimuli_of_another_seed(
+    workspace: Path,
+) -> None:
+    folder = Path("data/stimuli-s1")
+    folder.mkdir(parents=True)
+    (folder / "manifest.jsonl").write_text(
+        json.dumps({"file": "a.png", "seed": 0}) + "\n", encoding="utf-8"
+    )
+    spec = cli.models.NUMBER_MODEL_SPECS["b32-openai"]
+    args = argparse.Namespace(
+        command="phase3", batch_size=None, seed=0, device="cpu"
+    )
+    encoder = cli._Phase3Encoder(cli._Run(args, spec), Path("data"))
+
+    with pytest.raises(ValueError, match="seed 0, expected 1"):
+        encoder.stimuli(1)

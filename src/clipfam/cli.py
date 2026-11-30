@@ -338,6 +338,59 @@ def _parser() -> argparse.ArgumentParser:
         type=_positive_int,
         help=f"Override the detector batch size (default: {_DETECTOR_BATCH}).",
     )
+
+    description = (
+        "Measure Phase 3 checkpoints on the real-image benchmarks; once all "
+        "18 decision checkpoints have run at seed 0, apply the "
+        "pre-registered decision."
+    )
+    step = commands.add_parser(
+        "phase3", help=description, description=description
+    )
+    step.add_argument(
+        "--model",
+        choices=(*phase3_pipeline.PHASE3_MODELS, "all"),
+        default="all",
+        metavar="MODEL",
+        help=(
+            "One of the 18 decision checkpoints or the two context "
+            "checkpoints, or all of them (default: %(default)s)."
+        ),
+    )
+    step.add_argument(
+        "--device",
+        default="cpu",
+        help="Torch device, for example cpu, cuda or cuda:0.",
+    )
+    step.add_argument(
+        "--seed",
+        type=_seed,
+        default=0,
+        help=(
+            "Run seed of every random stream; only seed 0 feeds the "
+            "decision (default: %(default)s)."
+        ),
+    )
+    step.add_argument(
+        "--run",
+        type=_run_name,
+        default=phase3_pipeline.RUN,
+        help="Result directory name (default: %(default)s).",
+    )
+    step.add_argument(
+        "--batch-size",
+        type=_positive_int,
+        help="Override the text and image embedding batch size.",
+    )
+    step.add_argument(
+        "--stimuli-root",
+        type=Path,
+        default=Path("data"),
+        help=(
+            "Folder that holds stimuli, stimuli-s1 and stimuli-s2 "
+            "(default: %(default)s)."
+        ),
+    )
     return parser
 
 
@@ -2003,6 +2056,106 @@ def _covariates(args: argparse.Namespace) -> None:
         _LOG.info("Wrote %s", path)
 
 
+class _Phase3Encoder:
+    """Serves one checkpoint to phase3_pipeline through the shared caches."""
+
+    def __init__(self, run: _Run, stimuli_root: Path) -> None:
+        self._run = run
+        self._root = stimuli_root
+
+    def captions(
+        self, texts: tuple[str, ...]
+    ) -> tuple[npt.NDArray[Any], npt.NDArray[Any]]:
+        cache = self._run._text_embeddings(texts, "raw")
+        return cache.arrays["raw"], cache.arrays["token_counts"]
+
+    def stimuli(self, seed: int) -> number.Images:
+        folder = self._root / ("stimuli" if seed == 0 else f"stimuli-s{seed}")
+        records = _load_stimuli(folder)
+        found = sorted({record["seed"] for record in records})
+        if found != [seed]:
+            raise ValueError(
+                f"{folder} holds stimuli of seed "
+                f"{', '.join(map(str, found))}, expected {seed}"
+            )
+        pngs = _verify_stimuli(folder, records)
+        cache = _number_image_embeddings(self._run, records, pngs)
+        return _number_images(
+            records,
+            _arrays.unit_rows(
+                np.asarray(cache.arrays["raw"], dtype=np.float64)
+            ),
+        )
+
+    def cached(
+        self,
+        prefix: str,
+        parts: tuple[object, ...],
+        build: Callable[[], _Arrays],
+    ) -> _Arrays:
+        return self._run._cached(_key(prefix, *parts), None, build).arrays
+
+    def embed_texts(self, texts: Sequence[str]) -> npt.NDArray[Any]:
+        return embed.embed_texts(
+            self._run._handle, texts, "raw", self._run.text_batch
+        )
+
+    def embed_images(self, images: Iterable[Image.Image]) -> npt.NDArray[Any]:
+        return embed.embed_images(
+            self._run._handle, images, self._run.image_batch
+        )
+
+    def logit_scale(self) -> float:
+        return float(self._run._handle.logit_scale)
+
+
+def _phase3_spec(name: str) -> models.ModelSpec:
+    return (
+        phase3_registry.PHASE3_MODEL_SPECS.get(name)
+        or phase3_registry.PHASE3_CONTEXT_SPECS.get(name)
+        or _any_number_spec(name)
+    )
+
+
+def _phase3(args: argparse.Namespace) -> None:
+    names = (
+        phase3_pipeline.PHASE3_MODELS if args.model == "all" else (args.model,)
+    )
+    found = phase3_pipeline.read_covariates(args.results_dir)
+    benchmarks = phase3_pipeline.load_benchmarks()
+    new = {
+        **phase3_registry.PHASE3_MODEL_SPECS,
+        **phase3_registry.PHASE3_CONTEXT_SPECS,
+    }
+    for name in names:
+        spec = _phase3_spec(name)
+        if name in new:
+            phase3_registry.fetch_model_files(spec)
+        _LOG.info("Measuring %s", name)
+        metrics = phase3_pipeline.measure_model(
+            _Phase3Encoder(_Run(args, spec), args.stimuli_root),
+            benchmarks,
+            found,
+            seed=args.seed,
+            settings=phase3_pipeline.Settings(),
+        )
+        _write(
+            args,
+            name,
+            metrics,
+            {
+                "batch_size": args.batch_size,
+                "stimuli_root": args.stimuli_root,
+                "covariates_run": phase3_pipeline.COVARIATES_RUN,
+                "shards": {
+                    key: [path.name for path in benchmark.paths]
+                    for key, benchmark in benchmarks.items()
+                },
+            },
+            spec,
+        )
+
+
 def _write_stimuli(args: argparse.Namespace) -> None:
     out: Path = args.out
     out.mkdir(parents=True, exist_ok=True)
@@ -2068,6 +2221,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             _diagnostics(args)
         elif args.command == "covariates":
             _covariates(args)
+        elif args.command == "phase3":
+            _phase3(args)
         else:
             decision = _Run(args, models.MODEL_SPECS[args.model]).run()
         report.write_summary(args.results_dir, args.run, decision)

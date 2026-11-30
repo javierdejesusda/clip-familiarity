@@ -1,7 +1,10 @@
 """Tests the Phase 3 orchestration on tiny local fixtures and stub towers."""
 
+import dataclasses
 import io
+import json
 import pathlib
+import re
 from types import SimpleNamespace
 from typing import Any
 
@@ -11,12 +14,16 @@ import pyarrow as pa
 from pyarrow import parquet
 import pytest
 
+from clipfam import captions
 from clipfam import covariates
 from clipfam import features
 from clipfam import fetch
 from clipfam import phase3_pipeline
 from clipfam import phase3_registry as p3
 from clipfam import realbench
+from clipfam import report
+from clipfam.analysis import _arrays
+from clipfam.analysis import number
 from clipfam.analysis import phase3_decision
 
 _IMAGE = pa.struct([("bytes", pa.binary()), ("path", pa.string())])
@@ -475,3 +482,305 @@ def test_limited_keeps_the_first_images_of_each_count(
         for item in benchmark.scan.items
         if item.image_sha256 in {i.image_sha256 for i in limited.scan.items}
     )
+
+
+_DIM = 6
+_NUMBER_WORDS = {captions.numeral(n, "word"): n for n in range(1, 101)}
+_TOKENS = re.compile(r"[a-z]+(?:-[a-z]+)*|\d+")
+_SMALL = phase3_pipeline.Settings(
+    null_samples=20, bootstrap=40, kshot_draws=4, thinning_subsamples=4
+)
+
+
+def _count_vector(count: int, salt: int) -> np.ndarray:
+    """An embedding whose first coordinate grows with log2 of the count."""
+    noise = np.random.default_rng(salt).normal(scale=0.05, size=_DIM)
+    base = np.array([0.0, 1.0, 0.3, 0.0, 0.0, 0.0])
+    base[0] = 0.4 * np.log2(max(count, 1))
+    return base + noise
+
+
+def _number_in(text: str) -> int:
+    for token in _TOKENS.findall(text.lower()):
+        if token.isdigit():
+            return int(token)
+        if token in _NUMBER_WORDS:
+            return _NUMBER_WORDS[token]
+    return 1
+
+
+class _StubEncoder:
+    """Embeds texts and images on a planted count axis, without a model."""
+
+    def __init__(self) -> None:
+        self.cache: dict[str, dict[str, np.ndarray]] = {}
+        self.builds: list[str] = []
+
+    def captions(self, texts: tuple[str, ...]) -> tuple[np.ndarray, np.ndarray]:
+        return self.embed_texts(texts), np.array([len(t) // 4 for t in texts])
+
+    def stimuli(self, seed: int) -> number.Images:
+        rows = [
+            (n, shape, level)
+            for n in (*range(1, 11), 12, 15)
+            for shape in ("circle", "square")
+            for level in range(3)
+        ]
+        x = np.stack(
+            [
+                _count_vector(n, seed * 1000 + index)
+                for index, (n, _, _) in enumerate(rows)
+            ]
+        )
+        return number.Images(
+            x=_arrays.unit_rows(x),
+            n=np.array([row[0] for row in rows]),
+            shapes=np.array([row[1] for row in rows]),
+            cells=np.array([f"sz{row[2]}-sp0" for row in rows]),
+            log_size=np.array([float(row[2]) for row in rows]),
+            log_spacing=np.zeros(len(rows)),
+        )
+
+    def cached(
+        self, prefix: str, parts: tuple[object, ...], build: Any
+    ) -> dict[str, np.ndarray]:
+        key = f"{prefix}-{parts!r}"
+        if key not in self.cache:
+            self.builds.append(prefix)
+            self.cache[key] = build()
+        return self.cache[key]
+
+    def embed_texts(self, texts: Any) -> np.ndarray:
+        return np.stack(
+            [_count_vector(_number_in(t), i) for i, t in enumerate(texts)]
+        )
+
+    def embed_images(self, images: Any) -> np.ndarray:
+        return np.stack(
+            [
+                _count_vector(image.getpixel((0, 0))[0] // 20, 500 + i)
+                for i, image in enumerate(images)
+            ]
+        )
+
+    def logit_scale(self) -> float:
+        return 50.0
+
+
+def _bench(
+    tmp_path: pathlib.Path, key: str, rows: list[tuple[int, str]]
+) -> phase3_pipeline.Benchmark:
+    mirror_rows = []
+    for index, (count, label) in enumerate(rows):
+        data = _png(count, index)
+        mirror_rows.append((data, _sha(data), count, label))
+    path = _mirror(tmp_path / f"{key}.parquet", mirror_rows)
+    scan = dataclasses.replace(
+        realbench.scan_pixmo([path], "pixmo-test"),
+        benchmark=key,
+        items=tuple(
+            dataclasses.replace(item, benchmark=key)
+            for item in realbench.scan_pixmo([path], "pixmo-test").items
+        ),
+    )
+    return phase3_pipeline.Benchmark(key, (path,), scan, {})
+
+
+def _rows(labels: tuple[str, ...], per_count: int) -> list[tuple[int, str]]:
+    return [
+        (count, label)
+        for label in labels
+        for count in range(2, 11)
+        for _ in range(per_count)
+    ]
+
+
+@pytest.fixture
+def phase3_inputs(
+    tmp_path: pathlib.Path, wordnet: None, monkeypatch: pytest.MonkeyPatch
+) -> SimpleNamespace:
+    """Four tiny benchmarks in the PixMo layout and their covariates."""
+    reader = realbench.iter_images
+    monkeypatch.setattr(
+        realbench,
+        "iter_images",
+        lambda paths, key, wanted=None: reader(
+            paths, "pixmo-test", wanted=wanted
+        ),
+    )
+    benchmarks = {
+        "countbench": _bench(tmp_path, "countbench", _rows(("dogs",), 3)),
+        "pixmo-test": _bench(
+            tmp_path, "pixmo-test", _rows(("dogs", "people"), 3)
+        ),
+        "pixmo-val": _bench(tmp_path, "pixmo-val", _rows(("dogs",), 5)),
+        "tallyqa-simple": _bench(
+            tmp_path, "tallyqa-simple", _rows(("cars", "people"), 3)
+        ),
+    }
+    found = {
+        key: json.loads(
+            json.dumps(
+                report._json_value(
+                    phase3_pipeline.compute_covariates(
+                        benchmarks[key], _StubDetector(), batch_size=8
+                    )
+                )
+            )
+        )
+        for key in phase3_pipeline.COVARIATE_BENCHMARKS
+    }
+    return SimpleNamespace(benchmarks=benchmarks, covariates=found)
+
+
+def test_measure_model_reports_the_decision_inputs_on_a_planted_axis(
+    phase3_inputs: SimpleNamespace,
+) -> None:
+    encoder = _StubEncoder()
+
+    result = phase3_pipeline.measure_model(
+        encoder,
+        phase3_inputs.benchmarks,
+        phase3_inputs.covariates,
+        seed=0,
+        settings=_SMALL,
+    )
+
+    assert result["seed"] == 0
+    assert result["settings"] == _SMALL.recorded()
+    assert result["logit_scale"] == 50.0
+    assert set(result["benchmarks"]) == set(phase3_pipeline.EVAL_BENCHMARKS)
+    assert set(result["calibrations"]) == {"R0", "R1", "R2", "R3"}
+    assert set(result["synthetic"]["seeds"]) == {"0", "1", "2"}
+    inputs = result["decision_inputs"]
+    benches = set(phase3_decision.DECISION_BENCHMARKS)
+    assert set(inputs["p1"]) == benches
+    for bench in benches:
+        p1 = phase3_decision.P1Result(**inputs["p1"][bench])
+        assert p1.rho_wc is not None
+        assert p1.rho_wc > 0.9
+        assert set(p1.null_q95) == set(phase3_decision.NULL_BANDS)
+        assert p1.rho_wc_many is not None
+        assert p1.rho_wc_many > 0.9
+        detail = result["benchmarks"][bench]["p1"]
+        assert detail["within_category"]["rho"] == p1.rho_wc
+        assert detail["partial"]["interval"][0] == p1.partial_lower
+    assert set(inputs["p2"]) == set(phase3_decision.RUNGS)
+    for rung, by_bench in inputs["p2"].items():
+        assert set(by_bench) == benches
+        for values in by_bench.values():
+            p2 = phase3_decision.P2Result(**values)
+            assert set(p2.mae_diff_upper) == set(
+                phase3_decision.REQUIRED_BASELINES[rung]
+            )
+            assert p2.mae is not None
+            assert p2.mae_b2 is not None
+    p3 = inputs["p3"]
+    assert set(p3["halves"]) == set(phase3_decision.HALVES)
+    for half in phase3_decision.HALVES:
+        assert set(p3["halves"][half]) == benches
+        for ranking in p3["halves"][half].values():
+            assert ranking["rho_wc"] > 0.9
+    assert len(p3["held_out_rho"]) == 2
+    assert len(p3["seed_rho_t"]) == 3
+    assert len(p3["seed_k3"]) == 3
+
+
+def test_measure_model_caches_images_and_class_embeddings(
+    phase3_inputs: SimpleNamespace,
+) -> None:
+    encoder = _StubEncoder()
+    args = (encoder, phase3_inputs.benchmarks, phase3_inputs.covariates)
+
+    first = phase3_pipeline.measure_model(*args, seed=0, settings=_SMALL)
+    built = list(encoder.builds)
+    second = phase3_pipeline.measure_model(*args, seed=0, settings=_SMALL)
+
+    assert sorted(built) == sorted(
+        ["phase3-images"] * 4 + ["phase3-classes"] * 4
+    )
+    assert encoder.builds == built
+    assert json.dumps(report._json_value(first), sort_keys=True) == json.dumps(
+        report._json_value(second), sort_keys=True
+    )
+    classes = [
+        value
+        for key, value in encoder.cache.items()
+        if key.startswith("phase3-classes-('pixmo-test'")
+    ]
+    assert len(classes) == 1
+    assert classes[0]["single"].shape == (2, 9, _DIM)
+    assert classes[0]["ensemble"].shape == (2, 9, _DIM)
+
+
+def test_measure_model_fails_when_covariates_lack_an_item(
+    phase3_inputs: SimpleNamespace,
+) -> None:
+    found = phase3_inputs.covariates
+    images = found["tallyqa-simple"]["images"]
+    images.pop(next(iter(images)))
+
+    with pytest.raises(ValueError, match="covariates of tallyqa-simple lack 1"):
+        phase3_pipeline.measure_model(
+            _StubEncoder(),
+            phase3_inputs.benchmarks,
+            found,
+            seed=0,
+            settings=_SMALL,
+        )
+
+
+def test_measure_model_fails_when_a_benchmark_image_is_missing(
+    phase3_inputs: SimpleNamespace,
+) -> None:
+    benchmark = phase3_inputs.benchmarks["countbench"]
+    missing = p3.CountItem("0" * 64, "dogs", 4, "dogs", "countbench")
+    broken = dict(phase3_inputs.benchmarks)
+    broken["countbench"] = dataclasses.replace(
+        benchmark,
+        scan=dataclasses.replace(
+            benchmark.scan, items=(*benchmark.scan.items, missing)
+        ),
+    )
+
+    with pytest.raises(ValueError, match="1 images of countbench are absent"):
+        phase3_pipeline.measure_model(
+            _StubEncoder(),
+            broken,
+            phase3_inputs.covariates,
+            seed=0,
+            settings=_SMALL,
+        )
+
+
+def test_settings_default_to_the_preregistered_sample_sizes() -> None:
+    assert (
+        phase3_pipeline.Settings().recorded()
+        == phase3_decision.preregistered_settings()
+    )
+    assert _SMALL.recorded()["null_samples"] == 20
+
+
+def test_read_covariates_returns_the_metrics_of_each_evaluated_benchmark(
+    tmp_path: pathlib.Path,
+) -> None:
+    folder = tmp_path / phase3_pipeline.COVARIATES_RUN
+    folder.mkdir()
+    for key in phase3_pipeline.EVAL_BENCHMARKS:
+        (folder / f"{key}.json").write_text(
+            json.dumps({"metrics": {"benchmark": key}, "inputs": {}}),
+            encoding="utf-8",
+        )
+
+    found = phase3_pipeline.read_covariates(tmp_path)
+
+    assert found == {
+        key: {"benchmark": key} for key in phase3_pipeline.EVAL_BENCHMARKS
+    }
+
+
+def test_read_covariates_names_the_missing_file(tmp_path: pathlib.Path) -> None:
+    with pytest.raises(
+        ValueError, match=r"no covariates at .*countbench\.json"
+    ):
+        phase3_pipeline.read_covariates(tmp_path)

@@ -269,6 +269,34 @@ The detector fields are keyed by score threshold: `0.2` decides, `0.1` and
 N): below 0.50 the detector is not a valid instrument on that benchmark, so
 T4 is "not assessable" there and counts as not passed.
 
+```bash
+uv run --no-sync clipfam stimuli --seed 1 --out data/stimuli-s1
+uv run --no-sync clipfam stimuli --seed 2 --out data/stimuli-s2
+uv run --no-sync clipfam phase3 --model all --device cuda
+```
+
+`phase3` reads the covariates of the default `phase3-covariates` run (it
+stops when one is missing), reruns both gates, and measures each checkpoint
+into `results/phase3/<model>.json`. `--model` takes one of the 18 decision
+checkpoints, one of the two CounterCurate context checkpoints, or `all`
+(default). `--stimuli-root` (default `data`) must hold `stimuli`,
+`stimuli-s1` and `stimuli-s2`, each with the manifest of its own seed.
+`--seed` sets every random stream; only seed 0 feeds the decision, so give
+seeds 1 and 2 their own `--run`. The JSON's `metrics` holds:
+
+| Key | Content |
+| --- | --- |
+| `settings` | The sample sizes, which must equal the pre-registered ones |
+| `direction` | Caption counts of w, `w_AA` and `w_BB`, their cosines and the two held-out text readings |
+| `calibrations` | R0 (captions), R1 (stimulus seed 0), R2 (the `pixmo-val` pool) and the R3 draws (k = 4) |
+| `synthetic` | Per stimulus seed: rho_T on the dot arrays, its three null bands and R1; the seed aggregation |
+| `benchmarks` | Per evaluated benchmark: P1 detail (within-category rho, bands, plural comparison, partial Spearman with its sensitivity, T4) and P2 detail (B1, B2 and B4 metrics; per rung MAE, top-1, paired intervals and the permuted-projection null) |
+| `decision_inputs` | `p1`, `p2` and `p3`: exactly the inputs of `decide_phase3` |
+
+Image embeddings are cached per benchmark and the class embeddings of the
+`single` and `ensemble` prompts per benchmark (not the 10 raw texts); the
+caption embeddings share the cache of the `number` commands.
+
 Licenses: MetaCLIP weights are CC-BY-NC-4.0 and DFN weights are under the
 Apple AMLR license (research use only); the PixMo and TallyQA mirrors declare
 no license. The repository commits only result JSON derived from them.
