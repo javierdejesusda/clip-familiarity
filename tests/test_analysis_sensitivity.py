@@ -208,77 +208,106 @@ def test_floor_and_bands_needs_the_floor_and_strictly_every_band():
     assert check(None, (0.1, 0.2, 0.3), floor=0.3) is None
 
 
-def test_seed_range_and_k3_flip():
-    stable = sensitivity.aggregate_seeds(
-        {0: 0.40, 1: 0.42, 2: 0.45},
-        {seed: (0.1, 0.2, 0.3) for seed in range(3)},
+_SEEDS = (0, 1, 2)
+_BENCHMARKS = ("pixmo-test", "tallyqa-simple")
+_BANDS = {seed: (0.1, 0.2, 0.3) for seed in _SEEDS}
+
+
+def _aggregate(rho_by_seed, bands_by_seed=None):
+    return sensitivity.aggregate_seeds(
+        rho_by_seed,
+        _BANDS if bands_by_seed is None else bands_by_seed,
+        required_seeds=_SEEDS,
         min_rho=0.30,
         seed_range_max=0.05,
     )
-    assert stable.rho_range == pytest.approx(0.05)
+
+
+def test_seed_range_and_k3_flip():
+    stable = _aggregate({0: 0.40, 1: 0.42, 2: 0.44})
+    assert stable.rho_range == pytest.approx(0.04)
     assert stable.k3_by_seed == {0: True, 1: True, 2: True}
     assert stable.k3_flips is False
     assert stable.passes is True
 
-    wide = sensitivity.aggregate_seeds(
-        {0: 0.40, 1: 0.42, 2: 0.46},
-        {seed: (0.1, 0.2, 0.3) for seed in range(3)},
-        min_rho=0.30,
-        seed_range_max=0.05,
-    )
+    wide = _aggregate({0: 0.40, 1: 0.42, 2: 0.48})
+    assert wide.rho_range == pytest.approx(0.08)
     assert wide.k3_flips is False
     assert wide.passes is False
 
-    flip = sensitivity.aggregate_seeds(
+    flip = _aggregate(
         {0: 0.31, 1: 0.32, 2: 0.33},
         {0: (0.1, 0.2, 0.3), 1: (0.1, 0.2, 0.3), 2: (0.1, 0.2, 0.34)},
-        min_rho=0.30,
-        seed_range_max=0.05,
     )
     assert flip.k3_by_seed == {0: True, 1: True, 2: False}
     assert flip.k3_flips is True
     assert flip.passes is False
 
-    both_fail = sensitivity.aggregate_seeds(
-        {0: 0.10, 1: 0.11, 2: 0.12},
-        {seed: (0.1, 0.2, 0.3) for seed in range(3)},
-        min_rho=0.30,
-        seed_range_max=0.05,
-    )
+    both_fail = _aggregate({0: 0.10, 1: 0.11, 2: 0.12})
     assert both_fail.k3_flips is False
     assert both_fail.passes is True
 
 
-def test_seed_aggregation_fails_on_an_undefined_value():
-    missing = sensitivity.aggregate_seeds(
-        {0: 0.40, 1: None, 2: 0.41},
-        {seed: (0.1, 0.2, 0.3) for seed in range(3)},
-        min_rho=0.30,
-        seed_range_max=0.05,
+def test_seed_aggregation_fails_on_an_undefined_rho():
+    result = _aggregate({0: 0.40, 1: None, 2: 0.41})
+
+    assert result.rho_range is None
+    assert result.k3_by_seed[1] is None
+    assert result.k3_flips is None
+    assert result.passes is False
+
+
+def test_seed_aggregation_fails_on_a_missing_seed():
+    result = _aggregate({0: 0.40, 1: 0.41})
+
+    assert result.required_seeds == _SEEDS
+    assert result.rho_by_seed[2] is None
+    assert result.rho_range is None
+    assert result.passes is False
+
+
+def test_seed_aggregation_fails_on_missing_bands_of_a_seed():
+    result = _aggregate(
+        {0: 0.40, 1: 0.41, 2: 0.42}, {0: _BANDS[0], 1: _BANDS[1]}
     )
-    assert missing.rho_range is None
-    assert missing.k3_by_seed[1] is None
-    assert missing.k3_flips is None
-    assert missing.passes is False
+
+    assert result.k3_by_seed[2] is None
+    assert result.k3_flips is None
+    assert result.passes is False
 
 
-def _stable_seeds():
-    return sensitivity.aggregate_seeds(
-        {0: 0.40, 1: 0.41, 2: 0.42},
-        {seed: (0.1, 0.2, 0.3) for seed in range(3)},
-        min_rho=0.30,
-        seed_range_max=0.05,
+def test_seed_aggregation_uses_only_the_required_seeds():
+    result = _aggregate({0: 0.40, 1: 0.41, 2: 0.42, 3: 0.90})
+
+    assert set(result.rho_by_seed) == set(_SEEDS)
+    assert result.passes is True
+
+
+def _outcomes(**changes):
+    outcomes = {
+        "pixmo-test": {"w": True, "w_aa": True, "w_bb": True},
+        "tallyqa-simple": {"w": False, "w_aa": False, "w_bb": False},
+    }
+    for benchmark, value in changes.items():
+        outcomes[benchmark.replace("_", "-")] = value
+    return outcomes
+
+
+def _flags(outcomes, readings, seeds=None):
+    return sensitivity.p3_flags(
+        outcomes,
+        readings,
+        _aggregate({0: 0.40, 1: 0.41, 2: 0.42}) if seeds is None else seeds,
+        benchmarks=_BENCHMARKS,
+        halves=sensitivity.HALVES,
+        held_out_text_rho=0.50,
     )
 
 
 def test_p3_flags_pass_when_all_three_hold():
-    flags = sensitivity.p3_flags(
-        {"pixmo-test": (True, True, True), "tallyqa-simple": (False,) * 3},
-        (0.6, 0.5),
-        _stable_seeds(),
-        held_out_text_rho=0.50,
-    )
+    flags = _flags(_outcomes(), (0.6, 0.5))
 
+    assert sensitivity.HALVES == ("w_aa", "w_bb")
     assert flags.same_p1_outcome is True
     assert flags.held_out_text is True
     assert flags.seeds is True
@@ -286,39 +315,48 @@ def test_p3_flags_pass_when_all_three_hold():
 
 
 @pytest.mark.parametrize(
-    ("outcomes", "readings"),
+    "outcomes",
     [
-        ({"pixmo-test": (True, False, True)}, (0.6, 0.6)),
-        ({"pixmo-test": (True, None, True)}, (0.6, 0.6)),
-        ({}, (0.6, 0.6)),
-        ({"pixmo-test": (True, True, True)}, (0.6, 0.49)),
-        ({"pixmo-test": (True, True, True)}, (None, 0.6)),
+        _outcomes(pixmo_test={"w": True, "w_aa": False, "w_bb": True}),
+        _outcomes(pixmo_test={"w": True, "w_aa": None, "w_bb": True}),
+        _outcomes(pixmo_test={"w": None, "w_aa": None, "w_bb": None}),
+        _outcomes(pixmo_test={"w_aa": True, "w_bb": True}),
+        _outcomes(pixmo_test={"w": True, "w_aa": True}),
+        {"pixmo-test": _outcomes()["pixmo-test"]},
+        {},
     ],
-    ids=["differs", "undefined", "empty", "low-reading", "no-reading"],
+    ids=[
+        "differs",
+        "undefined-half",
+        "all-undefined",
+        "missing-reference",
+        "missing-half",
+        "missing-benchmark",
+        "empty",
+    ],
 )
-def test_p3_flags_fail_on_a_changed_outcome_or_a_low_reading(
-    outcomes, readings
-):
-    flags = sensitivity.p3_flags(
-        outcomes, readings, _stable_seeds(), held_out_text_rho=0.50
-    )
+def test_p3_flag_a_fails_on_a_changed_or_missing_outcome(outcomes):
+    flags = _flags(outcomes, (0.6, 0.6))
 
+    assert flags.same_p1_outcome is False
+    assert flags.passes is False
+
+
+@pytest.mark.parametrize(
+    "readings",
+    [(0.6, 0.49), (None, 0.6), (0.6,), (), (0.6, 0.6, 0.6)],
+    ids=["low", "undefined", "one-missing", "none", "three"],
+)
+def test_p3_flag_b_fails_on_a_low_or_missing_reading(readings):
+    flags = _flags(_outcomes(), readings)
+
+    assert flags.held_out_text is False
     assert flags.passes is False
 
 
 def test_p3_flag_c_follows_the_seed_aggregation():
-    unstable = sensitivity.aggregate_seeds(
-        {0: 0.40, 1: 0.50, 2: 0.42},
-        {seed: (0.1, 0.2, 0.3) for seed in range(3)},
-        min_rho=0.30,
-        seed_range_max=0.05,
-    )
-
-    flags = sensitivity.p3_flags(
-        {"pixmo-test": (True, True, True)},
-        (0.6, 0.6),
-        unstable,
-        held_out_text_rho=0.50,
+    flags = _flags(
+        _outcomes(), (0.6, 0.6), _aggregate({0: 0.40, 1: 0.50, 2: 0.42})
     )
 
     assert flags.seeds is False

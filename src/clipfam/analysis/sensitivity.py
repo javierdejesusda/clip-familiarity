@@ -54,6 +54,12 @@ TEMPLATES_A: tuple[int, ...] = (0, 2, 4)
 TEMPLATES_B: tuple[int, ...] = (1, 3, 5)
 """Odd positions of `captions.COUNT_TEMPLATES`."""
 
+REFERENCE = "w"
+"""Key of the full direction w in the P3 outcomes."""
+
+HALVES: tuple[str, ...] = ("w_aa", "w_bb")
+"""Keys of the split-half directions in the P3 outcomes."""
+
 STREAM_RANDOM = 1
 STREAM_PERMUTED = 2
 STREAM_COVARIANCE = 3
@@ -398,16 +404,19 @@ class SeedAggregation:
     """The synthetic transfer over stimulus seeds for one checkpoint.
 
     Attributes:
-        rho_by_seed: rho_T per stimulus seed.
-        rho_range: Largest minus smallest rho_T, or None when any is
-            undefined or no seed is given.
-        k3_by_seed: The K3 comparison per seed, None when rho_T is
+        required_seeds: The stimulus seeds the condition needs.
+        rho_by_seed: rho_T per required seed, None when missing or
             undefined.
+        rho_range: Largest minus smallest rho_T, or None when any required
+            seed is missing or undefined.
+        k3_by_seed: The K3 comparison per required seed, None when rho_T or
+            the bands are missing or rho_T is undefined.
         k3_flips: Whether the K3 answer differs between seeds, or None
-            when any is undefined or no seed is given.
+            when any is None.
         seed_range_max: The largest allowed range (SEED_RANGE_MAX).
     """
 
+    required_seeds: tuple[int, ...]
     rho_by_seed: dict[int, float | None]
     rho_range: float | None
     k3_by_seed: dict[int, bool | None]
@@ -432,32 +441,42 @@ def aggregate_seeds(
     rho_by_seed: Mapping[int, float | None],
     bands_by_seed: Mapping[int, Sequence[float | None]],
     *,
+    required_seeds: Sequence[int],
     min_rho: float,
     seed_range_max: float,
 ) -> SeedAggregation:
-    """Aggregates the M4 transfer rho_T over stimulus seeds.
+    """Aggregates the M4 transfer rho_T over the required stimulus seeds.
 
     Args:
-        rho_by_seed: rho_T per stimulus seed (0, 1 and 2).
+        rho_by_seed: rho_T per stimulus seed.
         bands_by_seed: The three 1,000-sample band values per seed.
+        required_seeds: The seeds the condition needs, (0, 1, 2); other
+            seeds are ignored.
         min_rho: Floor of the K3 comparison (MIN_RHO).
         seed_range_max: Largest allowed range (SEED_RANGE_MAX).
 
     Returns:
-        The range over seeds and whether the K3 comparison flips.
+        The range over the required seeds and whether the K3 comparison
+        flips; a missing or undefined seed leaves both undefined, so the
+        condition fails.
     """
-    rhos = {int(s): rho_by_seed[s] for s in sorted(rho_by_seed)}
+    seeds = tuple(int(seed) for seed in required_seeds)
+    rhos = {seed: rho_by_seed.get(seed) for seed in seeds}
     k3 = {
-        s: floor_and_bands(rho, bands_by_seed[s], floor=min_rho)
-        for s, rho in rhos.items()
+        seed: None
+        if seed not in bands_by_seed
+        else floor_and_bands(rho, bands_by_seed[seed], floor=min_rho)
+        for seed, rho in rhos.items()
     }
     defined = [rho for rho in rhos.values() if rho is not None]
-    complete = bool(rhos) and len(defined) == len(rhos)
+    complete = bool(seeds) and len(defined) == len(seeds)
+    answers = set(k3.values())
     return SeedAggregation(
+        required_seeds=seeds,
         rho_by_seed=rhos,
         rho_range=max(defined) - min(defined) if complete else None,
         k3_by_seed=k3,
-        k3_flips=len(set(k3.values())) > 1 if complete else None,
+        k3_flips=None if not seeds or None in answers else len(answers) > 1,
         seed_range_max=seed_range_max,
     )
 
@@ -487,35 +506,57 @@ class P3Flags:
         return {**dataclasses.asdict(self), "passes": self.passes}
 
 
+def _same_outcome(
+    outcomes: Mapping[str, Mapping[str, bool | None]],
+    benchmarks: Sequence[str],
+    halves: Sequence[str],
+) -> bool:
+    if not benchmarks or not halves:
+        return False
+    for benchmark in benchmarks:
+        by_direction = outcomes.get(benchmark, {})
+        reference = by_direction.get(REFERENCE)
+        if reference is None or any(
+            by_direction.get(half) is not reference for half in halves
+        ):
+            return False
+    return True
+
+
 def p3_flags(
-    outcomes: Mapping[str, Sequence[bool | None]],
+    outcomes: Mapping[str, Mapping[str, bool | None]],
     readings: Sequence[float | None],
     seeds: SeedAggregation,
     *,
+    benchmarks: Sequence[str],
+    halves: Sequence[str],
     held_out_text_rho: float,
 ) -> P3Flags:
     """Evaluates the P3 conditions (a), (b) and (c) for one checkpoint.
 
     Args:
         outcomes: Per decision benchmark, the T1 and T2 outcome
-            (`floor_and_bands`) with w, w_AA and w_BB, in that order.
-        readings: Both held-out text readings (`SplitHalf.readings`).
+            (`floor_and_bands`) per direction: REFERENCE for w and each
+            name in `halves`.
+        readings: Exactly the two held-out text readings
+            (`SplitHalf.readings`).
         seeds: The seed aggregation of the checkpoint.
+        benchmarks: The required decision benchmarks, ("pixmo-test",
+            "tallyqa-simple").
+        halves: The required split-half directions, HALVES.
         held_out_text_rho: Floor of the readings (HELD_OUT_TEXT_RHO).
 
     Returns:
-        The three flags; an empty mapping or an undefined value fails.
+        The three flags; a missing or undefined input fails its condition.
     """
-    same = bool(outcomes) and all(
-        None not in triple and len(set(triple)) == 1
-        for triple in outcomes.values()
-    )
-    held_out = bool(readings) and all(
+    held_out = len(readings) == len(HALVES) and all(
         reading is not None and reading >= held_out_text_rho
         for reading in readings
     )
     return P3Flags(
-        same_p1_outcome=same, held_out_text=held_out, seeds=seeds.passes
+        same_p1_outcome=_same_outcome(outcomes, benchmarks, halves),
+        held_out_text=held_out,
+        seeds=seeds.passes,
     )
 
 

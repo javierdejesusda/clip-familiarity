@@ -194,24 +194,48 @@ def test_numeral_covariates_are_tokens_zipf_and_roundness():
     np.testing.assert_array_equal(table[:, 3], [0, 1, 1, 1])
 
 
-def _wide_embeddings(signal, seed=0, dim=12):
+def _wide_embeddings(signal, seed=0, dim=12, *, signal_b=None, mirror=False):
     records = captions_wide.wide_count_captions()
     n = np.array([r.n for r in records])
+    nouns = np.array([r.noun for r in records])
+    in_b = np.isin(nouns, sensitivity.NOUNS_B)
     rng = np.random.default_rng(seed)
     x = rng.normal(scale=0.05, size=(len(records), dim))
+    if mirror:
+        # Each noun of half B gets the rows of its partner in half A.
+        partner = {b: a for a, b in zip(*_halves(), strict=True)}
+        index = {
+            (r.n, r.format, r.noun, r.template_index): i
+            for i, r in enumerate(records)
+        }
+        for i, r in enumerate(records):
+            if r.noun in partner:
+                key = (r.n, r.format, partner[r.noun], r.template_index)
+                x[i] = x[index[key]]
     x[:, 0] += signal(n)
+    if signal_b is not None:
+        x[in_b, 0] += signal_b(n[in_b]) - signal(n[in_b])
     return (
         x,
         n,
-        np.array([r.noun for r in records]),
+        nouns,
         np.array([r.format for r in records]),
         [r.numeral for r in records],
         np.array([len(r.numeral.split("-")) for r in records]),
     )
 
 
+def _halves():
+    return sensitivity.NOUNS_A, sensitivity.NOUNS_B
+
+
 def _fixed(signal, **kwargs):
-    x, n, nouns, formats, numerals, tokens = _wide_embeddings(signal)
+    embedding_kwargs = {
+        key: kwargs.pop(key) for key in ("signal_b", "mirror") if key in kwargs
+    }
+    x, n, nouns, formats, numerals, tokens = _wide_embeddings(
+        signal, **embedding_kwargs
+    )
     return scale_fixed.fixed_direction_scale(
         x,
         n,
@@ -232,8 +256,11 @@ def test_fixed_direction_is_fit_on_one_noun_half_and_read_on_the_other():
     assert result.fit_max_n == 10
     assert result.direction_a[0] > 0.99
     assert result.direction_b[0] > 0.99
-    assert set(result.cell_means) == set(captions.FORMATS)
-    assert result.cell_means["digit"].shape == (100,)
+    assert set(result.half_cell_means) == set(scale_fixed.HALVES)
+    assert set(result.half_fits) == set(scale_fixed.HALVES)
+    for half in scale_fixed.HALVES:
+        assert set(result.half_cell_means[half]) == set(captions.FORMATS)
+        assert result.half_cell_means[half]["digit"].shape == (100,)
     assert set(result.fits) == set(captions.FORMATS)
     for number_format in captions.FORMATS:
         assert set(result.fits[number_format]) == set(scale_fixed.RANGES)
@@ -246,7 +273,7 @@ def test_fixed_direction_is_fit_on_one_noun_half_and_read_on_the_other():
         )
 
 
-def test_cell_means_average_both_held_out_directions():
+def test_each_half_reads_its_own_held_out_nouns():
     x, n, nouns, formats, numerals, tokens = _wide_embeddings(np.log2)
 
     result = scale_fixed.fixed_direction_scale(
@@ -263,11 +290,12 @@ def test_cell_means_average_both_held_out_directions():
 
     in_a = np.isin(nouns, sensitivity.NOUNS_A)
     rows = (n == 37) & (formats == "word")
-    expected = (
+    assert result.half_cell_means["b_on_a"]["word"][36] == pytest.approx(
         np.mean(x[rows & ~in_a] @ result.direction_a)
-        + np.mean(x[rows & in_a] @ result.direction_b)
-    ) / 2
-    assert result.cell_means["word"][36] == pytest.approx(expected)
+    )
+    assert result.half_cell_means["a_on_b"]["word"][36] == pytest.approx(
+        np.mean(x[rows & in_a] @ result.direction_b)
+    )
     fit_rows = in_a & (n <= 10)
     groups = np.array([f"{a}|{b}" for a, b in zip(nouns, formats, strict=True)])
     direction = number.count_direction(
@@ -276,6 +304,53 @@ def test_cell_means_average_both_held_out_directions():
         )
     )
     np.testing.assert_allclose(result.direction_a, direction)
+
+
+def test_averaged_fit_is_the_mean_of_the_two_half_fits():
+    result = _fixed(lambda n: np.log2(n) + 0.002 * n)
+
+    for number_format in captions.FORMATS:
+        for name in scale_fixed.RANGES:
+            fit = result.fits[number_format][name]
+            halves = [
+                result.half_fits[half][number_format][name]
+                for half in scale_fixed.HALVES
+            ]
+            for model in scale_fixed.MODELS:
+                assert fit.r2[model] == pytest.approx(
+                    np.mean([half.r2[model] for half in halves])
+                )
+            for difference in (
+                "log_minus_lin",
+                "log_minus_cov",
+                "lin_minus_cov",
+            ):
+                assert getattr(fit, difference).estimate == pytest.approx(
+                    np.mean([getattr(h, difference).estimate for h in halves])
+                )
+            assert fit.exponent == pytest.approx(
+                np.mean([half.exponent for half in halves])
+            )
+
+
+def test_identical_halves_share_resamples_and_intervals():
+    result = _fixed(lambda n: np.log2(n), mirror=True)
+
+    for number_format in captions.FORMATS:
+        for name in scale_fixed.RANGES:
+            fit = result.fits[number_format][name]
+            for half in scale_fixed.HALVES:
+                assert result.half_fits[half][number_format][name] == fit
+
+
+def test_a_log_half_and_a_linear_half_are_visible_per_half():
+    result = _fixed(lambda n: np.log2(n), signal_b=lambda n: 0.03 * n)
+
+    for number_format in captions.FORMATS:
+        a_on_b = result.half_fits["a_on_b"][number_format]["1..100"]
+        b_on_a = result.half_fits["b_on_a"][number_format]["1..100"]
+        assert a_on_b.form == scale_fixed.LOG
+        assert b_on_a.form == scale_fixed.LINEAR
 
 
 def test_control_a_fits_the_direction_over_the_full_range():
