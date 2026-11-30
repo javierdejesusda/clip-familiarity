@@ -179,7 +179,8 @@ class TransductiveComparison:
 
     Attributes:
         survives_matched: T1 beats T2 under uniform (interval below 0).
-        prior_dependent: T1 has higher MAE than B2 under small_heavy or tally.
+        prior_dependent: T1 has higher thinned MAE than B2 on the same
+            masks under small_heavy or tally.
     """
 
     survives_matched: bool
@@ -852,9 +853,7 @@ def counting_metrics(
     if pred.ndim != 1 or pred.shape != truth.shape or len(pred) == 0:
         raise ValueError("predictions and n must share one non-empty length")
     errors = np.abs(pred - truth).astype(np.float64)
-    per_count = {
-        int(c): float(errors[truth == c].mean()) for c in np.unique(truth)
-    }
+    per_count = per_count_mae(pred, truth)
     return CountingMetrics(
         top1=float(np.mean(pred == truth)),
         mae=float(errors.mean()),
@@ -862,6 +861,30 @@ def counting_metrics(
         macro_mae=float(np.mean(list(per_count.values()))),
         spearman=seen.spearman(pred.astype(np.float64), truth),
     )
+
+
+def per_count_mae(
+    predictions: npt.ArrayLike, n: npt.ArrayLike
+) -> dict[int, float]:
+    """Per-count MAE built from absolute_errors.
+
+    Args:
+        predictions: Predictions (M,) or k-shot predictions (draws, M).
+        n: True counts, (M,).
+
+    Returns:
+        MAE per true count present, keyed by count; for (draws, M) input
+        each item's error is first averaged over draws.
+
+    Raises:
+        ValueError: Empty or mismatched inputs.
+    """
+    truth = np.asarray(n, dtype=np.int64)
+    pred = np.asarray(predictions, dtype=np.int64)
+    if truth.ndim != 1 or len(truth) == 0 or pred.shape[-1:] != truth.shape:
+        raise ValueError("predictions and n must share one non-empty length")
+    errors = absolute_errors(pred, truth)
+    return {int(c): float(errors[truth == c].mean()) for c in np.unique(truth)}
 
 
 def prior_weighted_mae(
@@ -872,8 +895,11 @@ def prior_weighted_mae(
 ) -> float:
     """Prior-weighted MAE: sum over N of pi(N) times the per-count MAE.
 
+    The metric is linear in per-count MAE, so averaging k-shot errors over
+    draws first is exact.
+
     Args:
-        predictions: Predicted counts, (M,).
+        predictions: Predictions (M,) or k-shot predictions (draws, M).
         n: True counts, (M,).
         prior: Non-negative prior weights over counts, normalized here.
         counts: Counts the prior is defined on.
@@ -883,7 +909,7 @@ def prior_weighted_mae(
     """
     counts_arr = _counts(counts)
     pi = np.exp(_log_prior(prior, len(counts_arr)))
-    per_count = counting_metrics(predictions, n).per_count_mae
+    per_count = per_count_mae(predictions, n)
     total = 0.0
     for count, weight in zip(counts_arr.tolist(), pi.tolist(), strict=True):
         if weight == 0.0:
@@ -950,6 +976,65 @@ def thinning_masks(
     return np.asarray(rng.random((n_subsamples, len(truth))) < item_keep)
 
 
+def thinned_paired_bootstrap(
+    predict_a: Callable[[_arrays.Indices], npt.ArrayLike],
+    predict_b: Callable[[_arrays.Indices], npt.ArrayLike],
+    n: npt.ArrayLike,
+    image_ids: npt.ArrayLike,
+    masks: npt.ArrayLike,
+    *,
+    metric: str,
+    n_resamples: int,
+    level: float,
+    seed: int,
+) -> PairedInterval:
+    """Paired interval of A - B under prior-shift thinning (decision A6).
+
+    Both methods are scored on the same masks; a non-transductive method
+    passes a slice of its fixed predictions. Per-item values of every
+    subsample are pooled over masks and the pooled differences go through
+    paired_bootstrap over images (stream STREAM_BOOTSTRAP).
+
+    Args:
+        predict_a: Predictions of method A for the given item indices.
+        predict_b: Predictions of method B for the given item indices.
+        n: True counts, (M,).
+        image_ids: Image identifier of each item, (M,).
+        masks: Keep masks of shape (S, M) from thinning_masks.
+        metric: "mae" (absolute errors) or "top1" (hits).
+        n_resamples: Number of bootstrap resamples.
+        level: Interval coverage in (0, 1).
+        seed: Run seed.
+
+    Returns:
+        The pooled mean difference and its paired interval.
+
+    Raises:
+        ValueError: Unknown metric or an empty subsample.
+    """
+    per_item = {"mae": absolute_errors, "top1": hits}.get(metric)
+    if per_item is None:
+        raise ValueError(f"unknown metric {metric!r}")
+    truth = np.asarray(n, dtype=np.int64)
+    ids = np.asarray(image_ids)
+    pooled_a, pooled_b, pooled_ids = [], [], []
+    for mask in np.asarray(masks, dtype=bool):
+        idx = np.flatnonzero(mask)
+        if len(idx) == 0:
+            raise ValueError("a thinned subsample is empty")
+        pooled_a.append(per_item(predict_a(idx), truth[idx]))
+        pooled_b.append(per_item(predict_b(idx), truth[idx]))
+        pooled_ids.append(ids[idx])
+    return paired_bootstrap(
+        np.concatenate(pooled_a),
+        np.concatenate(pooled_b),
+        np.concatenate(pooled_ids),
+        n_resamples=n_resamples,
+        level=level,
+        seed=seed,
+    )
+
+
 def thinned_metrics(
     predict_subset: Callable[[_arrays.Indices], npt.ArrayLike],
     n: npt.ArrayLike,
@@ -959,7 +1044,9 @@ def thinned_metrics(
 
     Args:
         predict_subset: Recomputes a method on the given item indices and
-            returns its predictions for them (needed for T1 to T3).
+            returns its predictions for them (needed for T1 to T3); a
+            non-transductive method passes a slice of its predictions, so
+            it is scored on the same masks.
         n: True counts, (M,).
         masks: Keep masks of shape (S, M) from thinning_masks.
 
@@ -1001,10 +1088,15 @@ def permuted_projection_null(
 
     l_hat is permuted across images (items of one image keep one value,
     taken from the image's first item), then the fused MAE is recomputed.
+    For R3, l_hat has one row per k-shot draw: each permutation is applied
+    to every draw and the per-draw MAEs are averaged, as absolute_errors
+    averages over draws, so mae_q05 is the 5th percentile of the
+    draw-averaged MAEs (the pre-registered reading for R3, decision A5).
 
     Args:
         base_scores: s_base of shape (M, |K|), ensemble prompts.
-        log2_counts: Predicted log2 counts l_hat from one rung, (M,).
+        log2_counts: Predicted log2 counts l_hat from one rung, (M,), or
+            from each k-shot draw, (draws, M).
         n: True counts, (M,).
         counts: Candidate counts K.
         image_ids: Image identifier of each item, (M,).
@@ -1020,22 +1112,27 @@ def permuted_projection_null(
     """
     counts_arr = _counts(counts)
     base = _scores(base_scores, counts_arr)
-    l_hat = np.asarray(log2_counts, dtype=np.float64)
+    l_hat = np.atleast_2d(np.asarray(log2_counts, dtype=np.float64))
     truth = np.asarray(n, dtype=np.int64)
     ids = np.asarray(image_ids)
     if n_samples < 1:
         raise ValueError("n_samples must be positive")
-    if not len(base) == len(l_hat) == len(truth) == len(ids):
+    if l_hat.ndim != 2 or not (
+        len(base) == l_hat.shape[1] == len(truth) == len(ids)
+    ):
         raise ValueError("inputs must share one item length")
     _, first, inverse = np.unique(ids, return_index=True, return_inverse=True)
-    per_image = l_hat[first]
+    per_image = l_hat[:, first]
     rng = np.random.default_rng([seed, STREAM_PERMUTATION])
     maes = []
     for _ in range(n_samples):
-        shuffled = per_image[rng.permutation(len(per_image))][inverse]
-        scores = axiscount_nt_scores(base, shuffled, counts_arr, alpha=alpha)
-        pred = counts_arr[np.argmax(scores, axis=1)]
-        maes.append(float(np.mean(np.abs(pred - truth))))
+        order = rng.permutation(per_image.shape[1])
+        draw_maes = []
+        for row in per_image[:, order][:, inverse]:
+            scores = axiscount_nt_scores(base, row, counts_arr, alpha=alpha)
+            pred = counts_arr[np.argmax(scores, axis=1)]
+            draw_maes.append(float(np.mean(np.abs(pred - truth))))
+        maes.append(float(np.mean(draw_maes)))
     return PermutationNull(
         maes=tuple(maes),
         mae_q05=float(np.percentile(maes, _PERMUTATION_QUANTILE)),
@@ -1189,21 +1286,32 @@ def label_efficient(
 
 def transductive_comparison(
     t1_minus_t2_uniform: PairedInterval,
-    t1_minus_b2_mae: Mapping[str, float],
+    t1_thinned: Mapping[str, ThinnedMetrics],
+    b2_thinned: Mapping[str, ThinnedMetrics],
 ) -> TransductiveComparison:
-    """S2: per-checkpoint labels of T1 against T2 and B2.
+    """S2: per-checkpoint labels of T1 against T2 and B2 (decision A6).
 
     Args:
-        t1_minus_t2_uniform: Paired MAE interval of T1 - T2 under uniform.
-        t1_minus_b2_mae: MAE(T1) - MAE(B2) under each prior, by prior name.
+        t1_minus_t2_uniform: MAE interval of T1 - T2 under uniform, from
+            thinned_paired_bootstrap on the uniform masks.
+        t1_thinned: thinned_metrics of T1, by prior name.
+        b2_thinned: thinned_metrics of B2 on the same masks, by prior name.
 
     Returns:
-        survives_matched and prior_dependent; NaN never sets a label.
+        survives_matched and prior_dependent; NaN or a missing prior never
+        sets a label.
+
+    Raises:
+        ValueError: T1 and B2 of one prior have different subsample counts.
     """
-    worse = any(
-        t1_minus_b2_mae.get(name, float("nan")) > 0.0
-        for name in ("small_heavy", "tally")
-    )
+    worse = False
+    for name in ("small_heavy", "tally"):
+        if name not in t1_thinned or name not in b2_thinned:
+            continue
+        t1, b2 = t1_thinned[name], b2_thinned[name]
+        if t1.n_subsamples != b2.n_subsamples:
+            raise ValueError(f"T1 and B2 under {name} need the same masks")
+        worse = worse or bool(t1.mae > b2.mae)
     return TransductiveComparison(
         survives_matched=bool(t1_minus_t2_uniform.upper < 0.0),
         prior_dependent=worse,

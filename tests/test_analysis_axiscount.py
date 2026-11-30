@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 import inspect
+import itertools
 import math
 
 import numpy as np
@@ -532,6 +533,18 @@ def test_prior_weighted_mae_weights_per_count_errors() -> None:
     assert math.isnan(missing)
 
 
+def test_per_count_and_prior_weighted_mae_accept_kshot_draws() -> None:
+    n = np.array([2, 2, 4, 5])
+    preds = np.array([[2, 3, 5, 5], [3, 3, 4, 2]])
+    assert ac.per_count_mae(preds, n) == pytest.approx(
+        {2: 0.75, 4: 0.5, 5: 1.5}
+    )
+    value = ac.prior_weighted_mae(
+        preds, n, np.array([2.0, 1.0, 1.0]), np.array([2, 4, 5])
+    )
+    assert value == pytest.approx(0.5 * 0.75 + 0.25 * 0.5 + 0.25 * 1.5)
+
+
 def test_shift_priors_follow_the_memo() -> None:
     priors = ac.shift_priors()
     assert set(priors) == {"uniform", "small_heavy", "large_heavy", "tally"}
@@ -571,6 +584,84 @@ def test_thinned_metrics_average_over_subsamples() -> None:
     assert constant.mae == pytest.approx(float(expected))
 
 
+def test_a_fixed_method_is_scored_on_the_masks_through_a_slice() -> None:
+    rng = np.random.default_rng(6)
+    n = np.repeat(_COUNTS, 6)
+    pred = rng.choice(_COUNTS, size=len(n))
+    masks = ac.thinning_masks(
+        n, ac.shift_priors()["tally"], _COUNTS, n_subsamples=15, seed=2
+    )
+    metrics = ac.thinned_metrics(lambda idx: pred[idx], n, masks)
+    expected = np.mean([np.mean(np.abs(pred[m] - n[m])) for m in masks])
+    assert metrics.mae == pytest.approx(float(expected))
+
+
+def _thinned_case() -> tuple[np.ndarray, ...]:
+    rng = np.random.default_rng(7)
+    n = np.repeat(_COUNTS, 6)
+    ids = np.arange(len(n)) // 3
+    base = rng.normal(size=(len(n), len(_COUNTS)))
+    masks = ac.thinning_masks(
+        n, ac.shift_priors()["small_heavy"], _COUNTS, n_subsamples=12, seed=3
+    )
+    return n, ids, base, masks
+
+
+@pytest.mark.parametrize("metric", ["mae", "top1"])
+def test_thinned_paired_bootstrap_pools_item_differences(metric: str) -> None:
+    n, ids, base, masks = _thinned_case()
+    pred_b = ac.predict(base, _COUNTS)
+
+    def predict_a(idx: np.ndarray) -> np.ndarray:
+        return ac.predict(ac.column_z_scores(base[idx]), _COUNTS)
+
+    interval = ac.thinned_paired_bootstrap(
+        predict_a,
+        lambda idx: pred_b[idx],
+        n,
+        ids,
+        masks,
+        metric=metric,
+        n_resamples=300,
+        level=0.95,
+        seed=1,
+    )
+    per_item = ac.absolute_errors if metric == "mae" else ac.hits
+    kept = [np.flatnonzero(m) for m in masks]
+    pooled_a = np.concatenate([per_item(predict_a(k), n[k]) for k in kept])
+    pooled_b = np.concatenate([per_item(pred_b[k], n[k]) for k in kept])
+    pooled_ids = np.concatenate([ids[k] for k in kept])
+    expected = ac.paired_bootstrap(
+        pooled_a,
+        pooled_b,
+        pooled_ids,
+        n_resamples=300,
+        level=0.95,
+        seed=1,
+    )
+    assert interval == expected
+    assert interval.difference == pytest.approx(
+        float(np.mean(pooled_a - pooled_b))
+    )
+
+
+def test_thinned_paired_bootstrap_rejects_an_unknown_metric() -> None:
+    n, ids, base, masks = _thinned_case()
+    pred = ac.predict(base, _COUNTS)
+    with pytest.raises(ValueError, match="metric"):
+        ac.thinned_paired_bootstrap(
+            lambda idx: pred[idx],
+            lambda idx: pred[idx],
+            n,
+            ids,
+            masks,
+            metric="rmse",
+            n_resamples=10,
+            level=0.95,
+            seed=0,
+        )
+
+
 def test_permuted_projection_null_is_reproducible_and_keeps_images() -> None:
     rng = np.random.default_rng(2)
     n = rng.choice(_COUNTS, size=40)
@@ -595,17 +686,47 @@ def test_permuted_projection_null_is_reproducible_and_keeps_images() -> None:
 
 def test_permuted_projection_null_permutes_images_not_items() -> None:
     rng = np.random.default_rng(3)
+    ids = np.repeat(np.array(["a", "b", "c"]), 4)
     n = rng.choice(_COUNTS, size=12)
     base = rng.normal(size=(12, len(_COUNTS)))
-    log2_counts = np.full(12, 2.0)
+    per_image = np.array([1.0, 2.0, 3.2])
     null = ac.permuted_projection_null(
-        base, log2_counts, n, _COUNTS, np.zeros(12), n_samples=30, seed=0
-    )
-    observed = ac.counting_metrics(
-        ac.predict(ac.axiscount_nt_scores(base, log2_counts, _COUNTS), _COUNTS),
+        base,
+        np.repeat(per_image, 4),
         n,
-    ).mae
-    np.testing.assert_allclose(null.maes, observed)
+        _COUNTS,
+        ids,
+        n_samples=200,
+        seed=0,
+    )
+    allowed = set()
+    for order in itertools.permutations(range(3)):
+        shuffled = np.repeat(per_image[list(order)], 4)
+        scores = ac.axiscount_nt_scores(base, shuffled, _COUNTS)
+        pred = ac.predict(scores, _COUNTS)
+        allowed.add(round(float(np.mean(np.abs(pred - n))), 12))
+    assert {round(mae, 12) for mae in null.maes} <= allowed
+
+
+def test_permuted_projection_null_averages_kshot_draws() -> None:
+    rng = np.random.default_rng(5)
+    ids = np.repeat(np.arange(20), 2)
+    n = rng.choice(_COUNTS, size=40)
+    base = rng.normal(size=(40, len(_COUNTS)))
+    rows = np.repeat(rng.uniform(1.0, 3.3, size=(2, 20)), 2, axis=1)
+
+    def null(log2_counts: np.ndarray) -> ac.PermutationNull:
+        return ac.permuted_projection_null(
+            base, log2_counts, n, _COUNTS, ids, n_samples=100, seed=4
+        )
+
+    assert null(rows[:1]) == null(rows[0])
+    both = null(rows)
+    np.testing.assert_allclose(
+        both.maes,
+        (np.array(null(rows[0]).maes) + np.array(null(rows[1]).maes)) / 2,
+    )
+    assert both.mae_q05 == pytest.approx(float(np.percentile(both.maes, 5)))
 
 
 def test_item_errors_average_over_kshot_draws() -> None:
@@ -823,14 +944,28 @@ def test_sample_efficiency_label_needs_k_one_two_and_four() -> None:
     assert not ac.label_efficient({1: good[1], 2: good[2]})
 
 
+def _thinned(mae: float) -> ac.ThinnedMetrics:
+    return ac.ThinnedMetrics(top1=0.5, mae=mae, n_subsamples=200)
+
+
 def test_transductive_comparison_flags() -> None:
-    flags = ac.transductive_comparison(
-        _interval(-0.1), {"small_heavy": 0.2, "tally": -0.1, "uniform": 0.5}
-    )
+    b2 = {name: _thinned(1.0) for name in ("small_heavy", "tally", "uniform")}
+    t1 = {
+        "small_heavy": _thinned(1.2),
+        "tally": _thinned(0.9),
+        "uniform": _thinned(1.5),
+    }
+    flags = ac.transductive_comparison(_interval(-0.1), t1, b2)
     assert flags.survives_matched
     assert flags.prior_dependent
-    calm = ac.transductive_comparison(
-        _interval(0.0), {"small_heavy": -0.2, "tally": math.nan}
-    )
+    calm_t1 = {"small_heavy": _thinned(0.8), "tally": _thinned(math.nan)}
+    calm = ac.transductive_comparison(_interval(0.0), calm_t1, b2)
     assert not calm.survives_matched
     assert not calm.prior_dependent
+
+
+def test_transductive_comparison_needs_matched_subsample_counts() -> None:
+    t1 = {"tally": _thinned(1.2)}
+    b2 = {"tally": ac.ThinnedMetrics(top1=0.5, mae=1.0, n_subsamples=100)}
+    with pytest.raises(ValueError, match="masks"):
+        ac.transductive_comparison(_interval(-0.1), t1, b2)
