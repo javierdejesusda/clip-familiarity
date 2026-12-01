@@ -38,6 +38,7 @@ from clipfam import fetch
 from clipfam import phase3_methods
 from clipfam import phase3_registry
 from clipfam import phase3_scale_confounds
+from clipfam import phase3_secondary
 from clipfam import phase3_transductive
 from clipfam import realbench
 from clipfam import report
@@ -1483,6 +1484,8 @@ def read_covariates(results_dir: Path) -> dict[str, Any]:
 
 _DECISION_STEP = "decision"
 
+_SECONDARY_STEP = "secondary"
+
 
 def _decision_inputs(
     metrics: Mapping[str, Mapping[str, Any]],
@@ -1526,6 +1529,52 @@ def _summary(results_dir: Path, run: str, verdict: str) -> None:
     report.write_summary(results_dir, run)
 
 
+def _other_covariates(
+    found: Mapping[str, Any], covariates: Mapping[str, Mapping[str, Any]]
+) -> str | None:
+    """Returns the first decision benchmark whose instrument record differs."""
+    for bench in phase3_decision.DECISION_BENCHMARKS:
+        stored = found.get("benchmarks", {}).get(bench, {}).get("p1", {})
+        if stored.get("instrument") != covariates[bench]["instrument"]:
+            return bench
+    return None
+
+
+def _context_metrics(
+    folder: Path,
+    settings: Mapping[str, Any],
+    covariates: Mapping[str, Mapping[str, Any]],
+) -> dict[str, dict[str, Any] | None]:
+    """Reads the context checkpoints that compare with the decision ones.
+
+    A context checkpoint compares when it was measured at seed 0 with the
+    decision's settings and covariates; otherwise it is None, which makes
+    the CounterCurate pair `missing` until it is rerun. A `load_failed`
+    record at seed 0 passes through, and `secondary_labels` reports it.
+    """
+    found: dict[str, dict[str, Any] | None] = {}
+    for name in CONTEXT_MODELS:
+        path = folder / f"{name}.json"
+        metrics = (
+            json.loads(path.read_text(encoding="utf-8"))["metrics"]
+            if path.is_file()
+            else None
+        )
+        compares = (
+            metrics is not None
+            and metrics.get("seed") == 0
+            and (
+                "load_failed" in metrics
+                or (
+                    metrics.get("settings") == settings
+                    and _other_covariates(metrics, covariates) is None
+                )
+            )
+        )
+        found[name] = metrics if compares else None
+    return found
+
+
 def update_decision(
     results_dir: Path, run: str, covariates: Mapping[str, Mapping[str, Any]]
 ) -> phase3_decision.Phase3Decision | None:
@@ -1533,10 +1582,14 @@ def update_decision(
 
     Reads `<run>/<model>.json` of every DECISION_MODELS checkpoint. When one
     is missing or was measured at a seed other than 0, no decision exists:
-    a decision.json left from an earlier complete state is removed and the
-    verdict leaves summary.md. Otherwise decision.json holds the decision
-    and summary.md its text (`summary_text`), with the instrument cause of
-    T4 named apart from axis failures (A2 item 5). A `load_failure` record
+    a decision.json or secondary.json left from an earlier state is removed
+    and both leave summary.md. Otherwise decision.json holds the decision,
+    secondary.json the secondary labels (`phase3_secondary`, with the
+    CounterCurate pair of CONTEXT_MODELS when both compare), and summary.md
+    the decision text (`summary_text`), with the instrument cause of T4
+    named apart from axis failures (A2 item 5), followed by the "Secondary
+    (no gate)" section. Both are computed before either file is written.
+    A `load_failure` record
     counts as present; it gives no decision inputs, so the checkpoint fails
     every condition (memo section 6), and decision.json lists it under
     `inputs.load_failed`. Each measured checkpoint must have read the same
@@ -1567,9 +1620,14 @@ def update_decision(
             break
         metrics[name] = found
     if len(metrics) < len(DECISION_MODELS):
-        stale = folder / f"{_DECISION_STEP}.json"
-        if stale.is_file():
-            stale.unlink()
+        stale = [
+            path
+            for step in (_DECISION_STEP, _SECONDARY_STEP)
+            if (path := folder / f"{step}.json").is_file()
+        ]
+        for path in stale:
+            path.unlink()
+        if stale:
             _summary(results_dir, run, "")
         return None
     failed = [name for name, found in metrics.items() if "load_failed" in found]
@@ -1581,13 +1639,12 @@ def update_decision(
     if any(found != settings for found in recorded):
         raise ValueError(f"the checkpoints of {run} differ in their settings")
     for name, found in measured.items():
-        for bench in phase3_decision.DECISION_BENCHMARKS:
-            stored = found.get("benchmarks", {}).get(bench, {}).get("p1", {})
-            if stored.get("instrument") != covariates[bench]["instrument"]:
-                raise ValueError(
-                    f"{name} was measured with other covariates on {bench}; "
-                    "rerun it"
-                )
+        bench = _other_covariates(found, covariates)
+        if bench is not None:
+            raise ValueError(
+                f"{name} was measured with other covariates on {bench}; "
+                "rerun it"
+            )
     instrument_rho = {
         bench: covariates[bench]["instrument"]["spearman"]
         for bench in phase3_decision.DECISION_BENCHMARKS
@@ -1595,6 +1652,16 @@ def update_decision(
     p1, p2, p3 = _decision_inputs(measured)
     decision = phase3_decision.decide_phase3(
         p1, p2, p3, instrument_rho, settings=settings
+    )
+    secondary = phase3_secondary.secondary_labels(
+        metrics,
+        _context_metrics(folder, settings, covariates),
+        benchmarks=EVAL_BENCHMARKS,
+    )
+    summary = (
+        phase3_decision.summary_text(decision)
+        + "\n"
+        + phase3_secondary.summary_text(secondary, decision.strong_share)
     )
     report.write_step(
         results_dir,
@@ -1611,5 +1678,19 @@ def update_decision(
         count_kind=None,
         seeds={"seed": 0},
     )
-    _summary(results_dir, run, phase3_decision.summary_text(decision))
+    report.write_step(
+        results_dir,
+        run,
+        _SECONDARY_STEP,
+        secondary,
+        inputs={
+            "models": list(DECISION_MODELS),
+            "context_models": list(CONTEXT_MODELS),
+            "load_failed": failed,
+        },
+        model_spec=None,
+        count_kind=None,
+        seeds={"seed": 0},
+    )
+    _summary(results_dir, run, summary)
     return decision
