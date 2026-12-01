@@ -705,10 +705,25 @@ def test_measure_model_adds_confounds_and_scale_beside_unchanged_keys(
     numerals = tuple(
         dict.fromkeys(c.numeral for c in captions_wide.wide_count_captions())
     )
-    assert numerals in encoder.caption_calls
+    assert ("a", *numerals, *(f"a {n}" for n in numerals)) in (
+        encoder.caption_calls
+    )
+    wide = captions_wide.wide_count_captions()
+
+    def mean_tokens(numeral: str) -> float:
+        counts = [
+            len(numeral) // 4
+            if caption.text.startswith(numeral)
+            else len(f"a {numeral}") // 4 - len("a") // 4
+            for caption in wide
+            if caption.numeral == numeral
+        ]
+        return sum(counts) / len(counts)
+
     for fmt in captions.FORMATS:
         assert [row[0] for row in scale["fixed"]["covariates"][fmt]] == [
-            len(captions.numeral(n, fmt)) // 4 for n in range(1, 101)
+            pytest.approx(mean_tokens(captions.numeral(n, fmt)))
+            for n in range(1, 101)
         ]
     image_seed_1 = scale["image"]["1"]["fits"]["text"]["1..100"]
     assert image_seed_1["n_values"] == (*range(1, 11), 12, 15)
