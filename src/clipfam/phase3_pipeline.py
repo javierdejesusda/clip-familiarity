@@ -31,6 +31,7 @@ from clipfam import captions
 from clipfam import covariates
 from clipfam import dotarrays
 from clipfam import fetch
+from clipfam import phase3_methods
 from clipfam import phase3_registry
 from clipfam import realbench
 from clipfam import report
@@ -1093,6 +1094,8 @@ def measure_model(
 
     Returns:
         Settings, calibrations, the synthetic seeds, per-benchmark details,
+        the methods block of phase3_methods (per benchmark, beside the
+        Paiss et al. context rows),
         the scan summary of the POOL benchmark under "pool_scan" (with its
         hash mismatch count) and the decision inputs (P1Result, P2Result
         and P3Result as dicts).
@@ -1132,6 +1135,7 @@ def measure_model(
         axiscount.kshot_calibration(pool_p, pool.n, draw) for draw in draws
     ]
     details: dict[str, object] = {}
+    methods: dict[str, object] = {}
     p1: dict[str, dict[str, object]] = {}
     p2: dict[str, dict[str, object]] = {
         rung: {} for rung in phase3_decision.RUNGS
@@ -1149,6 +1153,16 @@ def measure_model(
         log2_counts["R3"] = np.stack([item.log2_counts(p) for item in kshot])
         p1_result, p1_detail = _p1(bench, text, covariates[key], settings, seed)
         p2_results, p2_detail = _p2(bench, log2_counts, pool, settings, seed)
+        methods[key] = phase3_methods.benchmark_methods(
+            bench,
+            pool,
+            p=p,
+            pool_p=pool_p,
+            calibrations=calibrations,
+            n_draws=settings.kshot_draws,
+            n_resamples=settings.bootstrap,
+            seed=seed,
+        )
         details[key] = {
             "scan": benchmarks[key].scan.summary(),
             "n_items": len(bench.n),
@@ -1210,6 +1224,10 @@ def measure_model(
             "aggregation": dataclasses.asdict(aggregation),
         },
         "benchmarks": details,
+        "methods": {
+            "context": phase3_methods.PAISS_CONTEXT,
+            "benchmarks": methods,
+        },
         "pool_scan": benchmarks[POOL].scan.summary(),
         "decision_inputs": {
             "p1": p1,
