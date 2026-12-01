@@ -431,7 +431,7 @@ def test_summary_text_lists_the_counts_s6_and_labels_transductive() -> None:
     lowered = text.lower()
     assert "training-free repair" not in lowered
     assert "beats" not in lowered
-    assert "—" not in text
+    assert "\u2014" not in text
 
 
 def test_summary_text_points_to_the_reported_pair() -> None:
@@ -615,12 +615,25 @@ def test_update_decision_leaves_decision_json_unchanged(
     }
 
 
+def _context(rho_t: float, *, seed: int = 0) -> dict[str, Any]:
+    found = _model_metrics(0, seed=seed)
+    found["synthetic"]["seeds"]["0"]["rho_t"] = rho_t
+    return found
+
+
+def _pair_after_update(results: pathlib.Path) -> dict[str, Any]:
+    phase3_pipeline.update_decision(results, phase3_pipeline.RUN, _INSTRUMENT)
+    body = _read(results / phase3_pipeline.RUN / "secondary.json")
+    pair: dict[str, Any] = body["metrics"]["exploratory"]["countercurate"]
+    return pair
+
+
 def test_update_decision_reads_the_countercurate_pair_at_seed_0(
     tmp_path: pathlib.Path, git_stub: None
 ) -> None:
     _write_models(tmp_path, _NAMES)
-    _write(tmp_path, phase3_secondary.FINE_TUNE, _checkpoint(rho_t=0.75))
-    _write(tmp_path, phase3_secondary.BASE, _checkpoint(rho_t=0.5))
+    _write(tmp_path, phase3_secondary.FINE_TUNE, _context(0.75))
+    _write(tmp_path, phase3_secondary.BASE, _context(0.5))
     folder = tmp_path / phase3_pipeline.RUN
 
     phase3_pipeline.update_decision(tmp_path, phase3_pipeline.RUN, _INSTRUMENT)
@@ -631,9 +644,7 @@ def test_update_decision_reads_the_countercurate_pair_at_seed_0(
     assert pair["status"] == "reported"
     assert pair["rho_t"]["difference"] == pytest.approx(0.25)
 
-    other = _checkpoint()
-    other["seed"] = 1
-    _write(tmp_path, phase3_secondary.BASE, other)
+    _write(tmp_path, phase3_secondary.BASE, _context(0.5, seed=1))
     phase3_pipeline.update_decision(tmp_path, phase3_pipeline.RUN, _INSTRUMENT)
 
     pair = _read(folder / "secondary.json")["metrics"]["exploratory"][
@@ -641,6 +652,54 @@ def test_update_decision_reads_the_countercurate_pair_at_seed_0(
     ]
     assert pair["status"] == "missing"
     assert pair["missing"] == [phase3_secondary.BASE]
+
+
+def test_update_decision_drops_a_context_checkpoint_with_other_settings(
+    tmp_path: pathlib.Path, git_stub: None
+) -> None:
+    _write_models(tmp_path, _NAMES)
+    _write(tmp_path, phase3_secondary.FINE_TUNE, _context(0.75))
+    base = _context(0.5)
+    key = next(iter(base["settings"]))
+    base["settings"] = {**base["settings"], key: "other"}
+    _write(tmp_path, phase3_secondary.BASE, base)
+
+    pair = _pair_after_update(tmp_path)
+
+    assert pair["status"] == "missing"
+    assert pair["missing"] == [phase3_secondary.BASE]
+
+
+def test_update_decision_drops_a_context_checkpoint_with_other_covariates(
+    tmp_path: pathlib.Path, git_stub: None
+) -> None:
+    _write_models(tmp_path, _NAMES)
+    fine = _context(0.75)
+    fine["benchmarks"][_TALLY]["p1"]["instrument"] = {"spearman": 0.1}
+    _write(tmp_path, phase3_secondary.FINE_TUNE, fine)
+    _write(tmp_path, phase3_secondary.BASE, _context(0.5))
+
+    pair = _pair_after_update(tmp_path)
+
+    assert pair["status"] == "missing"
+    assert pair["missing"] == [phase3_secondary.FINE_TUNE]
+
+
+def test_update_decision_writes_no_decision_when_the_secondary_fails(
+    tmp_path: pathlib.Path, git_stub: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_models(tmp_path, _NAMES)
+
+    def broken(*_: object, **__: object) -> dict[str, object]:
+        raise KeyError("unknown scale label")
+
+    monkeypatch.setattr(phase3_secondary, "secondary_labels", broken)
+
+    with pytest.raises(KeyError):
+        phase3_pipeline.update_decision(
+            tmp_path, phase3_pipeline.RUN, _INSTRUMENT
+        )
+    assert not (tmp_path / phase3_pipeline.RUN / "decision.json").exists()
 
 
 def test_update_decision_keeps_the_secondary_section_in_the_summary(
@@ -700,6 +759,27 @@ def test_update_decision_removes_a_stale_secondary_with_the_decision(
     assert not (folder / "secondary.json").exists()
     summary = (folder / "summary.md").read_text("utf-8")
     assert "Secondary" not in summary
+    assert "secondary.json" not in summary
+    assert summary.startswith("# Run: phase3\n\n## Step results\n")
+
+
+def test_update_decision_removes_a_secondary_left_without_its_decision(
+    tmp_path: pathlib.Path, git_stub: None
+) -> None:
+    _write_models(tmp_path, _NAMES)
+    phase3_pipeline.update_decision(tmp_path, phase3_pipeline.RUN, _INSTRUMENT)
+    folder = tmp_path / phase3_pipeline.RUN
+    (folder / "decision.json").unlink()
+    _write_models(tmp_path, _NAMES[:1], seed=1)
+
+    assert (
+        phase3_pipeline.update_decision(
+            tmp_path, phase3_pipeline.RUN, _INSTRUMENT
+        )
+        is None
+    )
+    assert not (folder / "secondary.json").exists()
+    summary = (folder / "summary.md").read_text("utf-8")
     assert "secondary.json" not in summary
     assert summary.startswith("# Run: phase3\n\n## Step results\n")
 

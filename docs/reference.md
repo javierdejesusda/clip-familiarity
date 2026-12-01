@@ -341,12 +341,13 @@ at another seed there is no verdict, and a `decision.json` left from an
 earlier state is removed.
 
 Beside every `decision.json` the command writes `secondary.json`, the
-secondary labels of design section 7, which never enter the verdict; it is
-removed together with a stale `decision.json`. It counts per-checkpoint
-flags over the 18 decision checkpoints on `pixmo-test` and `tallyqa-simple`
-only (`countbench` is development only); a missing checkpoint or a
-`load_failed` record counts as failing every condition (`missing`,
-`load_failed`). `s1` gives, for `axiscount_nt` and for `axis_only`, the
+secondary labels of design section 7, which never enter the verdict; like
+`decision.json`, it is removed while no decision exists. It counts
+per-checkpoint flags over the 18 decision checkpoints on `pixmo-test` and
+`tallyqa-simple` only (`countbench` is development only); a `load_failed`
+record counts as failing every condition (`load_failed`). `missing` names
+absent checkpoints for callers of `secondary_labels`; the command writes
+the file only once all 18 are present, so there it is empty. `s1` gives, for `axiscount_nt` and for `axis_only`, the
 checkpoints whose `label_efficient` flag is set per benchmark and the label
 "axis more label-efficient" when at least 12 of 18 hold it on both. `s2`,
 labeled transductive, gives per benchmark "survives the matched baseline"
@@ -362,7 +363,8 @@ fine-tune `b32-laion2b-countercurate` with its base `b32-laion2b-s34b`
 (fine-tune minus base) on the synthetic `rho_t` of stimulus seed 0 and, per
 evaluated benchmark, on `rho_wc` and the MAE and top-1 of B1, B2, B4,
 `axiscount_nt` per rung and T1 (marked transductive). Without a seed-0
-measurement of both it is `missing` and blocks nothing. `summary.md` adds a
+measurement of both under the decision's settings and covariates it is
+`missing`, naming the checkpoint to rerun, and blocks nothing. `summary.md` adds a
 "Secondary (no gate)" section after the decision text with these counts and
 S6, the share of checkpoints with `rho_wc` at least 0.50 per benchmark (from
 `strong_share`).
@@ -397,8 +399,8 @@ image-level interval of the MAE of `axiscount_nt` (and of `axis_only`) at
 R3 minus that of the probe, and `label_efficient` when every interval at
 k = 1, 2 and 4 lies below 0. That flag is one checkpoint's input to the S1
 label; the label itself ("axis more label-efficient": 12 of 18 checkpoints
-on both decision benchmarks) is computed across checkpoints in a later
-unit, and `countbench` is development only. A k that the pool cannot supply
+on both decision benchmarks) is computed across checkpoints in
+`secondary.json` (`s1`), and `countbench` is development only. A k that the pool cannot supply
 is `null`; on the 501-image pool every k is available.
 
 Each checkpoint JSON also holds two blocks that no verdict reads.
