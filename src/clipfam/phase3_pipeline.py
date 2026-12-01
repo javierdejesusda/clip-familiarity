@@ -278,23 +278,39 @@ class Detector(Protocol):
         ...
 
 
+def _rgb(data: bytes) -> Image.Image:
+    with Image.open(io.BytesIO(data)) as decoded:
+        return decoded.convert("RGB")
+
+
+def _check_found(
+    wanted: Iterable[str], found: Collection[str], key: str
+) -> None:
+    missing = [sha for sha in wanted if sha not in found]
+    if missing:
+        raise ValueError(
+            f"{len(missing)} images of {key} are absent from its shards "
+            f"(first: {missing[0]})"
+        )
+
+
 def _thresholds() -> tuple[float, ...]:
     return (phase3_decision.DET_SCORE, *DET_SCORE_SENSITIVITY)
 
 
 _Covariates = dict[str, dict[str, object]]
-"""Detector covariates of one item, keyed by score threshold."""
+"""Stored detector covariates of one item, keyed by `str(threshold)`."""
 
 
-def _summaries(raw: covariates.RawDetections) -> _Covariates:
+def _summaries(
+    raw: covariates.RawDetections,
+) -> dict[float, covariates.DetectionCovariates]:
     return {
-        str(threshold): dataclasses.asdict(
-            covariates.summarize_detections(
-                raw,
-                det_score=threshold,
-                nms_iou=phase3_decision.NMS_IOU,
-                objectness=phase3_decision.OBJECTNESS,
-            )
+        threshold: covariates.summarize_detections(
+            raw,
+            det_score=threshold,
+            nms_iou=phase3_decision.NMS_IOU,
+            objectness=phase3_decision.OBJECTNESS,
         )
         for threshold in _thresholds()
     }
@@ -337,20 +353,20 @@ def compute_covariates(
             batch_size=batch_size,
         )
         for (sha, phrase, _, _), result in zip(pending, raw, strict=True):
-            found[sha][phrase] = _summaries(result)
-            det_count[sha, phrase] = covariates.summarize_detections(
-                result,
-                det_score=phase3_decision.DET_SCORE,
-                nms_iou=phase3_decision.NMS_IOU,
-                objectness=phase3_decision.OBJECTNESS,
-            ).det_count
+            summaries = _summaries(result)
+            found[sha][phrase] = {
+                str(threshold): dataclasses.asdict(summary)
+                for threshold, summary in summaries.items()
+            }
+            det_count[sha, phrase] = summaries[
+                phase3_decision.DET_SCORE
+            ].det_count
         pending.clear()
 
     for sha, data in realbench.iter_images(
         benchmark.paths, benchmark.key, wanted=set(by_image)
     ):
-        with Image.open(io.BytesIO(data)) as decoded:
-            image = decoded.convert("RGB")
+        image = _rgb(data)
         statistics = covariates.image_statistics(image)
         found[sha] = {}
         images[sha] = {
@@ -367,12 +383,7 @@ def compute_covariates(
                 flush()
     if pending:
         flush()
-    missing = [sha for sha in by_image if sha not in images]
-    if missing:
-        raise ValueError(
-            f"{len(missing)} images of {benchmark.key} are absent from its "
-            f"shards (first: {missing[0]})"
-        )
+    _check_found(by_image, images, benchmark.key)
     instrument = confounds.instrument_check(
         [
             det_count[item.image_sha256, item.noun_phrase]
@@ -516,6 +527,14 @@ def checkpoint_inputs[T](items: Iterable[T]) -> Iterator[T]:
         yield item
 
 
+def _read_metrics(path: Path) -> dict[str, Any] | None:
+    if not path.is_file():
+        return None
+    text = path.read_text(encoding="utf-8")
+    metrics: dict[str, Any] = json.loads(text)["metrics"]
+    return metrics
+
+
 def was_measured(results_dir: Path, run: str, name: str, seed: int) -> bool:
     """Tells whether `<run>/<name>.json` holds a measurement at this seed.
 
@@ -532,11 +551,12 @@ def was_measured(results_dir: Path, run: str, name: str, seed: int) -> bool:
     Returns:
         True when the JSON exists, has that seed and has decision inputs.
     """
-    path = results_dir / run / f"{name}.json"
-    if not path.is_file():
-        return False
-    found = json.loads(path.read_text(encoding="utf-8"))["metrics"]
-    return found.get("seed") == seed and "decision_inputs" in found
+    found = _read_metrics(results_dir / run / f"{name}.json")
+    return (
+        found is not None
+        and found.get("seed") == seed
+        and "decision_inputs" in found
+    )
 
 
 def load_failure(
@@ -670,11 +690,9 @@ class _Data:
     logit_scale: float
 
 
-def _image_arrays(encoder: Encoder, benchmark: Benchmark) -> _Arrays:
-    shas = tuple(
-        dict.fromkeys(item.image_sha256 for item in benchmark.scan.items)
-    )
-
+def _image_arrays(
+    encoder: Encoder, benchmark: Benchmark, shas: tuple[str, ...]
+) -> _Arrays:
     def build() -> dict[str, npt.NDArray[Any]]:
         order: list[str] = []
 
@@ -683,17 +701,10 @@ def _image_arrays(encoder: Encoder, benchmark: Benchmark) -> _Arrays:
                 benchmark.paths, benchmark.key, wanted=set(shas)
             ):
                 order.append(sha)
-                with Image.open(io.BytesIO(data)) as decoded:
-                    yield decoded.convert("RGB")
+                yield _rgb(data)
 
         raw = np.asarray(encoder.embed_images(images()))
-        seen = set(order)
-        missing = [sha for sha in shas if sha not in seen]
-        if missing:
-            raise ValueError(
-                f"{len(missing)} images of {benchmark.key} are absent from "
-                f"its shards (first: {missing[0]})"
-            )
+        _check_found(shas, set(order), benchmark.key)
         index = {sha: row for row, sha in enumerate(order)}
         return {
             "raw": raw[[index[sha] for sha in shas]],
@@ -758,8 +769,8 @@ def _base_scores(
 
 def _benchmark_data(encoder: Encoder, benchmark: Benchmark) -> _Data:
     items = benchmark.scan.items
-    images = _image_arrays(encoder, benchmark)
     shas = tuple(dict.fromkeys(item.image_sha256 for item in items))
+    images = _image_arrays(encoder, benchmark, shas)
     image_index = {sha: row for row, sha in enumerate(shas)}
     phrases = tuple(sorted({item.noun_phrase for item in items}))
     counts = phase3_registry.CANDIDATE_COUNTS[benchmark.key]
@@ -1516,11 +1527,12 @@ def read_covariates(results_dir: Path) -> dict[str, Any]:
     found = {}
     for key in EVAL_BENCHMARKS:
         path = results_dir / COVARIATES_RUN / f"{key}.json"
-        if not path.is_file():
+        metrics = _read_metrics(path)
+        if metrics is None:
             raise ValueError(
                 f"no covariates at {path}; run clipfam covariates first"
             )
-        found[key] = json.loads(path.read_text(encoding="utf-8"))["metrics"]
+        found[key] = metrics
     return found
 
 
@@ -1596,12 +1608,7 @@ def _context_metrics(
     """
     found: dict[str, dict[str, Any] | None] = {}
     for name in CONTEXT_MODELS:
-        path = folder / f"{name}.json"
-        metrics = (
-            json.loads(path.read_text(encoding="utf-8"))["metrics"]
-            if path.is_file()
-            else None
-        )
+        metrics = _read_metrics(folder / f"{name}.json")
         compares = (
             metrics is not None
             and metrics.get("seed") == 0
@@ -1654,11 +1661,8 @@ def update_decision(
     folder = results_dir / run
     metrics: dict[str, dict[str, Any]] = {}
     for name in DECISION_MODELS:
-        path = folder / f"{name}.json"
-        if not path.is_file():
-            break
-        found = json.loads(path.read_text(encoding="utf-8"))["metrics"]
-        if found.get("seed") != 0:
+        found = _read_metrics(folder / f"{name}.json")
+        if found is None or found.get("seed") != 0:
             break
         metrics[name] = found
     if len(metrics) < len(DECISION_MODELS):

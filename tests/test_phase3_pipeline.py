@@ -828,6 +828,59 @@ def test_measure_model_fails_when_a_benchmark_image_is_missing(
         )
 
 
+def test_missing_image_errors_name_the_count_benchmark_and_first_hash(
+    tmp_path: pathlib.Path, phase3_inputs: SimpleNamespace
+) -> None:
+    absent = ("0" * 64, "1" * 64)
+    expected = "2 images of {} are absent from its shards (first: {})"
+    pixmo = _pixmo_benchmark(tmp_path, [(2, "dogs"), (3, "dogs")])
+    pixmo = dataclasses.replace(
+        pixmo,
+        scan=dataclasses.replace(
+            pixmo.scan,
+            items=(
+                *pixmo.scan.items,
+                *(
+                    p3.CountItem(sha, "dogs", 4, "dogs", "pixmo-test")
+                    for sha in absent
+                ),
+            ),
+        ),
+    )
+    countbench = phase3_inputs.benchmarks["countbench"]
+    broken = dict(phase3_inputs.benchmarks)
+    broken["countbench"] = dataclasses.replace(
+        countbench,
+        scan=dataclasses.replace(
+            countbench.scan,
+            items=(
+                *countbench.scan.items,
+                *(
+                    p3.CountItem(sha, "dogs", 4, "dogs", "countbench")
+                    for sha in absent
+                ),
+            ),
+        ),
+    )
+
+    with pytest.raises(
+        ValueError,
+        match=f"^{re.escape(expected.format('pixmo-test', absent[0]))}$",
+    ):
+        phase3_pipeline.compute_covariates(pixmo, _StubDetector(), batch_size=4)
+    with pytest.raises(
+        ValueError,
+        match=f"^{re.escape(expected.format('countbench', absent[0]))}$",
+    ):
+        phase3_pipeline.measure_model(
+            _StubEncoder(),
+            broken,
+            phase3_inputs.covariates,
+            seed=0,
+            settings=_SMALL,
+        )
+
+
 def test_settings_default_to_the_preregistered_sample_sizes() -> None:
     assert (
         phase3_pipeline.Settings().recorded()
