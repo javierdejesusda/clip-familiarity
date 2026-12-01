@@ -366,10 +366,30 @@ def test_scan_tallyqa_order_is_deterministic(
             ),
             "How many cats?",
         ),
+        (
+            json.dumps(
+                [
+                    {
+                        "role": "user",
+                        "question": "How many people are there?",
+                        "hint": "",
+                        "options": {},
+                        "choices": [],
+                    }
+                ]
+            ),
+            "How many people are there?",
+        ),
         ("How many birds?", "How many birds?"),
         ("<image> How many birds?", "How many birds?"),
     ],
-    ids=["string-content", "text-parts", "plain", "plain-with-markup"],
+    ids=[
+        "string-content",
+        "text-parts",
+        "question-key",
+        "plain",
+        "plain-with-markup",
+    ],
 )
 def test_tallyqa_question_reads_the_user_turn(
     messages: str, question: str

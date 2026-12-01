@@ -274,10 +274,12 @@ def singular_phrase(
 def tallyqa_question(messages: str) -> str:
     """Extracts the question from a TallyQA mirror `messages` value.
 
-    The layout is not verified. A JSON list of turns is read from its first
-    user turn (role or "from" equal to user or human, ignoring case), else
-    its first turn; the turn text is its "content" or "value", or the joined
-    "text" parts of a list. A value that is not JSON is used as it is.
+    The pinned mirror stores a JSON list with one user turn whose text is
+    under "question" (amendment A11). A JSON list of turns is read from its
+    first user turn (role or "from" equal to user or human, ignoring case),
+    else its first turn; the turn text is its "content", "value" or
+    "question", or the joined "text" parts of a list. A value that is not
+    JSON is used as it is.
     Markup such as "<image>" is removed, and the text ends at its first "?"
     (kept), the end of the question, so trailing instructions are cut.
 
@@ -300,7 +302,9 @@ def tallyqa_question(messages: str) -> str:
             in _USER_ROLES
         ]
         turn = (users or turns or [{}])[0]
-        decoded = turn.get("content", turn.get("value", ""))
+        decoded = turn.get(
+            "content", turn.get("value", turn.get("question", ""))
+        )
     if isinstance(decoded, list):
         decoded = " ".join(
             str(part["text"])
