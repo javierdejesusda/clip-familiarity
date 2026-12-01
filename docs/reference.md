@@ -344,6 +344,28 @@ Licenses: MetaCLIP weights are CC-BY-NC-4.0 and DFN weights are under the
 Apple AMLR license (research use only); the PixMo and TallyQA mirrors declare
 no license. The repository commits only result JSON derived from them.
 
+Each checkpoint JSON also holds `methods`, which feeds no verdict.
+`methods.context` holds the published Paiss et al. CountBench rows (context
+only, never compared). `methods.benchmarks.<bench>` holds, for each evaluated
+benchmark, metric rows (top-1, MAE, macro MAE, per-count MAE and
+`prior_mae`, the prior-weighted MAE under each prior of `priors`) for
+`const_mode` and `const_median` (`references`), B1, B2 and B4
+(`baselines`), `axis_only` and `axiscount_nt` per rung R0 to R3
+(`rungs`), the R3 axis methods and the ridge probe L1 at k = 1, 2, 4, 8
+and 16 labeled pool images per count (100 draws each, from the k-shot
+stream, so k = 4 repeats the decision's draws) and on all pool images
+(`kshot`, key `all`), the logistic probe L2 on all pool images
+(`logistic_probe`), and the prior-aware tier under the benchmark's own count
+distribution (`prior_aware`, R0, R1 and R3). `pixmo-test` and `countbench`
+are scored under the four priors `uniform`, `small_heavy`, `large_heavy`
+and `tally`; `tallyqa-simple` under its own distribution (key `tally`) and
+`uniform`. A k-shot prediction's error is averaged over draws per item.
+`sample_efficiency` gives, per k, the paired image-level interval of the
+MAE of `axiscount_nt` (and of `axis_only`) at R3 minus that of the probe,
+and `label_efficient` when every interval at k = 1, 2 and 4 lies below 0
+(secondary S1). A k that the pool cannot supply is `null`; on the
+501-image pool every k is available.
+
 ## Storage and time
 
 The full input set is about 11 GB: 0.4 MB of count and class-list files, 6.1 GB
