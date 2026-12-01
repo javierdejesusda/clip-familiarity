@@ -340,6 +340,33 @@ fails on the axis. While a decision checkpoint is missing or was measured
 at another seed there is no verdict, and a `decision.json` left from an
 earlier state is removed.
 
+Beside every `decision.json` the command writes `secondary.json`, the
+secondary labels of design section 7, which never enter the verdict; it is
+removed together with a stale `decision.json`. It counts per-checkpoint
+flags over the 18 decision checkpoints on `pixmo-test` and `tallyqa-simple`
+only (`countbench` is development only); a missing checkpoint or a
+`load_failed` record counts as failing every condition (`missing`,
+`load_failed`). `s1` gives, for `axiscount_nt` and for `axis_only`, the
+checkpoints whose `label_efficient` flag is set per benchmark and the label
+"axis more label-efficient" when at least 12 of 18 hold it on both. `s2`,
+labeled transductive, gives per benchmark "survives the matched baseline"
+and "prior-dependent" at 12 of 18 from the per-checkpoint `s2` flags; on
+`tallyqa-simple` "prior-dependent" reads its own distribution `tally` only
+(`prior_dependent_priors`). `s4` tallies the R5 scale labels of the fixed
+direction (`log`, `linear`, `indeterminate`, "magnitude beyond covariates",
+and `no_result`) per format and range, since the scale is measured on
+captions and has no benchmark; `s5` tallies the "N-dominant" label per
+benchmark. Neither has a threshold, and the R3 strata stay in each
+checkpoint JSON. `exploratory.countercurate` compares the CounterCurate
+fine-tune `b32-laion2b-countercurate` with its base `b32-laion2b-s34b`
+(fine-tune minus base) on the synthetic `rho_t` of stimulus seed 0 and, per
+evaluated benchmark, on `rho_wc` and the MAE and top-1 of B1, B2, B4,
+`axiscount_nt` per rung and T1 (marked transductive). Without a seed-0
+measurement of both it is `missing` and blocks nothing. `summary.md` adds a
+"Secondary (no gate)" section after the decision text with these counts and
+S6, the share of checkpoints with `rho_wc` at least 0.50 per benchmark (from
+`strong_share`).
+
 Licenses: MetaCLIP weights are CC-BY-NC-4.0 and DFN weights are under the
 Apple AMLR license (research use only); the PixMo and TallyQA mirrors declare
 no license. The repository commits only result JSON derived from them.

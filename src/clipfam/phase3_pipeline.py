@@ -38,6 +38,7 @@ from clipfam import fetch
 from clipfam import phase3_methods
 from clipfam import phase3_registry
 from clipfam import phase3_scale_confounds
+from clipfam import phase3_secondary
 from clipfam import phase3_transductive
 from clipfam import realbench
 from clipfam import report
@@ -1483,6 +1484,8 @@ def read_covariates(results_dir: Path) -> dict[str, Any]:
 
 _DECISION_STEP = "decision"
 
+_SECONDARY_STEP = "secondary"
+
 
 def _decision_inputs(
     metrics: Mapping[str, Mapping[str, Any]],
@@ -1524,6 +1527,19 @@ def _summary(results_dir: Path, run: str, verdict: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(f"# Run: {run}\n\n{verdict}", encoding="utf-8")
     report.write_summary(results_dir, run)
+
+
+def _context_metrics(folder: Path) -> dict[str, dict[str, Any] | None]:
+    found: dict[str, dict[str, Any] | None] = {}
+    for name in CONTEXT_MODELS:
+        path = folder / f"{name}.json"
+        metrics = (
+            json.loads(path.read_text(encoding="utf-8"))["metrics"]
+            if path.is_file()
+            else None
+        )
+        found[name] = metrics if metrics and metrics.get("seed") == 0 else None
+    return found
 
 
 def update_decision(
@@ -1570,6 +1586,7 @@ def update_decision(
         stale = folder / f"{_DECISION_STEP}.json"
         if stale.is_file():
             stale.unlink()
+            (folder / f"{_SECONDARY_STEP}.json").unlink(missing_ok=True)
             _summary(results_dir, run, "")
         return None
     failed = [name for name, found in metrics.items() if "load_failed" in found]
@@ -1611,5 +1628,28 @@ def update_decision(
         count_kind=None,
         seeds={"seed": 0},
     )
-    _summary(results_dir, run, phase3_decision.summary_text(decision))
+    secondary = phase3_secondary.secondary_labels(
+        metrics, _context_metrics(folder), benchmarks=EVAL_BENCHMARKS
+    )
+    report.write_step(
+        results_dir,
+        run,
+        _SECONDARY_STEP,
+        secondary,
+        inputs={
+            "models": list(DECISION_MODELS),
+            "context_models": list(CONTEXT_MODELS),
+            "load_failed": failed,
+        },
+        model_spec=None,
+        count_kind=None,
+        seeds={"seed": 0},
+    )
+    _summary(
+        results_dir,
+        run,
+        phase3_decision.summary_text(decision)
+        + "\n"
+        + phase3_secondary.summary_text(secondary, decision.strong_share),
+    )
     return decision
