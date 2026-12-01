@@ -558,6 +558,43 @@ def test_tallyqa_rows_need_exactly_one_embedded_image(
         realbench.scan_tallyqa([path])
 
 
+def test_scan_tallyqa_reads_the_mirror_question_layout(
+    tmp_path: pathlib.Path, wordnet_dirs: list[pathlib.Path]
+) -> None:
+    path = tmp_path / "mirror.parquet"
+    messages = json.dumps(
+        [
+            {
+                "role": "user",
+                "question": "How many people are there?",
+                "hint": "",
+                "options": {},
+                "choices": [],
+            }
+        ]
+    )
+    parquet.write_table(
+        pa.table(
+            {
+                "media": pa.array(
+                    [[{"bytes": b"p", "path": None}]], pa.list_(_IMAGE)
+                ),
+                "messages": pa.array([messages]),
+                "answer": pa.array(["3"]),
+                "is_simple": pa.array([True]),
+            }
+        ),
+        path,
+    )
+
+    scan = realbench.scan_tallyqa([path])
+
+    assert scan.items == (
+        p3.CountItem(_sha(b"p"), "people", 3, "person", "tallyqa-simple"),
+    )
+    assert scan.retention == 1.0
+
+
 def test_single_prompt_is_one_word_format_photo_text(
     wordnet_dirs: list[pathlib.Path],
 ) -> None:
