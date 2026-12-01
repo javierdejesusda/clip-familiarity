@@ -14,6 +14,7 @@ from collections.abc import Mapping
 from collections.abc import Sequence
 import contextlib
 import dataclasses
+import hashlib
 import io
 import json
 import math
@@ -28,10 +29,12 @@ from pyarrow import parquet
 import torch
 
 from clipfam import captions
+from clipfam import countbench as countbench_data
 from clipfam import covariates
 from clipfam import dotarrays
 from clipfam import fetch
 from clipfam import phase3_registry
+from clipfam import phase3_transductive
 from clipfam import realbench
 from clipfam import report
 from clipfam.analysis import _arrays
@@ -1094,8 +1097,10 @@ def measure_model(
     Returns:
         Settings, calibrations, the synthetic seeds, per-benchmark details,
         the scan summary of the POOL benchmark under "pool_scan" (with its
-        hash mismatch count) and the decision inputs (P1Result, P2Result
-        and P3Result as dicts).
+        hash mismatch count), the transductive tier per evaluated benchmark
+        under "transductive", the exploratory CountBenchQA re-evaluation
+        under "countbench_robustness", and the decision inputs (P1Result,
+        P2Result and P3Result as dicts).
 
     Raises:
         ValueError: A benchmark image is absent, or covariates are missing
@@ -1211,12 +1216,142 @@ def measure_model(
         },
         "benchmarks": details,
         "pool_scan": benchmarks[POOL].scan.summary(),
+        "transductive": {
+            key: _transductive(data[key], split.w, settings, seed)
+            for key in EVAL_BENCHMARKS
+        },
+        "countbench_robustness": _countbench_robustness(
+            encoder, benchmarks["countbench"], text, settings, seed
+        ),
         "decision_inputs": {
             "p1": p1,
             "p2": p2,
             "p3": dataclasses.asdict(p3),
         },
     }
+
+
+@dataclasses.dataclass(frozen=True)
+class CountBenchRows:
+    """Every CountBenchQA row with its Paiss swap captions (memo 3.3).
+
+    Attributes:
+        image_x: Unit image embeddings in shard row order, (M, D).
+        candidate_x: Unit swap caption embeddings, (M, |K|, D).
+        image_n: True count of every row, (M,).
+        logit_scale: The checkpoint's logit scale, from the image cache.
+    """
+
+    image_x: _arrays.FloatArray
+    candidate_x: _arrays.FloatArray
+    image_n: npt.NDArray[np.int64]
+    logit_scale: float
+
+
+_PAISS_COLUMN = "text"
+
+
+def countbench_rows(
+    encoder: Encoder, benchmark: Benchmark
+) -> CountBenchRows | None:
+    """Embeds every CountBenchQA row as the `countbench` command does.
+
+    The image cache key ("countbench-images" over the shard SHA-256 digests)
+    and the caption cache key (the unique swap captions in first-occurrence
+    order) are those of the `countbench` command, so a run with its caches
+    needs no new inference.
+
+    Args:
+        encoder: The checkpoint's towers behind its caches.
+        benchmark: The countbench benchmark; every shard row is used, not
+            only the items that pass the noun-phrase rule.
+
+    Returns:
+        The rows, or None when a shard has no Paiss caption column.
+    """
+    for path in benchmark.paths:
+        if _PAISS_COLUMN not in parquet.read_schema(path).names:
+            return None
+    meta = [
+        item
+        for path in benchmark.paths
+        for item in countbench_data.read_countbench_metadata(path)
+    ]
+    grid = [countbench_data.candidate_captions(t, c) for t, c in meta]
+    texts = tuple(dict.fromkeys(text for row in grid for text in row))
+    position = {text: index for index, text in enumerate(texts)}
+    raw, _ = encoder.captions(texts)
+    unit = _arrays.unit_rows(np.asarray(raw, dtype=np.float64))
+
+    def build() -> dict[str, npt.NDArray[Any]]:
+        def images() -> Iterator[Image.Image]:
+            for path in benchmark.paths:
+                for row in countbench_data.iter_countbench_rows(path):
+                    yield row.image
+
+        return {
+            "raw": np.asarray(encoder.embed_images(images())),
+            "logit_scale": np.asarray(encoder.logit_scale()),
+        }
+
+    digests = [
+        hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in benchmark.paths
+    ]
+    images = encoder.cached("countbench-images", (digests,), build)
+    return CountBenchRows(
+        image_x=_arrays.unit_rows(np.asarray(images["raw"], dtype=np.float64)),
+        candidate_x=unit[[[position[text] for text in row] for row in grid]],
+        image_n=np.array([count for _, count in meta], dtype=np.int64),
+        logit_scale=float(images["logit_scale"]),
+    )
+
+
+def _countbench_robustness(
+    encoder: Encoder,
+    benchmark: Benchmark,
+    text: _TextSide,
+    settings: Settings,
+    seed: int,
+) -> dict[str, object]:
+    rows = countbench_rows(encoder, benchmark)
+    if rows is None:
+        return {
+            "label": "exploratory",
+            "status": "unavailable",
+            "cause": "the countbench shard has no Paiss caption column "
+            f"{_PAISS_COLUMN!r}",
+        }
+    return {
+        "status": "measured",
+        **phase3_transductive.countbench_robustness(
+            text.objects,
+            text.plural,
+            rows.image_x,
+            rows.candidate_x,
+            rows.image_n,
+            rows.logit_scale,
+            n_samples=settings.null_samples,
+            seed=seed,
+        ),
+    }
+
+
+def _transductive(
+    data: _Data, direction: _arrays.FloatArray, settings: Settings, seed: int
+) -> dict[str, object]:
+    return phase3_transductive.transductive_block(
+        data.ensemble,
+        data.x @ direction,
+        data.n,
+        data.counts,
+        data.image_ids,
+        data.logit_scale,
+        own_distribution=phase3_transductive.OWN_DISTRIBUTIONS.get(data.key),
+        n_subsamples=settings.thinning_subsamples,
+        n_resamples=settings.bootstrap,
+        seed=seed,
+    )
 
 
 def read_covariates(results_dir: Path) -> dict[str, Any]:
