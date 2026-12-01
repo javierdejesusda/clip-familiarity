@@ -527,6 +527,14 @@ def checkpoint_inputs[T](items: Iterable[T]) -> Iterator[T]:
         yield item
 
 
+def _read_metrics(path: Path) -> dict[str, Any] | None:
+    if not path.is_file():
+        return None
+    text = path.read_text(encoding="utf-8")
+    metrics: dict[str, Any] = json.loads(text)["metrics"]
+    return metrics
+
+
 def was_measured(results_dir: Path, run: str, name: str, seed: int) -> bool:
     """Tells whether `<run>/<name>.json` holds a measurement at this seed.
 
@@ -543,11 +551,12 @@ def was_measured(results_dir: Path, run: str, name: str, seed: int) -> bool:
     Returns:
         True when the JSON exists, has that seed and has decision inputs.
     """
-    path = results_dir / run / f"{name}.json"
-    if not path.is_file():
-        return False
-    found = json.loads(path.read_text(encoding="utf-8"))["metrics"]
-    return found.get("seed") == seed and "decision_inputs" in found
+    found = _read_metrics(results_dir / run / f"{name}.json")
+    return (
+        found is not None
+        and found.get("seed") == seed
+        and "decision_inputs" in found
+    )
 
 
 def load_failure(
@@ -1476,11 +1485,12 @@ def read_covariates(results_dir: Path) -> dict[str, Any]:
     found = {}
     for key in EVAL_BENCHMARKS:
         path = results_dir / COVARIATES_RUN / f"{key}.json"
-        if not path.is_file():
+        metrics = _read_metrics(path)
+        if metrics is None:
             raise ValueError(
                 f"no covariates at {path}; run clipfam covariates first"
             )
-        found[key] = json.loads(path.read_text(encoding="utf-8"))["metrics"]
+        found[key] = metrics
     return found
 
 
@@ -1556,12 +1566,7 @@ def _context_metrics(
     """
     found: dict[str, dict[str, Any] | None] = {}
     for name in CONTEXT_MODELS:
-        path = folder / f"{name}.json"
-        metrics = (
-            json.loads(path.read_text(encoding="utf-8"))["metrics"]
-            if path.is_file()
-            else None
-        )
+        metrics = _read_metrics(folder / f"{name}.json")
         compares = (
             metrics is not None
             and metrics.get("seed") == 0
@@ -1614,11 +1619,8 @@ def update_decision(
     folder = results_dir / run
     metrics: dict[str, dict[str, Any]] = {}
     for name in DECISION_MODELS:
-        path = folder / f"{name}.json"
-        if not path.is_file():
-            break
-        found = json.loads(path.read_text(encoding="utf-8"))["metrics"]
-        if found.get("seed") != 0:
+        found = _read_metrics(folder / f"{name}.json")
+        if found is None or found.get("seed") != 0:
             break
         metrics[name] = found
     if len(metrics) < len(DECISION_MODELS):
