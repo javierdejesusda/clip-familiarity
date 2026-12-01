@@ -302,15 +302,15 @@ _Covariates = dict[str, dict[str, object]]
 """Detector covariates of one item, keyed by score threshold."""
 
 
-def _summaries(raw: covariates.RawDetections) -> _Covariates:
+def _summaries(
+    raw: covariates.RawDetections,
+) -> dict[float, covariates.DetectionCovariates]:
     return {
-        str(threshold): dataclasses.asdict(
-            covariates.summarize_detections(
-                raw,
-                det_score=threshold,
-                nms_iou=phase3_decision.NMS_IOU,
-                objectness=phase3_decision.OBJECTNESS,
-            )
+        threshold: covariates.summarize_detections(
+            raw,
+            det_score=threshold,
+            nms_iou=phase3_decision.NMS_IOU,
+            objectness=phase3_decision.OBJECTNESS,
         )
         for threshold in _thresholds()
     }
@@ -353,13 +353,14 @@ def compute_covariates(
             batch_size=batch_size,
         )
         for (sha, phrase, _, _), result in zip(pending, raw, strict=True):
-            found[sha][phrase] = _summaries(result)
-            det_count[sha, phrase] = covariates.summarize_detections(
-                result,
-                det_score=phase3_decision.DET_SCORE,
-                nms_iou=phase3_decision.NMS_IOU,
-                objectness=phase3_decision.OBJECTNESS,
-            ).det_count
+            summaries = _summaries(result)
+            found[sha][phrase] = {
+                str(threshold): dataclasses.asdict(summary)
+                for threshold, summary in summaries.items()
+            }
+            det_count[sha, phrase] = summaries[
+                phase3_decision.DET_SCORE
+            ].det_count
         pending.clear()
 
     for sha, data in realbench.iter_images(
