@@ -584,7 +584,7 @@ class Encoder(Protocol):
     def captions(
         self, texts: tuple[str, ...]
     ) -> tuple[npt.NDArray[Any], npt.NDArray[Any]]:
-        """Returns raw caption embeddings and numeral token counts."""
+        """Returns raw caption embeddings and the token count of each text."""
         ...
 
     def stimuli(self, seed: int) -> number.Images:
@@ -1131,6 +1131,51 @@ def _synthetic(
     return found, aggregation, primaries[0], stimuli
 
 
+_TOKEN_PREFIX = "a"
+"""Word that puts a numeral in its form after a word (A10)."""
+
+
+def _numeral_tokens(
+    encoder: Encoder, wide: Sequence[captions_wide.WideCaption]
+) -> dict[str, float]:
+    """Mean token count of each numeral over its captions (A10).
+
+    A numeral that opens a caption has its bare count; elsewhere it has the
+    tokens it adds after a word, those of "a N" minus those of "a". The two
+    agree for tokenizers that split on whitespace or add a dummy prefix; a
+    tokenizer without one (SigLIP2) marks a word start that a bare numeral
+    lacks.
+
+    Args:
+        encoder: Encoder whose tokenizer counts the tokens.
+        wide: The R5 captions.
+
+    Returns:
+        Mean token count per numeral, keyed by the numeral as written.
+    """
+    numerals = tuple(dict.fromkeys(caption.numeral for caption in wide))
+    _, tokens = encoder.captions(
+        (
+            _TOKEN_PREFIX,
+            *numerals,
+            *(f"{_TOKEN_PREFIX} {numeral}" for numeral in numerals),
+        )
+    )
+    bare = dict(zip(numerals, tokens[1 : len(numerals) + 1], strict=True))
+    after = dict(
+        zip(numerals, tokens[len(numerals) + 1 :] - tokens[0], strict=True)
+    )
+    counts: dict[str, list[int]] = {}
+    for caption in wide:
+        table = bare if caption.text.startswith(caption.numeral) else after
+        counts.setdefault(caption.numeral, []).append(
+            int(table[caption.numeral])
+        )
+    return {
+        numeral: sum(found) / len(found) for numeral, found in counts.items()
+    }
+
+
 def _scale(
     encoder: Encoder,
     direction: _arrays.FloatArray,
@@ -1140,14 +1185,11 @@ def _scale(
 ) -> dict[str, object]:
     wide = captions_wide.wide_count_captions()
     raw, _ = encoder.captions(tuple(caption.text for caption in wide))
-    # Token counts of the numerals alone, not of the whole captions.
-    numerals = tuple(dict.fromkeys(caption.numeral for caption in wide))
-    _, tokens = encoder.captions(numerals)
     return {
         **phase3_scale_confounds.caption_scale(
             raw,
             wide,
-            dict(zip(numerals, (int(value) for value in tokens), strict=True)),
+            _numeral_tokens(encoder, wide),
             n_resamples=settings.bootstrap,
             seed=seed,
         ),
