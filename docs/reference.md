@@ -406,9 +406,13 @@ z(jpeg_bpp) and category indicators, with 1,000 image-level bootstrap
 intervals and `n_dominant` ("N-dominant") when |beta_logN| is the largest in
 at least 95 percent of resamples; `strata`, the within-category rho inside
 terciles of `item_area` and of `n_objects`; `differing_counts`, the share of
-images whose items carry different counts and, on those items, the top-1
-rate and MAE of B1, B2, B4 and `axiscount_nt` per rung (one axis value per
-image cannot separate them); and `noun_overlap`, the within-category rho on
+images whose items carry different counts (one axis value per image cannot
+separate them) and, on those items, the top-1 rate and MAE of every
+per-checkpoint method: B1, B2, B4, `axis_only` and `axiscount_nt` per rung
+(R3 averaged over its k = 4 draws), the ridge probe L1 at k = 4
+(`kshot_probe_4`) and on all pool images (`kshot_probe_all`), the logistic
+probe L2 (`logistic_probe`), and T1 to T3, whose rows carry
+`"transductive": true`; and `noun_overlap`, the within-category rho on
 categories named by one of the 16 caption nouns (`object_noun`) and on the
 rest (`other`). `scale` holds the 1..100 scale on one fixed direction:
 `fixed` (directions fit on nouns half A and half B over N in 1..10, read on

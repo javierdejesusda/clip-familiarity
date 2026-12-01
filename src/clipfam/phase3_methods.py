@@ -298,7 +298,7 @@ def benchmark_methods(
     n_draws: int,
     n_resamples: int,
     seed: int,
-) -> dict[str, object]:
+) -> tuple[dict[str, object], dict[str, _IntArray]]:
     """Every method of memo 4.1 to 4.5 on one benchmark, with S1 and S3.
 
     R3 is drawn from the k-shot stream of the run seed at every k of
@@ -323,8 +323,12 @@ def benchmark_methods(
         seed: Run seed of the k-shot and bootstrap streams.
 
     Returns:
-        A JSON-ready block: priors, own_prior, references, baselines,
-        rungs, kshot, logistic_probe, prior_aware and sample_efficiency.
+        A JSON-ready block (priors, own_prior, references, baselines,
+        rungs, kshot, logistic_probe, prior_aware and sample_efficiency),
+        and the predicted counts behind it that R3 analysis 5 scores again:
+        `axis_only_<rung>` per rung, `kshot_probe_<KSHOT>` and
+        `kshot_probe_all` (L1) and `logistic_probe` (L2). Each has shape
+        (fits, M): one row per k-shot draw, or a single row.
 
     Raises:
         ValueError: The pool has fewer than KSHOT images of a count.
@@ -363,12 +367,23 @@ def benchmark_methods(
     primary = fits[str(phase3_decision.KSHOT)]
     assert primary is not None
 
+    full_pool = fits[FULL_POOL]
+    assert full_pool is not None
+    predictions: dict[str, _IntArray] = {}
     rungs: dict[str, dict[str, object]] = {}
     for rung, calibration in calibrations.items():
         only, fused = _axis_predictions(
             bench, calibration.log2_counts(projections)
         )
+        predictions[f"axis_only_{rung}"] = only
         rungs[rung] = {"axis_only": row(only), "axiscount_nt": row(fused)}
+    predictions["axis_only_R3"] = primary.axis_only
+    predictions[f"kshot_probe_{phase3_decision.KSHOT}"] = primary.kshot_probe
+    predictions[f"kshot_probe_{FULL_POOL}"] = full_pool.kshot_probe
+    predictions["logistic_probe"] = axiscount.predict(
+        axiscount.logistic_probe_scores(pool.x, pool.n, bench.x, counts),
+        counts,
+    )
     rungs["R3"] = {
         "axis_only": row(primary.axis_only),
         "axiscount_nt": row(primary.axiscount_nt),
@@ -378,7 +393,7 @@ def benchmark_methods(
         bench.ensemble,
         axiscount.pool_column_means(pool.ensemble, pool.counts, counts),
     )
-    return {
+    block: dict[str, object] = {
         "priors": {name: prior.tolist() for name, prior in priors.items()},
         "own_prior": own.tolist(),
         "references": {
@@ -401,14 +416,7 @@ def benchmark_methods(
             }
             for key, fit in fits.items()
         },
-        "logistic_probe": row(
-            axiscount.predict(
-                axiscount.logistic_probe_scores(
-                    pool.x, pool.n, bench.x, counts
-                ),
-                counts,
-            )
-        ),
+        "logistic_probe": row(predictions["logistic_probe"]),
         "prior_aware": _prior_aware(
             bench, own, projections, calibrations, primary, own_row
         ),
@@ -416,6 +424,7 @@ def benchmark_methods(
             bench, fits, n_resamples=n_resamples, seed=seed
         ),
     }
+    return block, predictions
 
 
 def _prior_aware(

@@ -7,6 +7,7 @@ this module only feeds them the pre-registered constants and shapes the
 output.
 """
 
+from collections.abc import Collection
 from collections.abc import Mapping
 from collections.abc import Sequence
 import dataclasses
@@ -36,6 +37,7 @@ def differing_count_accuracy(
     image_ids: npt.ArrayLike,
     counts: npt.ArrayLike,
     predictions: Mapping[str, npt.ArrayLike],
+    transductive: Collection[str] = (),
 ) -> dict[str, object]:
     """Scores each method on images whose items differ in count (R3 item 5).
 
@@ -43,8 +45,10 @@ def differing_count_accuracy(
         image_ids: Image identity per item, shape (n,).
         counts: True count per item, shape (n,).
         predictions: Predicted counts per method, shape (n,), or (draws, n)
-            for the k-shot rung, whose per-item hits and errors are averaged
+            for the k-shot fits, whose per-item hits and errors are averaged
             over draws.
+        transductive: Names in predictions whose method reads statistics of
+            the evaluated items; their rows carry "transductive": True.
 
     Returns:
         The image totals of `confounds.differing_counts`, the number of
@@ -59,10 +63,13 @@ def differing_count_accuracy(
     methods = {}
     for name, values in predictions.items():
         chosen = np.atleast_2d(np.asarray(values))[:, mask]
-        methods[name] = {
+        row: dict[str, object] = {
             "top1": _mean_or_none(axiscount.hits(chosen, truth)),
             "mae": _mean_or_none(axiscount.absolute_errors(chosen, truth)),
         }
+        if name in transductive:
+            row["transductive"] = True
+        methods[name] = row
     return {
         **dataclasses.asdict(confounds.differing_counts(image_ids, counts)),
         "n_items": int(mask.sum()),
@@ -78,6 +85,7 @@ def confound_analyses(
     *,
     columns: Mapping[str, npt.ArrayLike],
     predictions: Mapping[str, npt.ArrayLike],
+    transductive: Collection[str] = (),
     n_resamples: int,
     seed: int,
 ) -> dict[str, object]:
@@ -92,6 +100,8 @@ def confound_analyses(
             mean_gradient and jpeg_bpp per item at the primary detector
             threshold, each shape (n,).
         predictions: Predicted counts per method, as in
+            `differing_count_accuracy`.
+        transductive: The transductive names in predictions, as in
             `differing_count_accuracy`.
         n_resamples: Image-level bootstrap resamples of the OLS dominance
             fraction (NULL_SAMPLES).
@@ -140,7 +150,7 @@ def confound_analyses(
             for name in STRATA_COVARIATES
         },
         "differing_counts": differing_count_accuracy(
-            image_ids, count, predictions
+            image_ids, count, predictions, transductive
         ),
     }
 

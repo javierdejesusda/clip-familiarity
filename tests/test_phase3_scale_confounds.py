@@ -445,11 +445,23 @@ def _add_paiss_columns(path: pathlib.Path, rows: list[tuple[int, str]]) -> None:
 
 
 def _bench(
-    tmp_path: pathlib.Path, key: str, rows: list[tuple[int, str]]
+    tmp_path: pathlib.Path,
+    key: str,
+    rows: list[tuple[int, str]],
+    *,
+    on_first_image: tuple[tuple[int, str], ...] = (),
 ) -> phase3_pipeline.Benchmark:
+    """A PixMo-layout benchmark with one image per row.
+
+    Rows of on_first_image are extra items asked about the image of the
+    first row, as several TallyQA questions share one image.
+    """
     mirror_rows = []
     for index, (count, label) in enumerate(rows):
         data = _png(count, index)
+        mirror_rows.append((data, _sha(data), count, label))
+    for count, label in on_first_image:
+        data = mirror_rows[0][0]
         mirror_rows.append((data, _sha(data), count, label))
     path = _mirror(tmp_path / f"{key}.parquet", mirror_rows)
     if key == "countbench":
@@ -618,12 +630,9 @@ def test_measure_model_adds_confounds_and_scale_beside_unchanged_keys(
         assert block["dominance_ols"]["n_items"] == n_items
         assert set(block["strata"]) == {"item_area", "n_objects"}
         methods = block["differing_counts"]["methods"]
-        assert set(methods) == {
-            "B1",
-            "B2",
-            "B4",
-            *(f"axiscount_nt_{rung}" for rung in phase3_decision.RUNGS),
-        }
+        assert set(methods) == (
+            _NON_TRANSDUCTIVE_METHODS | _TRANSDUCTIVE_METHODS
+        )
         overlap = block["noun_overlap"]
         assert set(overlap) == {"object_noun", "other"}
         assert (
@@ -654,3 +663,67 @@ def test_measure_model_adds_confounds_and_scale_beside_unchanged_keys(
     image_seed_1 = scale["image"]["1"]["fits"]["text"]["1..100"]
     assert image_seed_1["n_values"] == (*range(1, 11), 12, 15)
     json.dumps(report._json_value(result))
+
+
+_NON_TRANSDUCTIVE_METHODS = {
+    "B1",
+    "B2",
+    "B4",
+    *(f"axiscount_nt_{rung}" for rung in phase3_decision.RUNGS),
+    *(f"axis_only_{rung}" for rung in phase3_decision.RUNGS),
+    "kshot_probe_4",
+    "kshot_probe_all",
+    "logistic_probe",
+}
+_TRANSDUCTIVE_METHODS = {
+    "axiscount_transductive",
+    "zs_prior_matched",
+    "zs_column_z",
+}
+
+
+def test_measure_model_scores_every_method_on_images_with_differing_counts(
+    phase3_inputs: SimpleNamespace, tmp_path: pathlib.Path
+) -> None:
+    # The first image shows two cars; a second question on it asks for ten
+    # people, so its two items differ in count.
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    tally = _bench(
+        shared,
+        "tallyqa-simple",
+        _rows(("cars", "people"), 3),
+        on_first_image=((10, "people"),),
+    )
+    benchmarks = {**phase3_inputs.benchmarks, "tallyqa-simple": tally}
+    found = {
+        **phase3_inputs.covariates,
+        "tallyqa-simple": json.loads(
+            json.dumps(
+                report._json_value(
+                    phase3_pipeline.compute_covariates(
+                        tally, _StubDetector(), batch_size=8
+                    )
+                )
+            )
+        ),
+    }
+
+    result = phase3_pipeline.measure_model(
+        _StubEncoder(), benchmarks, found, seed=0, settings=_SMALL
+    )
+
+    block = result["confounds"]["tallyqa-simple"]["differing_counts"]
+    assert block["n_differing"] == 1
+    assert block["n_items"] == 2
+    methods = block["methods"]
+    assert set(methods) == _NON_TRANSDUCTIVE_METHODS | _TRANSDUCTIVE_METHODS
+    # One value per image: every image-only method predicts the image's two
+    # for both items, so it misses the ten people by eight.
+    for rung in phase3_decision.RUNGS:
+        assert methods[f"axis_only_{rung}"] == {"top1": 0.5, "mae": 4.0}
+    assert methods["logistic_probe"] == {"top1": 0.5, "mae": 4.0}
+    for name in _TRANSDUCTIVE_METHODS:
+        assert methods[name]["transductive"] is True
+    for name in _NON_TRANSDUCTIVE_METHODS:
+        assert set(methods[name]) == {"top1", "mae"}

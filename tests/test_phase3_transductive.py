@@ -113,13 +113,14 @@ def _planted(per_count: int, counts: np.ndarray = _TWO_TO_TEN) -> dict:
 
 
 def _block(planted: dict, own: str | None = None) -> dict:
-    return pt.transductive_block(
+    block, _ = pt.transductive_block(
         **planted,
         own_distribution=own,
         n_subsamples=8,
         n_resamples=200,
         seed=0,
     )
+    return block
 
 
 def test_transductive_block_labels_every_method_as_transductive() -> None:

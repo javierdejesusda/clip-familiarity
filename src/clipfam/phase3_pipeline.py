@@ -8,6 +8,7 @@ arguments and call the functions here.
 """
 
 from collections.abc import Callable
+from collections.abc import Collection
 from collections.abc import Iterable
 from collections.abc import Iterator
 from collections.abc import Mapping
@@ -1036,6 +1037,7 @@ def _confounds(
     score: _arrays.FloatArray,
     found: Mapping[str, Any],
     predictions: Mapping[str, npt.NDArray[Any]],
+    transductive: Collection[str],
     settings: Settings,
     seed: int,
 ) -> dict[str, object]:
@@ -1048,6 +1050,7 @@ def _confounds(
             data.image_ids,
             columns=_covariate_columns(found, data, phase3_decision.DET_SCORE),
             predictions=predictions,
+            transductive=transductive,
             n_resamples=settings.null_samples,
             seed=seed,
         ),
@@ -1214,6 +1217,7 @@ def measure_model(
     ]
     details: dict[str, object] = {}
     methods: dict[str, object] = {}
+    transductive: dict[str, object] = {}
     confound_blocks: dict[str, object] = {}
     p1: dict[str, dict[str, object]] = {}
     p2: dict[str, dict[str, object]] = {
@@ -1234,7 +1238,7 @@ def measure_model(
         p2_results, p2_detail, predictions = _p2(
             bench, log2_counts, pool, settings, seed
         )
-        methods[key] = phase3_methods.benchmark_methods(
+        methods[key], method_predictions = phase3_methods.benchmark_methods(
             bench,
             pool,
             p=p,
@@ -1244,8 +1248,17 @@ def measure_model(
             n_resamples=settings.bootstrap,
             seed=seed,
         )
+        transductive[key], transductive_predictions = _transductive(
+            bench, split.w, settings, seed
+        )
         confound_blocks[key] = _confounds(
-            bench, p, covariates[key], predictions, settings, seed
+            bench,
+            p,
+            covariates[key],
+            {**predictions, **method_predictions, **transductive_predictions},
+            tuple(transductive_predictions),
+            settings,
+            seed,
         )
         details[key] = {
             "scan": benchmarks[key].scan.summary(),
@@ -1313,10 +1326,7 @@ def measure_model(
             "benchmarks": methods,
         },
         "pool_scan": benchmarks[POOL].scan.summary(),
-        "transductive": {
-            key: _transductive(data[key], split.w, settings, seed)
-            for key in EVAL_BENCHMARKS
-        },
+        "transductive": transductive,
         "countbench_robustness": _countbench_robustness(
             encoder, benchmarks["countbench"], text, settings, seed
         ),
@@ -1433,7 +1443,7 @@ def _countbench_robustness(
 
 def _transductive(
     data: _Data, direction: _arrays.FloatArray, settings: Settings, seed: int
-) -> dict[str, object]:
+) -> tuple[dict[str, object], dict[str, npt.NDArray[np.int64]]]:
     return phase3_transductive.transductive_block(
         data.ensemble,
         data.x @ direction,

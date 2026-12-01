@@ -204,7 +204,7 @@ def _planted(
 
 def _methods(planted: dict[str, Any], **kwargs: Any) -> dict[str, Any]:
     settings = {"n_draws": 5, "n_resamples": 200, "seed": 0, **kwargs}
-    return phase3_methods.benchmark_methods(
+    block, _ = phase3_methods.benchmark_methods(
         planted["bench"],
         planted["pool"],
         p=planted["p"],
@@ -212,6 +212,7 @@ def _methods(planted: dict[str, Any], **kwargs: Any) -> dict[str, Any]:
         calibrations=planted["calibrations"],
         **settings,
     )
+    return block
 
 
 def _shifted_rows(block: dict[str, Any]) -> list[dict[str, Any]]:

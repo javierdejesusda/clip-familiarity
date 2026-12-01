@@ -111,7 +111,7 @@ def transductive_block(
     n_subsamples: int,
     n_resamples: int,
     seed: int,
-) -> dict[str, object]:
+) -> tuple[dict[str, object], dict[str, npt.NDArray[np.int64]]]:
     """T1 to T3 on one benchmark, under prior shift, with the S2 flags.
 
     T1 fuses the ensemble scores with the axis at alpha 0.5 using z-scores
@@ -139,7 +139,8 @@ def transductive_block(
     Returns:
         The label, sample sizes, full-sample metrics of T1 to T3, metrics
         and intervals per prior, the S2 flags and the exploratory sweep of
-        T1 over `countbench.ALPHA_GRID`.
+        T1 over `countbench.ALPHA_GRID`; and the full-sample predicted
+        counts of T1 to T3, keyed by method name, shape (M,).
     """
     counts_arr = np.asarray(counts, dtype=np.int64)
     base = np.asarray(base_scores, dtype=np.float64)
@@ -168,10 +169,12 @@ def transductive_block(
     every = np.arange(len(truth))
     methods = {T1: t1_at(phase3_decision.ALPHA), T2: t2, T3: t3}
 
-    def full(predict: _Predict) -> dict[str, object]:
-        return dataclasses.asdict(
-            axiscount.counting_metrics(predict(every), truth)
-        )
+    predictions = {
+        method: predict(every) for method, predict in methods.items()
+    }
+
+    def full(values: npt.NDArray[np.int64]) -> dict[str, object]:
+        return dataclasses.asdict(axiscount.counting_metrics(values, truth))
 
     def interval(
         a: _Predict, b: _Predict, masks: axiscount.BoolArray
@@ -230,23 +233,24 @@ def transductive_block(
         {name: value[T1] for name, value in thinned.items()},
         {name: value[B2] for name, value in thinned.items()},
     )
-    return {
+    block: dict[str, object] = {
         "label": LABEL,
         "own_distribution": own_distribution,
         "n_subsamples": n_subsamples,
         "n_resamples": n_resamples,
         "methods": {
-            method: {"transductive": True, "metrics": full(predict)}
-            for method, predict in methods.items()
+            method: {"transductive": True, "metrics": full(values)}
+            for method, values in predictions.items()
         },
         "priors": priors,
         "s2": dataclasses.asdict(s2),
         "alpha_sweep_label": "exploratory",
         "alpha_sweep": {
-            f"{alpha:.2f}": full(t1_at(alpha))
+            f"{alpha:.2f}": full(t1_at(alpha)(every))
             for alpha in countbench.ALPHA_GRID
         },
     }
+    return block, predictions
 
 
 def countbench_robustness(
