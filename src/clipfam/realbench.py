@@ -95,7 +95,7 @@ PIXMO_LABEL_COLUMN = "label"
 TALLYQA_IMAGE_COLUMN = "media"
 """A list of images per row; exactly one is required."""
 TALLYQA_MESSAGES_COLUMN = "messages"
-"""Chat-style string holding the question; its layout is not verified."""
+"""JSON list of chat turns; the user turn holds the question (A11)."""
 TALLYQA_ANSWER_COLUMN = "answer"
 TALLYQA_SIMPLE_COLUMN = "is_simple"
 TALLYQA_EXPECTED_CONSIDERED = 22_262
