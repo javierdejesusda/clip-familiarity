@@ -619,6 +619,40 @@ def _bench(
     return phase3_pipeline.Benchmark(key, (path,), scan, {})
 
 
+def _countbench(
+    tmp_path: pathlib.Path, rows: list[tuple[int, str]]
+) -> phase3_pipeline.Benchmark:
+    """A shard in the CountBenchQA layout, with the Paiss caption column."""
+    path = tmp_path / "countbench.parquet"
+    parquet.write_table(
+        pa.table(
+            {
+                "image": pa.array(
+                    [
+                        {"bytes": _png(count, index), "path": None}
+                        for index, (count, _) in enumerate(rows)
+                    ],
+                    _IMAGE,
+                ),
+                "text": pa.array(
+                    [
+                        f"A photo of {captions.number_word(count)} {noun}."
+                        for count, noun in rows
+                    ]
+                ),
+                "question": pa.array(
+                    [f"how many {noun} are there?" for _, noun in rows]
+                ),
+                "number": pa.array([count for count, _ in rows], pa.int64()),
+            }
+        ),
+        path,
+        row_group_size=2,
+    )
+    scan = realbench.scan_countbench(path)
+    return phase3_pipeline.Benchmark("countbench", (path,), scan, {})
+
+
 def _rows(labels: tuple[str, ...], per_count: int) -> list[tuple[int, str]]:
     return [
         (count, label)
@@ -632,7 +666,10 @@ def _rows(labels: tuple[str, ...], per_count: int) -> list[tuple[int, str]]:
 def phase3_inputs(
     tmp_path: pathlib.Path, wordnet: None, monkeypatch: pytest.MonkeyPatch
 ) -> SimpleNamespace:
-    """Four tiny benchmarks in the PixMo layout and their covariates."""
+    """Four tiny benchmarks and their covariates.
+
+    CountBenchQA has its own layout; the others use the PixMo layout.
+    """
     reader = realbench.iter_images
     monkeypatch.setattr(
         realbench,
@@ -642,7 +679,7 @@ def phase3_inputs(
         ),
     )
     benchmarks = {
-        "countbench": _bench(tmp_path, "countbench", _rows(("dogs",), 3)),
+        "countbench": _countbench(tmp_path, _rows(("dogs",), 3)),
         "pixmo-test": _bench(
             tmp_path, "pixmo-test", _rows(("dogs", "people"), 3)
         ),
@@ -734,7 +771,7 @@ def test_measure_model_caches_images_and_class_embeddings(
     second = phase3_pipeline.measure_model(*args, seed=0, settings=_SMALL)
 
     assert sorted(built) == sorted(
-        ["phase3-images"] * 4 + ["phase3-classes"] * 4
+        ["phase3-images"] * 4 + ["phase3-classes"] * 4 + ["countbench-images"]
     )
     assert encoder.builds == built
     assert json.dumps(report._json_value(first), sort_keys=True) == json.dumps(

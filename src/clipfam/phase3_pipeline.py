@@ -1251,9 +1251,7 @@ class CountBenchRows:
 _PAISS_COLUMN = "text"
 
 
-def countbench_rows(
-    encoder: Encoder, benchmark: Benchmark
-) -> CountBenchRows | None:
+def countbench_rows(encoder: Encoder, benchmark: Benchmark) -> CountBenchRows:
     """Embeds every CountBenchQA row as the `countbench` command does.
 
     The image cache key ("countbench-images" over the shard SHA-256 digests)
@@ -1267,11 +1265,18 @@ def countbench_rows(
             only the items that pass the noun-phrase rule.
 
     Returns:
-        The rows, or None when a shard has no Paiss caption column.
+        The rows in shard order.
+
+    Raises:
+        ValueError: A shard has no Paiss caption column, so the swap
+            captions cannot be built.
     """
     for path in benchmark.paths:
         if _PAISS_COLUMN not in parquet.read_schema(path).names:
-            return None
+            raise ValueError(
+                f"the countbench shard {path.name} has no Paiss caption "
+                f"column {_PAISS_COLUMN!r}"
+            )
     meta = [
         item
         for path in benchmark.paths
@@ -1315,26 +1320,16 @@ def _countbench_robustness(
     seed: int,
 ) -> dict[str, object]:
     rows = countbench_rows(encoder, benchmark)
-    if rows is None:
-        return {
-            "label": "exploratory",
-            "status": "unavailable",
-            "cause": "the countbench shard has no Paiss caption column "
-            f"{_PAISS_COLUMN!r}",
-        }
-    return {
-        "status": "measured",
-        **phase3_transductive.countbench_robustness(
-            text.objects,
-            text.plural,
-            rows.image_x,
-            rows.candidate_x,
-            rows.image_n,
-            rows.logit_scale,
-            n_samples=settings.null_samples,
-            seed=seed,
-        ),
-    }
+    return phase3_transductive.countbench_robustness(
+        text.objects,
+        text.plural,
+        rows.image_x,
+        rows.candidate_x,
+        rows.image_n,
+        rows.logit_scale,
+        n_samples=settings.null_samples,
+        seed=seed,
+    )
 
 
 def _transductive(

@@ -315,11 +315,25 @@ def test_countbench_robustness_reruns_the_committed_margins_at_n_samples() -> (
     assert found["counting"] == counting.to_dict()
     assert found["methods"] == {
         "zs_swap": {"field": "baseline", "transductive": False},
+        "zs_gap_centered": {"field": "gap_centered", "transductive": True},
+        "axis_log": {"field": "axis_log", "transductive": True},
+        "axis_linear": {"field": "axis_linear", "transductive": True},
         "axiscount_transductive_swap": {
             "field": "rerank_log",
             "transductive": True,
         },
+        "axiscount_transductive_swap_alpha_sweep": {
+            "field": "alpha_sweep",
+            "transductive": True,
+        },
     }
+    method_fields = {entry["field"] for entry in found["methods"].values()}
+    scored = {
+        name
+        for name, value in found["counting"].items()
+        if isinstance(value, dict) and name != "methods"
+    }
+    assert scored <= method_fields
 
 
 _IMAGE = pa.struct([("bytes", pa.binary()), ("path", pa.string())])
@@ -600,13 +614,18 @@ def test_countbench_rows_reuse_the_countbench_command_cache_keys(
     )
 
 
-def test_countbench_rows_are_absent_without_the_paiss_caption_column(
+def test_countbench_rows_fail_without_the_paiss_caption_column(
     phase3_inputs: SimpleNamespace,
 ) -> None:
     pixmo = phase3_inputs.benchmarks["pixmo-test"]
     layout = dataclasses.replace(pixmo, key="countbench")
 
-    assert phase3_pipeline.countbench_rows(_StubEncoder(), layout) is None
+    with pytest.raises(
+        ValueError,
+        match=r"countbench shard pixmo-test\.parquet has no Paiss caption "
+        r"column 'text'",
+    ):
+        phase3_pipeline.countbench_rows(_StubEncoder(), layout)
 
 
 def test_measure_model_reports_the_transductive_and_robustness_blocks(
@@ -639,7 +658,7 @@ def test_measure_model_reports_the_transductive_and_robustness_blocks(
     assert json.loads(json.dumps(report._json_value(result)))
 
 
-def test_measure_model_marks_the_robustness_block_without_paiss_captions(
+def test_measure_model_fails_without_paiss_captions(
     phase3_inputs: SimpleNamespace,
 ) -> None:
     benchmarks = dict(phase3_inputs.benchmarks)
@@ -659,12 +678,7 @@ def test_measure_model_marks_the_robustness_block_without_paiss_captions(
     found = dict(phase3_inputs.covariates)
     found["countbench"] = found["pixmo-test"]
 
-    result = phase3_pipeline.measure_model(
-        _StubEncoder(), benchmarks, found, seed=0, settings=_SMALL
-    )
-
-    assert result["countbench_robustness"] == {
-        "label": "exploratory",
-        "status": "unavailable",
-        "cause": "the countbench shard has no Paiss caption column 'text'",
-    }
+    with pytest.raises(ValueError, match="has no Paiss caption column"):
+        phase3_pipeline.measure_model(
+            _StubEncoder(), benchmarks, found, seed=0, settings=_SMALL
+        )

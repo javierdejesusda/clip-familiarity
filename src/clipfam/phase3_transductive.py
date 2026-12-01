@@ -267,8 +267,12 @@ def countbench_robustness(
     `countbench.axis_counting_eval` on the Paiss swap captions, with every
     null and the bootstrap at n_samples. The ridge reader keeps its
     committed nulls (memo R4) and is not rerun. The committed decision is
-    never rewritten. `baseline` is B0 `zs_swap`; `rerank_log` is T1 fused
-    with the swap captions, which is transductive.
+    never rewritten. `baseline` is B0 `zs_swap`, the only method of the
+    counting result that reads no statistic of the evaluated rows; every
+    other one is transductive: `gap_centered` subtracts the image and
+    caption means of the rows, `axis_log` and `axis_linear` z-score the
+    projections over the rows, and `rerank_log` (T1 with the swap captions)
+    and every `alpha_sweep` entry fuse with those z-scores.
 
     Args:
         captions: The object count captions the direction is fit on.
@@ -282,7 +286,8 @@ def countbench_robustness(
 
     Returns:
         The label, sizes, the transfer and counting results as the
-        `countbench` command writes them, and the method names.
+        `countbench` command writes them, and the method names with their
+        result field and transductive label.
     """
     transfer = countbench.real_image_transfer(
         captions,
@@ -313,8 +318,15 @@ def countbench_robustness(
         "counting": counting.to_dict(),
         "methods": {
             "zs_swap": {"field": "baseline", "transductive": False},
+            "zs_gap_centered": {"field": "gap_centered", "transductive": True},
+            "axis_log": {"field": "axis_log", "transductive": True},
+            "axis_linear": {"field": "axis_linear", "transductive": True},
             "axiscount_transductive_swap": {
                 "field": "rerank_log",
+                "transductive": True,
+            },
+            "axiscount_transductive_swap_alpha_sweep": {
+                "field": "alpha_sweep",
                 "transductive": True,
             },
         },
