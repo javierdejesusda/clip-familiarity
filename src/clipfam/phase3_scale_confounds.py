@@ -37,7 +37,8 @@ def differing_count_accuracy(
     image_ids: npt.ArrayLike,
     counts: npt.ArrayLike,
     predictions: Mapping[str, npt.ArrayLike],
-    transductive: Collection[str] = (),
+    *,
+    transductive: Collection[str],
 ) -> dict[str, object]:
     """Scores each method on images whose items differ in count (R3 item 5).
 
@@ -48,7 +49,9 @@ def differing_count_accuracy(
             for the k-shot fits, whose per-item hits and errors are averaged
             over draws.
         transductive: Names in predictions whose method reads statistics of
-            the evaluated items; their rows carry "transductive": True.
+            the evaluated items (T1 to T3); their rows carry "transductive":
+            True. Required, so no caller drops the label; pass () when no
+            transductive method is scored.
 
     Returns:
         The image totals of `confounds.differing_counts`, the number of
@@ -85,7 +88,7 @@ def confound_analyses(
     *,
     columns: Mapping[str, npt.ArrayLike],
     predictions: Mapping[str, npt.ArrayLike],
-    transductive: Collection[str] = (),
+    transductive: Collection[str],
     n_resamples: int,
     seed: int,
 ) -> dict[str, object]:
@@ -150,7 +153,7 @@ def confound_analyses(
             for name in STRATA_COVARIATES
         },
         "differing_counts": differing_count_accuracy(
-            image_ids, count, predictions, transductive
+            image_ids, count, predictions, transductive=transductive
         ),
     }
 

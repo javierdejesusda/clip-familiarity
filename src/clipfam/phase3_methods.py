@@ -327,8 +327,9 @@ def benchmark_methods(
         rungs, kshot, logistic_probe, prior_aware and sample_efficiency),
         and the predicted counts behind it that R3 analysis 5 scores again:
         `axis_only_<rung>` per rung, `kshot_probe_<KSHOT>` and
-        `kshot_probe_all` (L1) and `logistic_probe` (L2). Each has shape
-        (fits, M): one row per k-shot draw, or a single row.
+        `kshot_probe_all` (L1) and `logistic_probe` (L2). The axis and L1
+        predictions have shape (fits, M), one row per k-shot draw or a
+        single row; `logistic_probe` has shape (M,).
 
     Raises:
         ValueError: The pool has fewer than KSHOT images of a count.

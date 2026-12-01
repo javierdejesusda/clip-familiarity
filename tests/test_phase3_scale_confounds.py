@@ -79,7 +79,12 @@ def test_confound_analyses_label_a_projection_that_follows_log_n() -> None:
     items, columns = _planted_items("log_n")
 
     result = phase3_scale_confounds.confound_analyses(
-        **items, columns=columns, predictions={}, n_resamples=50, seed=0
+        **items,
+        columns=columns,
+        predictions={},
+        transductive=(),
+        n_resamples=50,
+        seed=0,
     )
 
     dominance = result["dominance_ols"]
@@ -97,7 +102,12 @@ def test_confound_analyses_do_not_label_a_projection_that_follows_clutter() -> (
     items, columns = _planted_items("clutter")
 
     result = phase3_scale_confounds.confound_analyses(
-        **items, columns=columns, predictions={}, n_resamples=50, seed=0
+        **items,
+        columns=columns,
+        predictions={},
+        transductive=(),
+        n_resamples=50,
+        seed=0,
     )
 
     dominance = result["dominance_ols"]
@@ -116,7 +126,12 @@ def test_confound_analyses_stratify_by_item_area_and_n_objects() -> None:
     columns["item_area"][:6] = np.nan
 
     result = phase3_scale_confounds.confound_analyses(
-        **items, columns=columns, predictions={}, n_resamples=5, seed=0
+        **items,
+        columns=columns,
+        predictions={},
+        transductive=(),
+        n_resamples=5,
+        seed=0,
     )
 
     strata = result["strata"]
@@ -140,7 +155,7 @@ def test_differing_counts_score_each_method_on_images_whose_counts_differ() -> (
     }
 
     result = phase3_scale_confounds.differing_count_accuracy(
-        image_ids, counts, predictions
+        image_ids, counts, predictions, transductive=()
     )
 
     assert result["n_images"] == 3
@@ -156,12 +171,31 @@ def test_differing_counts_leave_accuracy_undefined_without_such_images() -> (
     None
 ):
     result = phase3_scale_confounds.differing_count_accuracy(
-        np.array([0, 0, 1]), np.array([2, 2, 3]), {"B2": np.array([2, 2, 3])}
+        np.array([0, 0, 1]),
+        np.array([2, 2, 3]),
+        {"B2": np.array([2, 2, 3])},
+        transductive=(),
     )
 
     assert result["n_differing"] == 0
     assert result["n_items"] == 0
     assert result["methods"]["B2"] == {"top1": None, "mae": None}
+
+
+def test_differing_count_accuracy_requires_the_transductive_names() -> None:
+    with pytest.raises(TypeError, match="transductive"):
+        phase3_scale_confounds.differing_count_accuracy(  # type: ignore[call-arg]
+            np.array([0, 0]), np.array([2, 3]), {"B1": np.array([2, 3])}
+        )
+
+
+def test_confound_analyses_require_the_transductive_names() -> None:
+    items, columns = _planted_items("log_n")
+
+    with pytest.raises(TypeError, match="transductive"):
+        phase3_scale_confounds.confound_analyses(  # type: ignore[call-arg]
+            **items, columns=columns, predictions={}, n_resamples=5, seed=0
+        )
 
 
 def test_confound_analyses_carry_the_differing_counts() -> None:
@@ -170,11 +204,16 @@ def test_confound_analyses_carry_the_differing_counts() -> None:
     predictions = {"B1": items["count"]}
 
     result = phase3_scale_confounds.confound_analyses(
-        **items, columns=columns, predictions=predictions, n_resamples=5, seed=0
+        **items,
+        columns=columns,
+        predictions=predictions,
+        transductive=(),
+        n_resamples=5,
+        seed=0,
     )
 
     expected = phase3_scale_confounds.differing_count_accuracy(
-        items["image_ids"], items["count"], predictions
+        items["image_ids"], items["count"], predictions, transductive=()
     )
     assert result["differing_counts"] == expected
     assert result["differing_counts"]["methods"]["B1"]["top1"] == 1.0
@@ -428,6 +467,10 @@ def _add_paiss_columns(path: pathlib.Path, rows: list[tuple[int, str]]) -> None:
 
     The countbench robustness block reads the Paiss caption `text` and the
     count `number`; every existing column keeps its rows and values.
+
+    Args:
+        path: The mirror shard, rewritten in place.
+        rows: The (count, noun) of every shard row, in row order.
     """
     table = parquet.read_table(path)
     table = table.append_column(
@@ -453,8 +496,15 @@ def _bench(
 ) -> phase3_pipeline.Benchmark:
     """A PixMo-layout benchmark with one image per row.
 
-    Rows of on_first_image are extra items asked about the image of the
-    first row, as several TallyQA questions share one image.
+    Args:
+        tmp_path: Directory of the shard `<key>.parquet`.
+        key: The benchmark key.
+        rows: The (count, label) of every item, each on its own image.
+        on_first_image: Extra (count, label) items asked about the image of
+            the first row, as several TallyQA questions share one image.
+
+    Returns:
+        The scanned benchmark.
     """
     mirror_rows = []
     for index, (count, label) in enumerate(rows):

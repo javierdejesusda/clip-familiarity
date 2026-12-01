@@ -407,14 +407,17 @@ intervals and `n_dominant` ("N-dominant") when |beta_logN| is the largest in
 at least 95 percent of resamples; `strata`, the within-category rho inside
 terciles of `item_area` and of `n_objects`; `differing_counts`, the share of
 images whose items carry different counts (one axis value per image cannot
-separate them) and, on those items, the top-1 rate and MAE of every
-per-checkpoint method: B1, B2, B4, `axis_only` and `axiscount_nt` per rung
-(R3 averaged over its k = 4 draws), the ridge probe L1 at k = 4
+separate them) and, on those items, the top-1 rate and MAE of exactly
+these methods: B1, B2, B4, `axis_only` and `axiscount_nt` at rungs R0 to R3
+(R3 at k = 4, averaged over its draws), the ridge probe L1 at k = 4
 (`kshot_probe_4`) and on all pool images (`kshot_probe_all`), the logistic
 probe L2 (`logistic_probe`), and T1 to T3, whose rows carry
 `"transductive": true`; and `noun_overlap`, the within-category rho on
 categories named by one of the 16 caption nouns (`object_noun`) and on the
-rest (`other`). `scale` holds the 1..100 scale on one fixed direction:
+rest (`other`). `differing_counts` does not score the axis methods at k = 1,
+2, 8 and 16 or on the full pool, the `prior_aware` rows or the
+`references`; its B1, B2 and B4 are the `methods` block's `baselines`
+(`zs_single`, `zs_ensemble`, `zs_pool_debiased`). `scale` holds the 1..100 scale on one fixed direction:
 `fixed` (directions fit on nouns half A and half B over N in 1..10, read on
 the other half over 1..100, with per-format fits and labels on 1..10, 1..100
 and 11..100), `full_range` (control a, directions fit over 1..100) and

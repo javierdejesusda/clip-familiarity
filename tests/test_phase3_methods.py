@@ -622,6 +622,10 @@ def _add_paiss_columns(path: pathlib.Path, rows: list[tuple[int, str]]) -> None:
 
     The countbench robustness block reads the Paiss caption `text` and the
     count `number`; every existing column keeps its rows and values.
+
+    Args:
+        path: The mirror shard, rewritten in place.
+        rows: The (count, noun) of every shard row, in row order.
     """
     table = parquet.read_table(path)
     table = table.append_column(
@@ -641,6 +645,16 @@ def _add_paiss_columns(path: pathlib.Path, rows: list[tuple[int, str]]) -> None:
 def _bench(
     tmp_path: pathlib.Path, key: str, rows: list[tuple[int, str]]
 ) -> phase3_pipeline.Benchmark:
+    """A PixMo-layout benchmark with one image per row.
+
+    Args:
+        tmp_path: Directory of the shard `<key>.parquet`.
+        key: The benchmark key.
+        rows: The (count, label) of every item, each on its own image.
+
+    Returns:
+        The scanned benchmark.
+    """
     mirror_rows = []
     for index, (count, label) in enumerate(rows):
         data = _png(count, index)
