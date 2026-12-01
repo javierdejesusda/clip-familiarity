@@ -299,7 +299,7 @@ def _thresholds() -> tuple[float, ...]:
 
 
 _Covariates = dict[str, dict[str, object]]
-"""Detector covariates of one item, keyed by score threshold."""
+"""Stored detector covariates of one item, keyed by `str(threshold)`."""
 
 
 def _summaries(
