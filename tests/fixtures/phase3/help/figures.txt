@@ -1,0 +1,10 @@
+usage: clipfam figures [-h] [--results RESULTS] [--out OUT]
+
+Generate publication figures from committed result JSONs.
+
+options:
+  -h, --help         show this help message and exit
+  --results RESULTS  Root results directory (default: CLIPFAM_RESULTS_DIR or
+                     results).
+  --out OUT          Output directory for PNG and PDF figures (default:
+                     reports\figures).
