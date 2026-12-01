@@ -2154,6 +2154,11 @@ def _phase3(args: argparse.Namespace) -> None:
             },
             spec,
         )
+    decision = phase3_pipeline.update_decision(
+        args.results_dir, args.run, found
+    )
+    if decision is not None:
+        _LOG.info("Phase 3 decision: %s", decision.decision)
 
 
 def _write_stimuli(args: argparse.Namespace) -> None:

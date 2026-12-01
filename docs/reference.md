@@ -297,6 +297,21 @@ Image embeddings are cached per benchmark and the class embeddings of the
 `single` and `ensemble` prompts per benchmark (not the 10 raw texts); the
 caption embeddings share the cache of the `number` commands.
 
+After each `phase3` run the command checks `results/phase3/`: once all 18
+decision checkpoints have a JSON measured at seed 0 (the two context
+checkpoints never count), it applies the pre-registered rule and writes
+`decision.json` (`decision`, `transfer`, `repair`, `reasons`, `failed`,
+`conditions`, `models`, `failures`, `t4`, `strong_share`, `sign_tests`,
+`settings`; `inputs.instrument_rho` holds Spearman(`det_count`, N) per
+decision benchmark). `summary.md` opens with the verdict, then the transfer
+and repair verdicts, every listed reason, the sign tests and every failed
+per-checkpoint test. When the detector is not a valid instrument on a
+benchmark, the cause ("instrument invalid, Spearman(det_count, N) = x") is
+its own failed condition, apart from checkpoints whose partial Spearman
+fails on the axis. While a decision checkpoint is missing or was measured
+at another seed there is no verdict, and a `decision.json` left from an
+earlier state is removed.
+
 Licenses: MetaCLIP weights are CC-BY-NC-4.0 and DFN weights are under the
 Apple AMLR license (research use only); the PixMo and TallyQA mirrors declare
 no license. The repository commits only result JSON derived from them.

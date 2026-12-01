@@ -97,6 +97,23 @@ and `number-replication` takes about 44 minutes. The earlier studies run
 with `clipfam fetch --all` followed by `pilot`, `ladder`, and
 `fetch --gates` followed by `gates`.
 
+Phase 3 tests whether the number axis generalizes to two new real-image
+benchmarks across 18 checkpoints. Its rule was committed before any of its
+data was fetched:
+
+```bash
+uv run --no-sync clipfam fetch --phase3                # new checkpoints, OWLv2, PixMo, TallyQA (about 18 GB)
+uv run --no-sync clipfam stimuli --seed 1 --out data/stimuli-s1
+uv run --no-sync clipfam stimuli --seed 2 --out data/stimuli-s2
+uv run --no-sync clipfam covariates --device cuda
+uv run --no-sync clipfam phase3 --model all --device cuda
+```
+
+`fetch --phase3`, `covariates` and `phase3` stop before any embedding when
+the PixMo rows do not match the official table or the TallyQA scan does not
+keep the expected questions. `phase3` writes `decision.json` only once all
+18 decision checkpoints have run at seed 0.
+
 Each command documents its options with `--help`. Most commands accept
 `--seed` and `--run`; a new run name keeps older results.
 [docs/reference.md](docs/reference.md) describes the inputs, options and
@@ -111,7 +128,8 @@ output fields of every command.
 - `results/<run>/<model>.json` holds the metrics, together with the seeds,
   package versions, Git SHA and whether the working tree was dirty.
 - The decision thresholds are constants in `src/clipfam/report.py` (P2
-  pilot) and `src/clipfam/analysis/` (`gates.py`, `number.py` and
-  `countbench.py`). Each was committed before the run it decides.
+  pilot) and `src/clipfam/analysis/` (`gates.py`, `number.py`,
+  `countbench.py` and `phase3_decision.py`). Each was committed before the
+  run it decides.
 - `cache/<model>/` stores embeddings, so a rerun skips inference. Set
   `CLIPFAM_RESULTS_DIR` to write results somewhere else.

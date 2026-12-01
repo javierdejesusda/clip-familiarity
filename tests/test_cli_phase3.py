@@ -8,9 +8,11 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+import torch
 
 from clipfam import cli
 from clipfam import phase3_pipeline
+from clipfam.analysis import phase3_decision
 
 _GOLDEN = Path(__file__).parent / "fixtures" / "phase3" / "help"
 _EXISTING = sorted(path.stem for path in _GOLDEN.glob("*.txt"))
@@ -326,6 +328,12 @@ def _stub_phase3(
         lambda spec: calls.append(("fetch", spec.name)) or (),
     )
 
+    def update(results_dir: Path, run: str, covariates: Any) -> None:
+        calls.append(("decide", run))
+        assert covariates == {"pixmo-test": {"instrument": {}}}
+
+    monkeypatch.setattr(phase3_pipeline, "update_decision", update)
+
 
 def test_phase3_writes_the_json_of_one_checkpoint(
     workspace: Path, monkeypatch: pytest.MonkeyPatch
@@ -350,7 +358,7 @@ def test_phase3_writes_the_json_of_one_checkpoint(
     ]
     assert cli.main(argv) == 0
 
-    assert calls == [("measure", "b32-openai")]
+    assert calls == [("measure", "b32-openai"), ("decide", "p3-s1")]
     body = json.loads(Path("results/p3-s1/b32-openai.json").read_text("utf-8"))
     assert body["metrics"] == {"model": "b32-openai", "seed": 1}
     assert body["seeds"] == {"seed": 1}
@@ -383,6 +391,7 @@ def test_phase3_all_measures_the_decision_then_the_context_checkpoints(
         or name in cli.phase3_registry.PHASE3_CONTEXT_SPECS
     ]
     assert len(list(Path("results/phase3").glob("*.json"))) == 20
+    assert calls[-1] == ("decide", "phase3")
 
 
 def test_phase3_stops_when_the_covariates_are_missing(
@@ -445,3 +454,82 @@ def test_phase3_encoder_refuses_stimuli_of_another_seed(
 
     with pytest.raises(ValueError, match="seed 0, expected 1"):
         encoder.stimuli(1)
+
+
+def test_phase3_keeps_the_verdict_in_the_run_summary(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[tuple[str, object]] = []
+    _stub_phase3(monkeypatch, calls)
+
+    def update(results_dir: Path, run: str, covariates: Any) -> None:
+        summary = results_dir / run / "summary.md"
+        summary.write_text(
+            f"# Run: {run}\n\nDecision: **hold**\n\nTransfer: x.\n",
+            encoding="utf-8",
+        )
+
+    monkeypatch.setattr(phase3_pipeline, "update_decision", update)
+
+    assert cli.main(["phase3", "--model", "b32-openai"]) == 0
+
+    summary = Path("results/phase3/summary.md").read_text("utf-8")
+    assert summary.startswith(
+        "# Run: phase3\n\nDecision: **hold**\n\nTransfer: x.\n"
+    )
+    assert "- [b32-openai.json](b32-openai.json)" in summary
+
+
+@pytest.mark.slow
+@pytest.mark.filterwarnings("ignore::UserWarning")
+@pytest.mark.filterwarnings("ignore::FutureWarning")
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
+def test_phase3_measures_one_checkpoint_on_cuda_with_32_images(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if not torch.cuda.is_available():
+        pytest.skip("CUDA unavailable")
+    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+    root = Path("data")
+    for folder in ("stimuli", "stimuli-s1", "stimuli-s2"):
+        if not (root / folder / "manifest.jsonl").is_file():
+            pytest.skip(f"{root / folder} holds no stimuli")
+    try:
+        benchmarks = phase3_pipeline.load_benchmarks()
+        detector = cli.covariates.OwlDetector("cuda")
+    except Exception as error:
+        pytest.skip(f"Phase 3 data is not in the local cache: {error}")
+    limited = {key: item.limited(32) for key, item in benchmarks.items()}
+    found = {
+        key: json.loads(
+            json.dumps(
+                cli.report._json_value(
+                    phase3_pipeline.compute_covariates(
+                        limited[key], detector, batch_size=4
+                    )
+                )
+            )
+        )
+        for key in phase3_pipeline.EVAL_BENCHMARKS
+    }
+    monkeypatch.setattr(cli, "_CACHE_DIR", tmp_path / "cache")
+    args = argparse.Namespace(
+        command="phase3", batch_size=None, seed=0, device="cuda"
+    )
+    spec = cli.models.NUMBER_MODEL_SPECS["b32-openai"]
+    encoder = cli._Phase3Encoder(cli._Run(args, spec), root)
+    small = phase3_pipeline.Settings(
+        null_samples=20, bootstrap=50, kshot_draws=5, thinning_subsamples=5
+    )
+
+    result = phase3_pipeline.measure_model(
+        encoder, limited, found, seed=0, settings=small
+    )
+
+    inputs = result["decision_inputs"]
+    for bench in phase3_decision.DECISION_BENCHMARKS:
+        phase3_decision.P1Result(**inputs["p1"][bench])
+        for rung in phase3_decision.RUNGS:
+            phase3_decision.P2Result(**inputs["p2"][rung][bench])
+    assert len(inputs["p3"]["seed_rho_t"]) == 3
+    assert result["logit_scale"] > 1

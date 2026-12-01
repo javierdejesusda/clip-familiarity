@@ -5,6 +5,7 @@ import io
 import json
 import pathlib
 import re
+import subprocess
 from types import SimpleNamespace
 from typing import Any
 
@@ -784,3 +785,172 @@ def test_read_covariates_names_the_missing_file(tmp_path: pathlib.Path) -> None:
         ValueError, match=r"no covariates at .*countbench\.json"
     ):
         phase3_pipeline.read_covariates(tmp_path)
+
+
+@pytest.fixture
+def git_stub(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Answers the provenance calls of report.write_step without git."""
+    monkeypatch.setattr(
+        subprocess,
+        "check_output",
+        lambda args, **_: "deadbeef" if args[1] == "rev-parse" else "",
+    )
+
+
+def _model_metrics(
+    index: int, *, seed: int = 0, partial_lower: float = 0.1
+) -> dict[str, object]:
+    rho = 0.6 + 0.01 * index
+    bands = {band: 0.2 for band in phase3_decision.NULL_BANDS}
+    benches = phase3_decision.DECISION_BENCHMARKS
+    p1 = phase3_decision.P1Result(rho, bands, rho, 0.1, partial_lower)
+    p3 = phase3_decision.P3Result(
+        halves={
+            half: {
+                bench: phase3_decision.Ranking(rho, bands) for bench in benches
+            }
+            for half in phase3_decision.HALVES
+        },
+        held_out_rho=(0.8, 0.8),
+        seed_rho_t=(0.7, 0.71, 0.72),
+        seed_k3=(True, True, True),
+    )
+    return {
+        "seed": seed,
+        "settings": phase3_decision.preregistered_settings(),
+        "decision_inputs": {
+            "p1": {bench: dataclasses.asdict(p1) for bench in benches},
+            "p2": {
+                rung: {
+                    bench: dataclasses.asdict(
+                        phase3_decision.P2Result(
+                            mae=0.8 + 0.005 * index,
+                            mae_b2=1.0,
+                            perm_mae_q05=1.2,
+                            mae_diff_upper={
+                                name: -0.05 - 0.001 * index
+                                for name in phase3_decision.REQUIRED_BASELINES[
+                                    rung
+                                ]
+                            },
+                            top1_diff_upper=0.02,
+                        )
+                    )
+                    for bench in benches
+                }
+                for rung in phase3_decision.RUNGS
+            },
+            "p3": dataclasses.asdict(p3),
+        },
+    }
+
+
+_INSTRUMENT = {
+    "countbench": {"instrument": {"spearman": 0.9}},
+    "pixmo-test": {"instrument": {"spearman": 0.8}},
+    "tallyqa-simple": {"instrument": {"spearman": 0.3}},
+}
+
+
+def _write_models(
+    results: pathlib.Path, names: tuple[str, ...], **options: Any
+) -> None:
+    for index, name in enumerate(names):
+        report.write_step(
+            results,
+            phase3_pipeline.RUN,
+            name,
+            _model_metrics(index, **options),
+            inputs={},
+            model_spec=None,
+            count_kind=None,
+            seeds={"seed": 0},
+        )
+
+
+def test_update_decision_writes_the_verdict_once_all_18_ran_at_seed_0(
+    tmp_path: pathlib.Path, git_stub: None
+) -> None:
+    _write_models(tmp_path, phase3_pipeline.PHASE3_MODELS)
+
+    decision = phase3_pipeline.update_decision(
+        tmp_path, phase3_pipeline.RUN, _INSTRUMENT
+    )
+
+    assert decision is not None
+    folder = tmp_path / phase3_pipeline.RUN
+    body = json.loads((folder / "decision.json").read_text("utf-8"))
+    assert body["metrics"] == json.loads(
+        json.dumps(report._json_value(decision.to_dict()))
+    )
+    assert body["metrics"]["decision"] == decision.decision
+    assert body["seeds"] == {"seed": 0}
+    assert body["inputs"]["models"] == list(phase3_pipeline.DECISION_MODELS)
+    assert body["inputs"]["instrument_rho"] == {
+        "pixmo-test": 0.8,
+        "tallyqa-simple": 0.3,
+    }
+    summary = (folder / "summary.md").read_text("utf-8")
+    assert summary.startswith(
+        f"# Run: phase3\n\nDecision: **{decision.decision}**\n"
+    )
+    assert phase3_decision.summary_text(decision).strip() in summary
+    assert "- [decision.json](decision.json)" in summary
+    assert "- [b32-openai.json](b32-openai.json)" in summary
+
+
+def test_update_decision_names_the_instrument_cause_apart_from_the_axis(
+    tmp_path: pathlib.Path, git_stub: None
+) -> None:
+    _write_models(tmp_path, phase3_pipeline.DECISION_MODELS, partial_lower=-0.1)
+
+    decision = phase3_pipeline.update_decision(
+        tmp_path, phase3_pipeline.RUN, _INSTRUMENT
+    )
+
+    assert decision is not None
+    folder = tmp_path / phase3_pipeline.RUN
+    body = json.loads((folder / "decision.json").read_text("utf-8"))["metrics"]
+    assert "P1_tallyqa-simple_instrument" in body["failed"]
+    assert "P1_pixmo-test_instrument" not in body["failed"]
+    assert set(body["t4"]["tallyqa-simple"].values()) == {"not_assessable"}
+    assert set(body["t4"]["pixmo-test"].values()) == {"fail"}
+    summary = (folder / "summary.md").read_text("utf-8")
+    cause = "instrument invalid, Spearman(det_count, N) = 0.300"
+    assert cause in summary
+    assert f"T4 not assessable ({cause})" in summary
+    assert "T4 fails on the axis" in summary
+
+
+def test_update_decision_waits_for_every_decision_checkpoint(
+    tmp_path: pathlib.Path, git_stub: None
+) -> None:
+    _write_models(tmp_path, phase3_pipeline.DECISION_MODELS[:-1])
+
+    assert (
+        phase3_pipeline.update_decision(
+            tmp_path, phase3_pipeline.RUN, _INSTRUMENT
+        )
+        is None
+    )
+    assert not (tmp_path / phase3_pipeline.RUN / "decision.json").exists()
+
+
+def test_update_decision_clears_a_verdict_once_a_checkpoint_is_not_seed_0(
+    tmp_path: pathlib.Path, git_stub: None
+) -> None:
+    _write_models(tmp_path, phase3_pipeline.DECISION_MODELS)
+    phase3_pipeline.update_decision(tmp_path, phase3_pipeline.RUN, _INSTRUMENT)
+    _write_models(tmp_path, phase3_pipeline.DECISION_MODELS[:1], seed=1)
+
+    assert (
+        phase3_pipeline.update_decision(
+            tmp_path, phase3_pipeline.RUN, _INSTRUMENT
+        )
+        is None
+    )
+    folder = tmp_path / phase3_pipeline.RUN
+    assert not (folder / "decision.json").exists()
+    summary = (folder / "summary.md").read_text("utf-8")
+    assert "Decision:" not in summary
+    assert summary.startswith("# Run: phase3\n\n## Step results\n")

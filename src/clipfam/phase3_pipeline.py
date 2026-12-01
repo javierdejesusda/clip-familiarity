@@ -31,6 +31,7 @@ from clipfam import dotarrays
 from clipfam import fetch
 from clipfam import phase3_registry
 from clipfam import realbench
+from clipfam import report
 from clipfam.analysis import _arrays
 from clipfam.analysis import axiscount
 from clipfam.analysis import confounds
@@ -1124,3 +1125,118 @@ def read_covariates(results_dir: Path) -> dict[str, Any]:
             )
         found[key] = json.loads(path.read_text(encoding="utf-8"))["metrics"]
     return found
+
+
+_DECISION_STEP = "decision"
+
+
+def _decision_inputs(
+    metrics: Mapping[str, Mapping[str, Any]],
+) -> tuple[
+    dict[str, dict[str, phase3_decision.P1Result]],
+    dict[str, dict[str, dict[str, phase3_decision.P2Result]]],
+    dict[str, phase3_decision.P3Result],
+]:
+    p1: dict[str, dict[str, phase3_decision.P1Result]] = {}
+    p2: dict[str, dict[str, dict[str, phase3_decision.P2Result]]] = {}
+    p3: dict[str, phase3_decision.P3Result] = {}
+    for name, values in metrics.items():
+        inputs = values["decision_inputs"]
+        for bench, result in inputs["p1"].items():
+            p1.setdefault(bench, {})[name] = phase3_decision.P1Result(**result)
+        for rung, by_bench in inputs["p2"].items():
+            for bench, result in by_bench.items():
+                p2.setdefault(rung, {}).setdefault(bench, {})[name] = (
+                    phase3_decision.P2Result(**result)
+                )
+        found = inputs["p3"]
+        p3[name] = phase3_decision.P3Result(
+            halves={
+                half: {
+                    bench: phase3_decision.Ranking(**ranking)
+                    for bench, ranking in by_bench.items()
+                }
+                for half, by_bench in found["halves"].items()
+            },
+            held_out_rho=tuple(found["held_out_rho"]),
+            seed_rho_t=tuple(found["seed_rho_t"]),
+            seed_k3=tuple(found["seed_k3"]),
+        )
+    return p1, p2, p3
+
+
+def _summary(results_dir: Path, run: str, verdict: str) -> None:
+    path = results_dir / run / "summary.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"# Run: {run}\n\n{verdict}", encoding="utf-8")
+    report.write_summary(results_dir, run)
+
+
+def update_decision(
+    results_dir: Path, run: str, covariates: Mapping[str, Mapping[str, Any]]
+) -> phase3_decision.Phase3Decision | None:
+    """Applies the pre-registered decision once all 18 ran at seed 0.
+
+    Reads `<run>/<model>.json` of every DECISION_MODELS checkpoint. When one
+    is missing or was measured at a seed other than 0, no decision exists:
+    a decision.json left from an earlier complete state is removed and the
+    verdict leaves summary.md. Otherwise decision.json holds the decision
+    and summary.md its text (`summary_text`), with the instrument cause of
+    T4 named apart from axis failures (A2 item 5).
+
+    Args:
+        results_dir: Root directory of the results.
+        run: Run directory of the per-checkpoint JSON.
+        covariates: Metrics of the covariates command per benchmark; the
+            instrument Spearman of each decision benchmark is read here.
+
+    Returns:
+        The decision, or None while it cannot be made.
+
+    Raises:
+        ValueError: The checkpoints were measured with settings other than
+            the pre-registered ones.
+    """
+    folder = results_dir / run
+    metrics: dict[str, dict[str, Any]] = {}
+    for name in DECISION_MODELS:
+        path = folder / f"{name}.json"
+        if not path.is_file():
+            break
+        found = json.loads(path.read_text(encoding="utf-8"))["metrics"]
+        if found.get("seed") != 0:
+            break
+        metrics[name] = found
+    if len(metrics) < len(DECISION_MODELS):
+        stale = folder / f"{_DECISION_STEP}.json"
+        if stale.is_file():
+            stale.unlink()
+            _summary(results_dir, run, "")
+        return None
+    settings = dict(metrics[DECISION_MODELS[0]]["settings"])
+    if any(found["settings"] != settings for found in metrics.values()):
+        raise ValueError(f"the checkpoints of {run} differ in their settings")
+    instrument_rho = {
+        bench: covariates[bench]["instrument"]["spearman"]
+        for bench in phase3_decision.DECISION_BENCHMARKS
+    }
+    p1, p2, p3 = _decision_inputs(metrics)
+    decision = phase3_decision.decide_phase3(
+        p1, p2, p3, instrument_rho, settings=settings
+    )
+    report.write_step(
+        results_dir,
+        run,
+        _DECISION_STEP,
+        decision,
+        inputs={
+            "models": list(DECISION_MODELS),
+            "covariates_run": COVARIATES_RUN,
+            "instrument_rho": instrument_rho,
+        },
+        model_spec=None,
+        count_kind=None,
+        seeds={"seed": 0},
+    )
+    _summary(results_dir, run, phase3_decision.summary_text(decision))
+    return decision
