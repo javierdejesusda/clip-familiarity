@@ -1120,6 +1120,10 @@ def _synthetic(
     return found, aggregation, primaries[0], stimuli
 
 
+_TOKEN_PREFIX = "a"
+"""One-token word that puts a numeral in its in-caption form (A10)."""
+
+
 def _scale(
     encoder: Encoder,
     direction: _arrays.FloatArray,
@@ -1129,14 +1133,25 @@ def _scale(
 ) -> dict[str, object]:
     wide = captions_wide.wide_count_captions()
     raw, _ = encoder.captions(tuple(caption.text for caption in wide))
-    # Token counts of the numerals alone, not of the whole captions.
+    # Token counts of the numerals, not of the whole captions, in the
+    # word-initial form they take inside a caption (A10): tokens of "a N"
+    # minus tokens of "a". Under BPE this is the bare count; a tokenizer
+    # without a dummy prefix (SigLIP2) splits some bare numerals further.
     numerals = tuple(dict.fromkeys(caption.numeral for caption in wide))
-    _, tokens = encoder.captions(numerals)
+    _, tokens = encoder.captions(
+        (_TOKEN_PREFIX, *(f"{_TOKEN_PREFIX} {numeral}" for numeral in numerals))
+    )
     return {
         **phase3_scale_confounds.caption_scale(
             raw,
             wide,
-            dict(zip(numerals, (int(value) for value in tokens), strict=True)),
+            dict(
+                zip(
+                    numerals,
+                    (int(value - tokens[0]) for value in tokens[1:]),
+                    strict=True,
+                )
+            ),
             n_resamples=settings.bootstrap,
             seed=seed,
         ),

@@ -172,8 +172,8 @@ def caption_scale(
         raw: Embeddings of `captions_wide.wide_count_captions`, one row per
             caption, normalized here.
         wide: The captions, in the order of raw.
-        numeral_tokens: Token count of each numeral on its own under the
-            model's tokenizer, keyed by the numeral as written.
+        numeral_tokens: Token count of each numeral in its in-caption form
+            under the model's tokenizer, keyed by the numeral as written.
         n_resamples: Bootstrap resamples of N values (BOOTSTRAP).
         seed: Run seed.
 

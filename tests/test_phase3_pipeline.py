@@ -1283,3 +1283,45 @@ def test_checkpoint_errors_let_disk_and_memory_errors_through() -> None:
         ):
             raise error
         assert caught.value is error
+
+
+class _WordStartEncoder(_StubEncoder):
+    """Counts tokens like a tokenizer without a dummy prefix (SigLIP2).
+
+    A word costs one token, except "thirteen" at the start of a text: it
+    lacks the word-start marker it carries inside a caption and splits in
+    two.
+    """
+
+    def captions(self, texts: tuple[str, ...]) -> tuple[np.ndarray, np.ndarray]:
+        counts = [
+            len(text.split()) + (text.split()[0] == "thirteen")
+            for text in texts
+        ]
+        return self.embed_texts(texts), np.array(counts)
+
+
+def test_scale_counts_numeral_tokens_in_their_caption_form(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    found: dict[str, int] = {}
+
+    def caption_scale(
+        raw: Any, wide: Any, numeral_tokens: dict[str, int], **_: Any
+    ) -> dict[str, object]:
+        found.update(numeral_tokens)
+        return {}
+
+    scale = phase3_pipeline.phase3_scale_confounds
+    monkeypatch.setattr(scale, "caption_scale", caption_scale)
+    monkeypatch.setattr(scale, "image_controls", lambda *_, **__: {})
+
+    phase3_pipeline._scale(
+        _WordStartEncoder(), np.zeros(8), {}, phase3_pipeline.Settings(), 0
+    )
+
+    assert len(found) == 200
+    assert found["thirteen"] == 1
+    assert found["seven"] == 1
+    assert found["7"] == 1
+    assert all(isinstance(value, int) for value in found.values())
