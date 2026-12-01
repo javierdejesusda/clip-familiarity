@@ -2120,14 +2120,6 @@ class _Phase3Encoder:
             return float(self._run._handle.logit_scale)
 
 
-def _phase3_spec(name: str) -> models.ModelSpec:
-    return (
-        phase3_registry.PHASE3_MODEL_SPECS.get(name)
-        or phase3_registry.PHASE3_CONTEXT_SPECS.get(name)
-        or _any_number_spec(name)
-    )
-
-
 def _check_device(device: str) -> None:
     try:
         torch.empty(1, device=device)
@@ -2156,9 +2148,11 @@ def _phase3(args: argparse.Namespace) -> None:
     }
     failed: list[str] = []
     for name in names:
-        spec = _phase3_spec(name)
         if name in new:
+            spec = new[name]
             phase3_registry.fetch_model_files(spec)
+        else:
+            spec = _any_number_spec(name)
         _LOG.info("Measuring %s", name)
         try:
             metrics = phase3_pipeline.measure_model(
