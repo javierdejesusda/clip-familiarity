@@ -344,6 +344,27 @@ Licenses: MetaCLIP weights are CC-BY-NC-4.0 and DFN weights are under the
 Apple AMLR license (research use only); the PixMo and TallyQA mirrors declare
 no license. The repository commits only result JSON derived from them.
 
+Each checkpoint JSON also holds two blocks that feed no verdict (secondaries
+S4 and S5, and the exploratory noun-overlap split). `confounds` has, per
+evaluated benchmark and at detector threshold 0.2: `dominance_ols`, the OLS
+of z(p) on z(log N), z(log item_area), z(n_objects), z(mean_gradient),
+z(jpeg_bpp) and category indicators, with 1,000 image-level bootstrap
+intervals and `n_dominant` ("N-dominant") when |beta_logN| is the largest in
+at least 95 percent of resamples; `strata`, the within-category rho inside
+terciles of `item_area` and of `n_objects`; `differing_counts`, the share of
+images whose items carry different counts and, on those items, the top-1
+rate and MAE of B1, B2, B4 and `axiscount_nt` per rung (one axis value per
+image cannot separate them); and `noun_overlap`, the within-category rho on
+categories named by one of the 16 caption nouns (`object_noun`) and on the
+rest (`other`). `scale` holds the 1..100 scale on one fixed direction:
+`fixed` (directions fit on nouns half A and half B over N in 1..10, read on
+the other half over 1..100, with per-format fits and labels on 1..10, 1..100
+and 11..100), `full_range` (control a, directions fit over 1..100) and
+`image` (control b, per stimulus seed 0, 1 and 2: the dot arrays of every N
+on w and on the held-out image direction, with log Sz and log Sp as
+covariates). Its `tokens` covariate is the token count of the numeral alone
+under the checkpoint's tokenizer; `zipf` comes from `wordfreq`.
+
 ## Storage and time
 
 The full input set is about 11 GB: 0.4 MB of count and class-list files, 6.1 GB
