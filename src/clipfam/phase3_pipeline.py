@@ -278,6 +278,22 @@ class Detector(Protocol):
         ...
 
 
+def _rgb(data: bytes) -> Image.Image:
+    with Image.open(io.BytesIO(data)) as decoded:
+        return decoded.convert("RGB")
+
+
+def _check_found(
+    wanted: Iterable[str], found: Collection[str], key: str
+) -> None:
+    missing = [sha for sha in wanted if sha not in found]
+    if missing:
+        raise ValueError(
+            f"{len(missing)} images of {key} are absent from its shards "
+            f"(first: {missing[0]})"
+        )
+
+
 def _thresholds() -> tuple[float, ...]:
     return (phase3_decision.DET_SCORE, *DET_SCORE_SENSITIVITY)
 
@@ -349,8 +365,7 @@ def compute_covariates(
     for sha, data in realbench.iter_images(
         benchmark.paths, benchmark.key, wanted=set(by_image)
     ):
-        with Image.open(io.BytesIO(data)) as decoded:
-            image = decoded.convert("RGB")
+        image = _rgb(data)
         statistics = covariates.image_statistics(image)
         found[sha] = {}
         images[sha] = {
@@ -367,12 +382,7 @@ def compute_covariates(
                 flush()
     if pending:
         flush()
-    missing = [sha for sha in by_image if sha not in images]
-    if missing:
-        raise ValueError(
-            f"{len(missing)} images of {benchmark.key} are absent from its "
-            f"shards (first: {missing[0]})"
-        )
+    _check_found(by_image, images, benchmark.key)
     instrument = confounds.instrument_check(
         [
             det_count[item.image_sha256, item.noun_phrase]
@@ -670,11 +680,9 @@ class _Data:
     logit_scale: float
 
 
-def _image_arrays(encoder: Encoder, benchmark: Benchmark) -> _Arrays:
-    shas = tuple(
-        dict.fromkeys(item.image_sha256 for item in benchmark.scan.items)
-    )
-
+def _image_arrays(
+    encoder: Encoder, benchmark: Benchmark, shas: tuple[str, ...]
+) -> _Arrays:
     def build() -> dict[str, npt.NDArray[Any]]:
         order: list[str] = []
 
@@ -683,17 +691,10 @@ def _image_arrays(encoder: Encoder, benchmark: Benchmark) -> _Arrays:
                 benchmark.paths, benchmark.key, wanted=set(shas)
             ):
                 order.append(sha)
-                with Image.open(io.BytesIO(data)) as decoded:
-                    yield decoded.convert("RGB")
+                yield _rgb(data)
 
         raw = np.asarray(encoder.embed_images(images()))
-        seen = set(order)
-        missing = [sha for sha in shas if sha not in seen]
-        if missing:
-            raise ValueError(
-                f"{len(missing)} images of {benchmark.key} are absent from "
-                f"its shards (first: {missing[0]})"
-            )
+        _check_found(shas, set(order), benchmark.key)
         index = {sha: row for row, sha in enumerate(order)}
         return {
             "raw": raw[[index[sha] for sha in shas]],
@@ -758,8 +759,8 @@ def _base_scores(
 
 def _benchmark_data(encoder: Encoder, benchmark: Benchmark) -> _Data:
     items = benchmark.scan.items
-    images = _image_arrays(encoder, benchmark)
     shas = tuple(dict.fromkeys(item.image_sha256 for item in items))
+    images = _image_arrays(encoder, benchmark, shas)
     image_index = {sha: row for row, sha in enumerate(shas)}
     phrases = tuple(sorted({item.noun_phrase for item in items}))
     counts = phase3_registry.CANDIDATE_COUNTS[benchmark.key]
