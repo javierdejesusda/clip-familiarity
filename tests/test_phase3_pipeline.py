@@ -17,6 +17,7 @@ import pytest
 import torch
 
 from clipfam import captions
+from clipfam import captions_wide
 from clipfam import cli
 from clipfam import covariates
 from clipfam import features
@@ -1320,8 +1321,14 @@ def test_scale_counts_numeral_tokens_in_their_caption_form(
         _WordStartEncoder(), np.zeros(8), {}, phase3_pipeline.Settings(), 0
     )
 
+    rows = [
+        caption
+        for caption in captions_wide.wide_count_captions()
+        if caption.numeral == "thirteen"
+    ]
+    opening = sum(caption.text.startswith("thirteen") for caption in rows)
+    assert 0 < opening < len(rows)
     assert len(found) == 200
-    assert found["thirteen"] == 1
+    assert found["thirteen"] == pytest.approx(1 + opening / len(rows))
     assert found["seven"] == 1
     assert found["7"] == 1
-    assert all(isinstance(value, int) for value in found.values())

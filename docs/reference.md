@@ -452,11 +452,16 @@ the other half over 1..100, with per-format fits and labels on 1..10, 1..100
 and 11..100), `full_range` (control a, directions fit over 1..100) and
 `image` (control b, per stimulus seed 0, 1 and 2: the dot arrays of every N
 on w and on the held-out image direction, with log Sz and log Sp as
-covariates). Its `tokens` covariate is the number of tokens the numeral adds
-inside a caption under the checkpoint's tokenizer (tokens of "a N" minus
-tokens of "a"), so a tokenizer without a dummy prefix (SigLIP2) counts the
-in-caption form rather than a bare word; under BPE it equals the count of
-the numeral alone. `zipf` comes from `wordfreq`.
+covariates). Its `tokens` covariate is the mean token count of the numeral
+over its captions under the checkpoint's tokenizer: the bare count where
+the numeral opens the caption, and elsewhere the tokens it adds after a
+word (tokens of "a N" minus tokens of "a"). For tokenizers that split on
+whitespace or add a dummy prefix (CLIP, EVA02, SigLIP) this is the count
+of the numeral alone; SigLIP2's tokenizer has no dummy prefix, so a number
+word can count fewer tokens inside a caption, and every digit numeral one
+more (the word-start marker before a digit is its own token), a shift
+within the digits format that the per-format intercept absorbs. `zipf`
+comes from `wordfreq`.
 
 ## Storage and time
 
