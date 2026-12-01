@@ -374,6 +374,30 @@ on both decision benchmarks) is computed across checkpoints in a later
 unit, and `countbench` is development only. A k that the pool cannot supply
 is `null`; on the 501-image pool every k is available.
 
+Each checkpoint JSON also holds two blocks that no verdict reads.
+`transductive` has one entry per evaluated benchmark, labeled
+`"transductive"`: T1 `axiscount_transductive`, T2 `zs_prior_matched` and T3
+`zs_column_z` read statistics of the evaluated items, so they are never a
+general training-free counting repair. It gives their metrics on the full
+sample, then under each prior (`pixmo-test` and `countbench`: `uniform`,
+`small_heavy`, `large_heavy`, `tally`, each over 200 thinned subsamples from
+stream 7; `tallyqa-simple`: `uniform` thinned and `tally`, its own
+distribution, unthinned) the subsample-averaged top-1 and MAE of T1 to T3 and
+of B2 on the same masks, and the paired intervals of T1 - T2 and T1 - B2
+(MAE, items pooled over masks, images resampled). `s2` holds the
+per-checkpoint flags `survives_matched` and `prior_dependent`, and
+`alpha_sweep` the exploratory sweep of T1 over the committed alpha grid.
+`countbench_robustness` is exploratory: on all 491 CountBenchQA rows with the
+Paiss swap captions it reruns the committed transfer (difference of means) and
+counting margins with 1,000 null samples and bootstrap resamples, reusing the
+`countbench` command's embedding caches. Its `methods` map names each counting
+field: only `baseline` (B0 `zs_swap`) is not transductive; `gap_centered`,
+`axis_log`, `axis_linear`, `rerank_log` (T1 with the swap) and every
+`alpha_sweep` entry read statistics of the evaluated rows and are labeled
+transductive. A countbench shard without the Paiss caption column `text`
+stops the run with an error. It never rewrites
+`results/countbench/decision.json`.
+
 ## Storage and time
 
 The full input set is about 11 GB: 0.4 MB of count and class-list files, 6.1 GB
