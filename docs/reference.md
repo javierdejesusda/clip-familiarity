@@ -242,8 +242,10 @@ when either fails:
 | PixMo | All 464 test and 501 validation mirror rows match a row of the official `allenai/pixmo-count` table on `image_sha256`, `count` and `label`, with no duplicates. Only those three columns are read. |
 | TallyQA | The scan considers exactly 22,262 simple questions with an answer in 1..10, and the noun-phrase rule keeps at least 93 percent of them. |
 
-`fetch.json` lists the files under `assets` and the gate results under
-`phase3_integrity`. The ten earlier checkpoints come from `fetch --number`,
+`fetch.json` lists the files under `assets` and, under `phase3_integrity`,
+the scan counts of each benchmark (with `hash_mismatches`: PixMo rows whose
+image bytes differ from the stored hash, which are kept and flagged) and, for
+the two PixMo splits, the row check (`rows`, `matched`, `official_rows`). The ten earlier checkpoints come from `fetch --number`,
 `fetch --replication` and `fetch --weights --model all`.
 
 ```bash
@@ -282,7 +284,9 @@ checkpoints, one of the two CounterCurate context checkpoints, or `all`
 (default). `--stimuli-root` (default `data`) must hold `stimuli`,
 `stimuli-s1` and `stimuli-s2`, each with the manifest of its own seed.
 `--seed` sets every random stream; only seed 0 feeds the decision, so give
-seeds 1 and 2 their own `--run`. The JSON's `metrics` holds:
+seeds 1 and 2 their own `--run`: a seed other than 0 with the default
+`--run phase3` stops with an error before any measurement. The JSON's
+`metrics` holds:
 
 | Key | Content |
 | --- | --- |
@@ -291,7 +295,15 @@ seeds 1 and 2 their own `--run`. The JSON's `metrics` holds:
 | `calibrations` | R0 (captions), R1 (stimulus seed 0), R2 (the `pixmo-val` pool) and the R3 draws (k = 4) |
 | `synthetic` | Per stimulus seed: rho_T on the dot arrays, its three null bands and R1; the seed aggregation |
 | `benchmarks` | Per evaluated benchmark: P1 detail (within-category rho, bands, plural comparison, partial Spearman with its sensitivity, T4) and P2 detail (B1, B2 and B4 metrics; per rung MAE, top-1, paired intervals and the permuted-projection null) |
+| `pool_scan` | Scan counts of the `pixmo-val` pool, with its `hash_mismatches` flag count |
 | `decision_inputs` | `p1`, `p2` and `p3`: exactly the inputs of `decide_phase3` |
+
+A checkpoint whose weights cannot be loaded or embedded does not stop the
+run: its JSON holds only `model`, `seed` and `load_failed`
+("<ExceptionType>: <message>"), the error is logged, and the next
+checkpoint follows. Once every checkpoint has run, the command exits 1 and
+names the failed ones; a later run that succeeds replaces the record.
+Download failures and analysis errors still stop the run without a record.
 
 Image embeddings are cached per benchmark and the class embeddings of the
 `single` and `ensemble` prompts per benchmark (not the 10 raw texts); the
@@ -303,7 +315,10 @@ checkpoints never count), it applies the pre-registered rule and writes
 `decision.json` (`decision`, `transfer`, `repair`, `reasons`, `failed`,
 `conditions`, `models`, `failures`, `t4`, `strong_share`, `sign_tests`,
 `settings`; `inputs.instrument_rho` holds Spearman(`det_count`, N) per
-decision benchmark). `summary.md` opens with the verdict, then the transfer
+decision benchmark and `inputs.load_failed` the checkpoints with a
+`load_failed` record). A `load_failed` record at seed 0 counts as present
+and fails every condition (design section 6); the thresholds stay at 12 of
+18 checkpoints and 5 of 7 lineages. `summary.md` opens with the verdict, then the transfer
 and repair verdicts, every listed reason, the sign tests and every failed
 per-checkpoint test. When the detector is not a valid instrument on a
 benchmark, the cause ("instrument invalid, Spearman(det_count, N) = x") is

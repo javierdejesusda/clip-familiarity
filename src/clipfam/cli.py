@@ -2057,7 +2057,11 @@ def _covariates(args: argparse.Namespace) -> None:
 
 
 class _Phase3Encoder:
-    """Serves one checkpoint to phase3_pipeline through the shared caches."""
+    """Serves one checkpoint to phase3_pipeline through the shared caches.
+
+    Loading and embedding failures surface as
+    `phase3_pipeline.CheckpointError`; errors of the data stay as they are.
+    """
 
     def __init__(self, run: _Run, stimuli_root: Path) -> None:
         self._run = run
@@ -2066,7 +2070,8 @@ class _Phase3Encoder:
     def captions(
         self, texts: tuple[str, ...]
     ) -> tuple[npt.NDArray[Any], npt.NDArray[Any]]:
-        cache = self._run._text_embeddings(texts, "raw")
+        with phase3_pipeline.checkpoint_errors():
+            cache = self._run._text_embeddings(texts, "raw")
         return cache.arrays["raw"], cache.arrays["token_counts"]
 
     def stimuli(self, seed: int) -> number.Images:
@@ -2079,7 +2084,8 @@ class _Phase3Encoder:
                 f"{', '.join(map(str, found))}, expected {seed}"
             )
         pngs = _verify_stimuli(folder, records)
-        cache = _number_image_embeddings(self._run, records, pngs)
+        with phase3_pipeline.checkpoint_errors():
+            cache = _number_image_embeddings(self._run, records, pngs)
         return _number_images(
             records,
             _arrays.unit_rows(
@@ -2096,17 +2102,22 @@ class _Phase3Encoder:
         return self._run._cached(_key(prefix, *parts), None, build).arrays
 
     def embed_texts(self, texts: Sequence[str]) -> npt.NDArray[Any]:
-        return embed.embed_texts(
-            self._run._handle, texts, "raw", self._run.text_batch
-        )
+        with phase3_pipeline.checkpoint_errors():
+            return embed.embed_texts(
+                self._run._handle, texts, "raw", self._run.text_batch
+            )
 
     def embed_images(self, images: Iterable[Image.Image]) -> npt.NDArray[Any]:
-        return embed.embed_images(
-            self._run._handle, images, self._run.image_batch
-        )
+        with phase3_pipeline.checkpoint_errors():
+            return embed.embed_images(
+                self._run._handle,
+                phase3_pipeline.checkpoint_inputs(images),
+                self._run.image_batch,
+            )
 
     def logit_scale(self) -> float:
-        return float(self._run._handle.logit_scale)
+        with phase3_pipeline.checkpoint_errors():
+            return float(self._run._handle.logit_scale)
 
 
 def _phase3_spec(name: str) -> models.ModelSpec:
@@ -2118,6 +2129,12 @@ def _phase3_spec(name: str) -> models.ModelSpec:
 
 
 def _phase3(args: argparse.Namespace) -> None:
+    if args.seed != 0 and args.run == phase3_pipeline.RUN:
+        raise ValueError(
+            f"--seed {args.seed} would overwrite the seed 0 results of "
+            f"--run {phase3_pipeline.RUN}; pass another --run for seed "
+            f"{args.seed}"
+        )
     names = (
         phase3_pipeline.PHASE3_MODELS if args.model == "all" else (args.model,)
     )
@@ -2127,18 +2144,24 @@ def _phase3(args: argparse.Namespace) -> None:
         **phase3_registry.PHASE3_MODEL_SPECS,
         **phase3_registry.PHASE3_CONTEXT_SPECS,
     }
+    failed: list[str] = []
     for name in names:
         spec = _phase3_spec(name)
         if name in new:
             phase3_registry.fetch_model_files(spec)
         _LOG.info("Measuring %s", name)
-        metrics = phase3_pipeline.measure_model(
-            _Phase3Encoder(_Run(args, spec), args.stimuli_root),
-            benchmarks,
-            found,
-            seed=args.seed,
-            settings=phase3_pipeline.Settings(),
-        )
+        try:
+            metrics = phase3_pipeline.measure_model(
+                _Phase3Encoder(_Run(args, spec), args.stimuli_root),
+                benchmarks,
+                found,
+                seed=args.seed,
+                settings=phase3_pipeline.Settings(),
+            )
+        except phase3_pipeline.CheckpointError as error:
+            _LOG.error("%s could not be loaded or embedded: %s", name, error)
+            metrics = phase3_pipeline.load_failure(name, args.seed, error)
+            failed.append(name)
         _write(
             args,
             name,
@@ -2159,6 +2182,13 @@ def _phase3(args: argparse.Namespace) -> None:
     )
     if decision is not None:
         _LOG.info("Phase 3 decision: %s", decision.decision)
+    if failed:
+        report.write_summary(args.results_dir, args.run, None)
+        noun = "checkpoint" if len(failed) == 1 else "checkpoints"
+        raise ValueError(
+            f"{len(failed)} {noun} could not be loaded or embedded: "
+            f"{', '.join(failed)} (see their JSON; a rerun replaces it)"
+        )
 
 
 def _write_stimuli(args: argparse.Namespace) -> None:

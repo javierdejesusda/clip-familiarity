@@ -12,6 +12,7 @@ from collections.abc import Iterable
 from collections.abc import Iterator
 from collections.abc import Mapping
 from collections.abc import Sequence
+import contextlib
 import dataclasses
 import io
 import json
@@ -122,8 +123,8 @@ class Benchmark:
         key: Benchmark key in `phase3_registry.CANDIDATE_COUNTS`.
         paths: Local shards in pinned order.
         scan: Items and row counts from `realbench`.
-        integrity: The gate result: the PixMo row check, or the scan
-            summary for CountBenchQA and TallyQA.
+        integrity: The scan summary, with the PixMo row check merged in
+            for the two PixMo splits.
     """
 
     key: str
@@ -203,9 +204,7 @@ def load_benchmarks() -> dict[str, Benchmark]:
             paths = phase3_registry.fetch_dataset_files(key)
             scan = realbench.scan_tallyqa(paths)
             realbench.verify_tallyqa_scan(scan)
-        integrity: dict[str, object] = (
-            dict(scan.summary()) if gate is None else gate
-        )
+        integrity: dict[str, object] = {**scan.summary(), **(gate or {})}
         loaded[key] = Benchmark(key, tuple(paths), scan, integrity)
     return loaded
 
@@ -437,6 +436,83 @@ class Settings:
 
 
 _Arrays = Mapping[str, npt.NDArray[Any]]
+
+
+class CheckpointError(Exception):
+    """A checkpoint could not be loaded or embedded (memo section 6).
+
+    The message is "<ExceptionType>: <message>" of the original failure,
+    which is kept as the cause.
+    """
+
+
+class _InputError(Exception):
+    def __init__(self, error: Exception) -> None:
+        super().__init__(error)
+        self.error = error
+
+
+@contextlib.contextmanager
+def checkpoint_errors() -> Iterator[None]:
+    """Re-raises a failure of the enclosed load or embedding as CheckpointError.
+
+    An error raised by an input wrapped with `checkpoint_inputs` passes
+    through unchanged, since it is not the checkpoint's.
+
+    Yields:
+        None.
+
+    Raises:
+        CheckpointError: The enclosed block raised any other exception.
+    """
+    try:
+        yield
+    except CheckpointError:
+        raise
+    except _InputError as wrapped:
+        raise wrapped.error from None
+    except Exception as error:
+        raise CheckpointError(f"{type(error).__name__}: {error}") from error
+
+
+def checkpoint_inputs[T](items: Iterable[T]) -> Iterator[T]:
+    """Marks the items fed to an embedding so their own errors pass through.
+
+    Args:
+        items: Inputs consumed inside `checkpoint_errors`, such as decoded
+            benchmark images.
+
+    Yields:
+        The items unchanged.
+    """
+    iterator = iter(items)
+    while True:
+        try:
+            item = next(iterator)
+        except StopIteration:
+            return
+        except Exception as error:
+            raise _InputError(error) from error
+        yield item
+
+
+def load_failure(
+    name: str, seed: int, error: CheckpointError
+) -> dict[str, object]:
+    """Returns the metrics of a checkpoint that could not be measured.
+
+    The record has no decision inputs; at seed 0 `update_decision` counts it
+    as present and failing every condition (memo section 6).
+
+    Args:
+        name: Checkpoint name.
+        seed: Run seed.
+        error: The load or embedding failure.
+
+    Returns:
+        The model name, the seed and the failure under "load_failed".
+    """
+    return {"model": name, "seed": seed, "load_failed": str(error)}
 
 
 class Encoder(Protocol):
@@ -980,8 +1056,10 @@ def measure_model(
         settings: Sample sizes; only Settings() feeds the decision.
 
     Returns:
-        Settings, calibrations, the synthetic seeds, per-benchmark details
-        and the decision inputs (P1Result, P2Result and P3Result as dicts).
+        Settings, calibrations, the synthetic seeds, per-benchmark details,
+        the scan summary of the POOL benchmark under "pool_scan" (with its
+        hash mismatch count) and the decision inputs (P1Result, P2Result
+        and P3Result as dicts).
 
     Raises:
         ValueError: A benchmark image is absent, or covariates are missing
@@ -1096,6 +1174,7 @@ def measure_model(
             "aggregation": dataclasses.asdict(aggregation),
         },
         "benchmarks": details,
+        "pool_scan": benchmarks[POOL].scan.summary(),
         "decision_inputs": {
             "p1": p1,
             "p2": p2,
@@ -1182,7 +1261,10 @@ def update_decision(
     a decision.json left from an earlier complete state is removed and the
     verdict leaves summary.md. Otherwise decision.json holds the decision
     and summary.md its text (`summary_text`), with the instrument cause of
-    T4 named apart from axis failures (A2 item 5).
+    T4 named apart from axis failures (A2 item 5). A `load_failure` record
+    counts as present; it gives no decision inputs, so the checkpoint fails
+    every condition (memo section 6), and decision.json lists it under
+    `inputs.load_failed`.
 
     Args:
         results_dir: Root directory of the results.
@@ -1213,14 +1295,19 @@ def update_decision(
             stale.unlink()
             _summary(results_dir, run, "")
         return None
-    settings = dict(metrics[DECISION_MODELS[0]]["settings"])
-    if any(found["settings"] != settings for found in metrics.values()):
+    failed = [name for name, found in metrics.items() if "load_failed" in found]
+    measured = {
+        name: found for name, found in metrics.items() if name not in failed
+    }
+    recorded = [dict(found["settings"]) for found in measured.values()]
+    settings = recorded[0] if recorded else Settings().recorded()
+    if any(found != settings for found in recorded):
         raise ValueError(f"the checkpoints of {run} differ in their settings")
     instrument_rho = {
         bench: covariates[bench]["instrument"]["spearman"]
         for bench in phase3_decision.DECISION_BENCHMARKS
     }
-    p1, p2, p3 = _decision_inputs(metrics)
+    p1, p2, p3 = _decision_inputs(measured)
     decision = phase3_decision.decide_phase3(
         p1, p2, p3, instrument_rho, settings=settings
     )
@@ -1233,6 +1320,7 @@ def update_decision(
             "models": list(DECISION_MODELS),
             "covariates_run": COVARIATES_RUN,
             "instrument_rho": instrument_rho,
+            "load_failed": failed,
         },
         model_spec=None,
         count_kind=None,

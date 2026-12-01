@@ -16,6 +16,7 @@ from pyarrow import parquet
 import pytest
 
 from clipfam import captions
+from clipfam import cli
 from clipfam import covariates
 from clipfam import features
 from clipfam import fetch
@@ -324,8 +325,38 @@ def test_fetch_phase3_fetches_new_weights_detector_and_benchmarks(
     assert result.assets["owlv2"] == tuple(
         detector / pin.filename for pin in p3.DETECTOR_FILES
     )
-    assert result.integrity["pixmo-test"] == {"rows": 464, "matched": 464}
+    assert result.integrity["pixmo-test"] == {
+        **_scan("pixmo-test").summary(),
+        "rows": 464,
+        "matched": 464,
+    }
     assert result.integrity["tallyqa-simple"]["rows_considered"] == 22_262
+
+
+def test_load_benchmarks_keeps_the_pixmo_scan_counts_beside_the_gate(
+    stub_sources: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    flagged = dataclasses.replace(_scan("pixmo-test"), hash_mismatches=(0, 3))
+    monkeypatch.setattr(
+        realbench,
+        "scan_pixmo",
+        lambda paths, benchmark, **_: (
+            flagged if benchmark == "pixmo-test" else _scan(benchmark)
+        ),
+    )
+
+    loaded = phase3_pipeline.load_benchmarks()
+
+    assert loaded["pixmo-test"].integrity == {
+        **flagged.summary(),
+        "rows": 464,
+        "matched": 464,
+    }
+    assert loaded["pixmo-test"].integrity["hash_mismatches"] == 2
+    assert loaded["pixmo-val"].integrity["hash_mismatches"] == 0
+    assert loaded["pixmo-val"].integrity["rows"] == 501
+    tally = loaded["tallyqa-simple"]
+    assert tally.integrity == tally.scan.summary()
 
 
 @pytest.fixture
@@ -685,6 +716,10 @@ def test_measure_model_reports_the_decision_inputs_on_a_planted_axis(
     assert len(p3["held_out_rho"]) == 2
     assert len(p3["seed_rho_t"]) == 3
     assert len(p3["seed_k3"]) == 3
+    assert result["pool_scan"] == (
+        phase3_inputs.benchmarks["pixmo-val"].scan.summary()
+    )
+    assert "hash_mismatches" in result["pool_scan"]
 
 
 def test_measure_model_caches_images_and_class_embeddings(
@@ -954,3 +989,208 @@ def test_update_decision_clears_a_verdict_once_a_checkpoint_is_not_seed_0(
     summary = (folder / "summary.md").read_text("utf-8")
     assert "Decision:" not in summary
     assert summary.startswith("# Run: phase3\n\n## Step results\n")
+
+
+def _load_failure(name: str, seed: int = 0) -> dict[str, object]:
+    return phase3_pipeline.load_failure(
+        name,
+        seed,
+        phase3_pipeline.CheckpointError("RuntimeError: weights broken"),
+    )
+
+
+def test_load_failure_records_the_error_without_decision_inputs() -> None:
+    record = _load_failure("b32-openai")
+
+    assert record == {
+        "model": "b32-openai",
+        "seed": 0,
+        "load_failed": "RuntimeError: weights broken",
+    }
+
+
+def test_update_decision_fails_a_checkpoint_that_could_not_load(
+    tmp_path: pathlib.Path, git_stub: None
+) -> None:
+    names = phase3_pipeline.DECISION_MODELS
+    _write_models(tmp_path, names)
+    broken = names[0]
+    report.write_step(
+        tmp_path,
+        phase3_pipeline.RUN,
+        broken,
+        _load_failure(broken),
+        inputs={},
+        model_spec=None,
+        count_kind=None,
+        seeds={"seed": 0},
+    )
+
+    decision = phase3_pipeline.update_decision(
+        tmp_path, phase3_pipeline.RUN, _INSTRUMENT
+    )
+
+    assert decision is not None
+    assert not any(decision.models[broken].values())
+    assert all(decision.models[name]["P3"] for name in names[1:])
+    assert "P3: no result, counts as failing." in decision.failures[broken]
+    measured = {
+        name: _model_metrics(index)
+        for index, name in enumerate(names)
+        if name != broken
+    }
+    p1, p2, p3_inputs = phase3_pipeline._decision_inputs(measured)
+    missing = phase3_decision.decide_phase3(
+        p1,
+        p2,
+        p3_inputs,
+        {
+            bench: _INSTRUMENT[bench]["instrument"]["spearman"]
+            for bench in phase3_decision.DECISION_BENCHMARKS
+        },
+        settings=phase3_decision.preregistered_settings(),
+    )
+    assert decision.to_dict() == missing.to_dict()
+    folder = tmp_path / phase3_pipeline.RUN
+    body = json.loads((folder / "decision.json").read_text("utf-8"))
+    assert body["inputs"]["load_failed"] == [broken]
+    assert body["inputs"]["models"] == list(names)
+    assert body["metrics"]["decision"] == decision.decision
+
+
+def test_update_decision_ignores_a_load_failure_of_another_seed(
+    tmp_path: pathlib.Path, git_stub: None
+) -> None:
+    names = phase3_pipeline.DECISION_MODELS
+    _write_models(tmp_path, names[1:])
+    report.write_step(
+        tmp_path,
+        phase3_pipeline.RUN,
+        names[0],
+        _load_failure(names[0], seed=1),
+        inputs={},
+        model_spec=None,
+        count_kind=None,
+        seeds={"seed": 1},
+    )
+
+    assert (
+        phase3_pipeline.update_decision(
+            tmp_path, phase3_pipeline.RUN, _INSTRUMENT
+        )
+        is None
+    )
+
+
+def test_update_decision_lists_no_failed_checkpoint_when_all_loaded(
+    tmp_path: pathlib.Path, git_stub: None
+) -> None:
+    _write_models(tmp_path, phase3_pipeline.DECISION_MODELS)
+
+    phase3_pipeline.update_decision(tmp_path, phase3_pipeline.RUN, _INSTRUMENT)
+
+    folder = tmp_path / phase3_pipeline.RUN
+    body = json.loads((folder / "decision.json").read_text("utf-8"))
+    assert body["inputs"]["load_failed"] == []
+
+
+def test_update_decision_refuses_checkpoints_with_differing_settings(
+    tmp_path: pathlib.Path, git_stub: None
+) -> None:
+    names = phase3_pipeline.DECISION_MODELS
+    _write_models(tmp_path, names)
+    metrics = _model_metrics(0)
+    metrics["settings"] = {**phase3_decision.preregistered_settings()}
+    metrics["settings"]["bootstrap"] = 10
+    report.write_step(
+        tmp_path,
+        phase3_pipeline.RUN,
+        names[-1],
+        metrics,
+        inputs={},
+        model_spec=None,
+        count_kind=None,
+        seeds={"seed": 0},
+    )
+
+    with pytest.raises(ValueError, match="differ in their settings"):
+        phase3_pipeline.update_decision(
+            tmp_path, phase3_pipeline.RUN, _INSTRUMENT
+        )
+
+
+def test_checkpoint_errors_name_the_type_and_message_of_the_failure() -> None:
+    with (
+        pytest.raises(phase3_pipeline.CheckpointError) as caught,
+        phase3_pipeline.checkpoint_errors(),
+    ):
+        raise RuntimeError("size mismatch for visual.proj")
+
+    assert str(caught.value) == "RuntimeError: size mismatch for visual.proj"
+    assert isinstance(caught.value.__cause__, RuntimeError)
+
+
+def test_checkpoint_errors_let_a_failing_input_through_unchanged() -> None:
+    def images() -> Any:
+        yield 1
+        raise ValueError("2 images of pixmo-test are unreadable")
+
+    def embed(items: Any) -> list[int]:
+        return list(items)
+
+    with (
+        pytest.raises(ValueError, match="2 images of pixmo-test"),
+        phase3_pipeline.checkpoint_errors(),
+    ):
+        embed(phase3_pipeline.checkpoint_inputs(images()))
+
+
+def test_phase3_command_writes_the_verdict_when_a_checkpoint_fails_to_load(
+    tmp_path: pathlib.Path,
+    git_stub: None,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    names = phase3_pipeline.DECISION_MODELS
+    broken = names[4]
+    monkeypatch.setenv("CLIPFAM_RESULTS_DIR", str(tmp_path))
+    monkeypatch.setattr(
+        phase3_pipeline, "read_covariates", lambda results_dir: _INSTRUMENT
+    )
+    monkeypatch.setattr(phase3_pipeline, "load_benchmarks", lambda: {})
+    monkeypatch.setattr(p3, "fetch_model_files", lambda spec: ())
+
+    def load(spec: Any, device: str) -> Any:
+        if spec.name == broken:
+            raise RuntimeError("Error(s) in loading state_dict")
+        return SimpleNamespace(logit_scale=50.0)
+
+    def measure(encoder: Any, *args: Any, seed: int, **_: Any) -> Any:
+        name = encoder._run.spec.name
+        encoder.logit_scale()
+        return _model_metrics(names.index(name) if name in names else 0)
+
+    monkeypatch.setattr(cli.models, "load_model", load)
+    monkeypatch.setattr(phase3_pipeline, "measure_model", measure)
+
+    assert cli.main(["phase3", "--model", "all", "--device", "cpu"]) == 1
+
+    folder = tmp_path / phase3_pipeline.RUN
+    failure = json.loads((folder / f"{broken}.json").read_text("utf-8"))
+    assert failure["metrics"]["load_failed"] == (
+        "RuntimeError: Error(s) in loading state_dict"
+    )
+    assert "decision_inputs" not in failure["metrics"]
+    body = json.loads((folder / "decision.json").read_text("utf-8"))
+    assert body["inputs"]["load_failed"] == [broken]
+    assert not any(body["metrics"]["models"][broken].values())
+    assert all(body["metrics"]["models"][name]["P3"] for name in names[:4])
+    assert (
+        "P3: no result, counts as failing."
+        in (body["metrics"]["failures"][broken])
+    )
+    summary = (folder / "summary.md").read_text("utf-8")
+    assert summary.startswith(
+        f"# Run: phase3\n\nDecision: **{body['metrics']['decision']}**\n"
+    )
+    assert broken in capsys.readouterr().err

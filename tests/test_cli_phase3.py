@@ -293,7 +293,9 @@ def test_top_level_help_adds_the_two_phase3_commands(
 
 
 def _stub_phase3(
-    monkeypatch: pytest.MonkeyPatch, calls: list[tuple[str, object]]
+    monkeypatch: pytest.MonkeyPatch,
+    calls: list[tuple[str, object]],
+    failing: tuple[str, ...] = (),
 ) -> None:
     benchmarks = {
         key: SimpleNamespace(key=key, paths=(Path(f"{key}.parquet"),))
@@ -310,6 +312,8 @@ def _stub_phase3(
     ) -> dict[str, object]:
         name = encoder._run.spec.name
         calls.append(("measure", name))
+        if name in failing:
+            encoder.logit_scale()
         assert found is benchmarks
         assert covariates == {"pixmo-test": {"instrument": {}}}
         assert settings == phase3_pipeline.Settings()
@@ -333,6 +337,11 @@ def _stub_phase3(
         assert covariates == {"pixmo-test": {"instrument": {}}}
 
     monkeypatch.setattr(phase3_pipeline, "update_decision", update)
+
+    def load(spec: Any, device: str) -> None:
+        raise RuntimeError(f"size mismatch in {spec.name}")
+
+    monkeypatch.setattr(cli.models, "load_model", load)
 
 
 def test_phase3_writes_the_json_of_one_checkpoint(
@@ -376,7 +385,7 @@ def test_phase3_all_measures_the_decision_then_the_context_checkpoints(
     calls: list[tuple[str, object]] = []
     _stub_phase3(monkeypatch, calls)
 
-    assert cli.main(["phase3", "--model", "all", "--seed", "1"]) == 0
+    assert cli.main(["phase3", "--model", "all", "--seed", "0"]) == 0
 
     measured = [name for kind, name in calls if kind == "measure"]
     assert measured == [
@@ -533,3 +542,160 @@ def test_phase3_measures_one_checkpoint_on_cuda_with_32_images(
             phase3_decision.P2Result(**inputs["p2"][rung][bench])
     assert len(inputs["p3"]["seed_rho_t"]) == 3
     assert result["logit_scale"] > 1
+
+
+def test_phase3_refuses_another_seed_in_the_default_run(
+    workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    calls: list[tuple[str, object]] = []
+    _stub_phase3(monkeypatch, calls)
+
+    assert cli.main(["phase3", "--model", "b32-openai", "--seed", "2"]) == 1
+
+    error = capsys.readouterr().err
+    assert error.startswith("clipfam phase3: --seed 2 would overwrite")
+    assert "pass another --run for seed 2" in error
+    assert calls == []
+    assert not Path("results/phase3").exists()
+
+
+def test_phase3_records_a_checkpoint_that_fails_to_load_and_continues(
+    workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    calls: list[tuple[str, object]] = []
+    broken = phase3_pipeline.DECISION_MODELS[1]
+    _stub_phase3(monkeypatch, calls, failing=(broken,))
+
+    assert cli.main(["phase3", "--model", "all"]) == 1
+
+    measured = [name for kind, name in calls if kind == "measure"]
+    assert measured == list(phase3_pipeline.PHASE3_MODELS)
+    assert calls[-1] == ("decide", "phase3")
+    body = json.loads(Path(f"results/phase3/{broken}.json").read_text("utf-8"))
+    assert body["metrics"] == {
+        "model": broken,
+        "seed": 0,
+        "load_failed": f"RuntimeError: size mismatch in {broken}",
+    }
+    assert body["model_spec"]["name"] == broken
+    assert len(list(Path("results/phase3").glob("*.json"))) == 20
+    error = capsys.readouterr().err
+    assert error.startswith(
+        f"clipfam phase3: 1 checkpoint could not be loaded or embedded: "
+        f"{broken}"
+    )
+    summary = Path("results/phase3/summary.md").read_text("utf-8")
+    assert f"- [{broken}.json]({broken}.json)" in summary
+
+
+def test_phase3_rerun_replaces_the_failure_record(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[tuple[str, object]] = []
+    _stub_phase3(monkeypatch, calls, failing=("b32-openai",))
+    assert cli.main(["phase3", "--model", "b32-openai"]) == 1
+    _stub_phase3(monkeypatch, calls)
+
+    assert cli.main(["phase3", "--model", "b32-openai"]) == 0
+
+    body = json.loads(Path("results/phase3/b32-openai.json").read_text("utf-8"))
+    assert body["metrics"] == {"model": "b32-openai", "seed": 0}
+
+
+def test_phase3_stops_on_an_analysis_error_without_a_failure_record(
+    workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    calls: list[tuple[str, object]] = []
+    _stub_phase3(monkeypatch, calls)
+
+    def measure(encoder: Any, *args: Any, **kwargs: Any) -> None:
+        calls.append(("measure", encoder._run.spec.name))
+        raise ValueError("covariates of tallyqa-simple lack 1 items")
+
+    monkeypatch.setattr(phase3_pipeline, "measure_model", measure)
+
+    assert cli.main(["phase3", "--model", "all"]) == 1
+
+    assert capsys.readouterr().err == (
+        "clipfam phase3: covariates of tallyqa-simple lack 1 items\n"
+    )
+    assert calls == [("measure", phase3_pipeline.DECISION_MODELS[0])]
+    assert not list(Path("results/phase3").glob("*.json"))
+
+
+def test_phase3_stops_on_a_download_failure_without_a_failure_record(
+    workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    calls: list[tuple[str, object]] = []
+    _stub_phase3(monkeypatch, calls)
+    name = next(iter(cli.phase3_registry.PHASE3_MODEL_SPECS))
+
+    def fetch(spec: Any) -> None:
+        raise OSError(f"{spec.name}: connection reset")
+
+    monkeypatch.setattr(cli.phase3_registry, "fetch_model_files", fetch)
+
+    assert cli.main(["phase3", "--model", name]) == 1
+
+    assert capsys.readouterr().err == (
+        f"clipfam phase3: {name}: connection reset\n"
+    )
+    assert calls == []
+    assert not Path(f"results/phase3/{name}.json").exists()
+
+
+def _encoder(monkeypatch: pytest.MonkeyPatch) -> cli._Phase3Encoder:
+    monkeypatch.setattr(
+        cli.models,
+        "load_model",
+        lambda spec, device: SimpleNamespace(logit_scale=50.0),
+    )
+    spec = cli.models.NUMBER_MODEL_SPECS["b32-openai"]
+    args = argparse.Namespace(
+        command="phase3", batch_size=None, seed=0, device="cpu"
+    )
+    return cli._Phase3Encoder(cli._Run(args, spec), Path("data"))
+
+
+def test_phase3_encoder_reports_an_embedding_failure_as_a_checkpoint_error(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    encoder = _encoder(monkeypatch)
+
+    def embed_texts(*args: Any) -> None:
+        raise torch.cuda.OutOfMemoryError("CUDA out of memory")
+
+    monkeypatch.setattr(cli.embed, "embed_texts", embed_texts)
+
+    with pytest.raises(
+        phase3_pipeline.CheckpointError,
+        match=r"^OutOfMemoryError: CUDA out of memory$",
+    ):
+        encoder.embed_texts(["two dogs"])
+
+
+def test_phase3_encoder_lets_an_image_input_error_through_unchanged(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    encoder = _encoder(monkeypatch)
+    monkeypatch.setattr(
+        cli.embed,
+        "embed_images",
+        lambda handle, images, batch: list(images),
+    )
+
+    def images() -> Any:
+        yield "first"
+        raise ValueError("cannot identify image file")
+
+    with pytest.raises(ValueError, match="cannot identify image file"):
+        encoder.embed_images(images())
+    assert encoder.logit_scale() == 50.0
