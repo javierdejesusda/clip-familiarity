@@ -616,6 +616,27 @@ class _StubEncoder:
         return 50.0
 
 
+def _add_paiss_columns(path: pathlib.Path, rows: list[tuple[int, str]]) -> None:
+    """Appends the CountBenchQA caption and count columns to a mirror shard.
+
+    The countbench robustness block reads the Paiss caption `text` and the
+    count `number`; every existing column keeps its rows and values.
+    """
+    table = parquet.read_table(path)
+    table = table.append_column(
+        "text",
+        pa.array(
+            [
+                f"A photo of {captions.number_word(count)} {noun}."
+                for count, noun in rows
+            ]
+        ),
+    ).append_column(
+        "number", pa.array([count for count, _ in rows], pa.int64())
+    )
+    parquet.write_table(table, path, row_group_size=2)
+
+
 def _bench(
     tmp_path: pathlib.Path, key: str, rows: list[tuple[int, str]]
 ) -> phase3_pipeline.Benchmark:
@@ -624,6 +645,8 @@ def _bench(
         data = _png(count, index)
         mirror_rows.append((data, _sha(data), count, label))
     path = _mirror(tmp_path / f"{key}.parquet", mirror_rows)
+    if key == "countbench":
+        _add_paiss_columns(path, rows)
     scan = dataclasses.replace(
         realbench.scan_pixmo([path], "pixmo-test"),
         benchmark=key,
