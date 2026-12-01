@@ -25,6 +25,7 @@ import numpy as np
 import numpy.typing as npt
 from PIL import Image
 from pyarrow import parquet
+import torch
 
 from clipfam import captions
 from clipfam import covariates
@@ -101,7 +102,8 @@ def verify_pixmo_rows(
     if len(set(rows)) != len(rows):
         raise ValueError(f"{split}: the mirror holds duplicate rows")
     official = _identity_rows(official_path)
-    unmatched = [row for row in rows if row not in set(official)]
+    known = set(official)
+    unmatched = [row for row in rows if row not in known]
     if unmatched:
         hashes = ", ".join(row[0] for row in unmatched[:5])
         raise ValueError(
@@ -446,6 +448,13 @@ class CheckpointError(Exception):
     """
 
 
+ENVIRONMENT_ERRORS: tuple[type[Exception], ...] = (
+    OSError,
+    torch.cuda.OutOfMemoryError,
+)
+"""Failures of the machine, not the checkpoint: never a load failure."""
+
+
 class _InputError(Exception):
     def __init__(self, error: Exception) -> None:
         super().__init__(error)
@@ -456,8 +465,9 @@ class _InputError(Exception):
 def checkpoint_errors() -> Iterator[None]:
     """Re-raises a failure of the enclosed load or embedding as CheckpointError.
 
-    An error raised by an input wrapped with `checkpoint_inputs` passes
-    through unchanged, since it is not the checkpoint's.
+    An error raised by an input wrapped with `checkpoint_inputs`, and any of
+    ENVIRONMENT_ERRORS (disk, network, cache, CUDA memory), pass through
+    unchanged, since they are not the checkpoint's.
 
     Yields:
         None.
@@ -468,6 +478,8 @@ def checkpoint_errors() -> Iterator[None]:
     try:
         yield
     except CheckpointError:
+        raise
+    except ENVIRONMENT_ERRORS:
         raise
     except _InputError as wrapped:
         raise wrapped.error from None
@@ -494,6 +506,29 @@ def checkpoint_inputs[T](items: Iterable[T]) -> Iterator[T]:
         except Exception as error:
             raise _InputError(error) from error
         yield item
+
+
+def was_measured(results_dir: Path, run: str, name: str, seed: int) -> bool:
+    """Tells whether `<run>/<name>.json` holds a measurement at this seed.
+
+    A checkpoint measured once loads from its pinned weights, so a later
+    load failure of the same run and seed is environmental and must not
+    replace the measurement.
+
+    Args:
+        results_dir: Root directory of the results.
+        run: Run directory of the per-checkpoint JSON.
+        name: Checkpoint name.
+        seed: Run seed.
+
+    Returns:
+        True when the JSON exists, has that seed and has decision inputs.
+    """
+    path = results_dir / run / f"{name}.json"
+    if not path.is_file():
+        return False
+    found = json.loads(path.read_text(encoding="utf-8"))["metrics"]
+    return found.get("seed") == seed and "decision_inputs" in found
 
 
 def load_failure(
@@ -644,7 +679,8 @@ def _image_arrays(encoder: Encoder, benchmark: Benchmark) -> _Arrays:
                     yield decoded.convert("RGB")
 
         raw = np.asarray(encoder.embed_images(images()))
-        missing = [sha for sha in shas if sha not in set(order)]
+        seen = set(order)
+        missing = [sha for sha in shas if sha not in seen]
         if missing:
             raise ValueError(
                 f"{len(missing)} images of {benchmark.key} are absent from "
@@ -1264,7 +1300,8 @@ def update_decision(
     T4 named apart from axis failures (A2 item 5). A `load_failure` record
     counts as present; it gives no decision inputs, so the checkpoint fails
     every condition (memo section 6), and decision.json lists it under
-    `inputs.load_failed`.
+    `inputs.load_failed`. Each measured checkpoint must have read the same
+    instrument record per decision benchmark as `covariates` holds now.
 
     Args:
         results_dir: Root directory of the results.
@@ -1277,7 +1314,8 @@ def update_decision(
 
     Raises:
         ValueError: The checkpoints were measured with settings other than
-            the pre-registered ones.
+            the pre-registered ones, or a checkpoint was measured with other
+            covariates than `covariates`.
     """
     folder = results_dir / run
     metrics: dict[str, dict[str, Any]] = {}
@@ -1303,6 +1341,14 @@ def update_decision(
     settings = recorded[0] if recorded else Settings().recorded()
     if any(found != settings for found in recorded):
         raise ValueError(f"the checkpoints of {run} differ in their settings")
+    for name, found in measured.items():
+        for bench in phase3_decision.DECISION_BENCHMARKS:
+            stored = found.get("benchmarks", {}).get(bench, {}).get("p1", {})
+            if stored.get("instrument") != covariates[bench]["instrument"]:
+                raise ValueError(
+                    f"{name} was measured with other covariates on {bench}; "
+                    "rerun it"
+                )
     instrument_rho = {
         bench: covariates[bench]["instrument"]["spearman"]
         for bench in phase3_decision.DECISION_BENCHMARKS

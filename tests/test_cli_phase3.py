@@ -81,6 +81,22 @@ def test_the_golden_help_covers_every_existing_command() -> None:
     )
 
 
+def _portable_help(text: str) -> str:
+    # The fixtures were captured on Windows, where default paths print with
+    # a backslash; both separators have one character, so wrapping matches.
+    return text.replace("\\", "/")
+
+
+def test_portable_help_matches_a_windows_fixture_on_posix() -> None:
+    fixture = "  --out OUT    Output directory (default: data\\stimuli).\n"
+    printed = "  --out OUT    Output directory (default: data/stimuli).\n"
+
+    assert _portable_help(fixture) == _portable_help(printed)
+    assert _portable_help(printed) != _portable_help(
+        printed.replace("stimuli", "stimulus")
+    )
+
+
 @pytest.mark.parametrize("command", _EXISTING)
 def test_existing_command_help_is_unchanged(
     command: str, monkeypatch: pytest.MonkeyPatch
@@ -93,7 +109,7 @@ def test_existing_command_help_is_unchanged(
     if command == "fetch":
         assert "--phase3" in text
         text = _without_phase3_option(text)
-    assert text == golden
+    assert _portable_help(text) == _portable_help(golden)
 
 
 def _fetch_result(tmp_path: Path) -> phase3_pipeline.FetchResult:
@@ -365,6 +381,7 @@ def test_phase3_writes_the_json_of_one_checkpoint(
         "--stimuli-root",
         "stim",
     ]
+    monkeypatch.setattr(cli, "_check_device", lambda device: None)
     assert cli.main(argv) == 0
 
     assert calls == [("measure", "b32-openai"), ("decide", "p3-s1")]
@@ -671,13 +688,13 @@ def test_phase3_encoder_reports_an_embedding_failure_as_a_checkpoint_error(
     encoder = _encoder(monkeypatch)
 
     def embed_texts(*args: Any) -> None:
-        raise torch.cuda.OutOfMemoryError("CUDA out of memory")
+        raise RuntimeError("expected scalar type Half but found Float")
 
     monkeypatch.setattr(cli.embed, "embed_texts", embed_texts)
 
     with pytest.raises(
         phase3_pipeline.CheckpointError,
-        match=r"^OutOfMemoryError: CUDA out of memory$",
+        match=r"^RuntimeError: expected scalar type Half but found Float$",
     ):
         encoder.embed_texts(["two dogs"])
 
@@ -699,3 +716,104 @@ def test_phase3_encoder_lets_an_image_input_error_through_unchanged(
     with pytest.raises(ValueError, match="cannot identify image file"):
         encoder.embed_images(images())
     assert encoder.logit_scale() == 50.0
+
+
+def test_phase3_stops_on_an_unusable_device_without_a_record(
+    workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    calls: list[tuple[str, object]] = []
+    _stub_phase3(monkeypatch, calls)
+
+    assert cli.main(["phase3", "--model", "all", "--device", "nodevice"]) == 1
+
+    error = capsys.readouterr().err
+    assert error.startswith(
+        "clipfam phase3: device nodevice is not usable: RuntimeError: "
+    )
+    assert calls == []
+    assert not Path("results/phase3").exists()
+
+
+def test_phase3_lets_a_disk_or_network_error_through_without_a_record(
+    workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    calls: list[tuple[str, object]] = []
+    first = phase3_pipeline.DECISION_MODELS[0]
+    _stub_phase3(monkeypatch, calls, failing=(first,))
+
+    def load(spec: Any, device: str) -> None:
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(cli.models, "load_model", load)
+
+    assert cli.main(["phase3", "--model", "all"]) == 1
+
+    assert capsys.readouterr().err == (
+        "clipfam phase3: No space left on device\n"
+    )
+    assert calls == [("measure", first)]
+    assert not list(Path("results/phase3").glob("*.json"))
+
+
+def test_phase3_lets_a_cuda_out_of_memory_error_through_without_a_record(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[tuple[str, object]] = []
+    _stub_phase3(monkeypatch, calls, failing=("b32-openai",))
+
+    def load(spec: Any, device: str) -> None:
+        raise torch.cuda.OutOfMemoryError("CUDA out of memory")
+
+    monkeypatch.setattr(cli.models, "load_model", load)
+
+    with pytest.raises(torch.cuda.OutOfMemoryError, match="out of memory"):
+        cli.main(["phase3", "--model", "b32-openai"])
+
+    assert not Path("results/phase3/b32-openai.json").exists()
+
+
+def test_phase3_keeps_a_measured_result_when_a_later_load_fails(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[tuple[str, object]] = []
+    _stub_phase3(monkeypatch, calls)
+
+    def measure(encoder: Any, *args: Any, seed: int, **_: Any) -> Any:
+        return {"model": "b32-openai", "seed": seed, "decision_inputs": {}}
+
+    monkeypatch.setattr(phase3_pipeline, "measure_model", measure)
+    assert cli.main(["phase3", "--model", "b32-openai"]) == 0
+    path = Path("results/phase3/b32-openai.json")
+    kept = path.read_bytes()
+    _stub_phase3(monkeypatch, calls, failing=("b32-openai",))
+
+    with pytest.raises(RuntimeError, match=r"^size mismatch in b32-openai$"):
+        cli.main(["phase3", "--model", "b32-openai"])
+
+    assert path.read_bytes() == kept
+
+
+def test_phase3_records_a_load_failure_beside_a_result_of_another_seed(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[tuple[str, object]] = []
+    _stub_phase3(monkeypatch, calls)
+
+    def measure(encoder: Any, *args: Any, seed: int, **_: Any) -> Any:
+        return {"model": "b32-openai", "seed": seed, "decision_inputs": {}}
+
+    monkeypatch.setattr(phase3_pipeline, "measure_model", measure)
+    argv = ["phase3", "--model", "b32-openai", "--run", "p3-s1"]
+    assert cli.main([*argv, "--seed", "1"]) == 0
+    _stub_phase3(monkeypatch, calls, failing=("b32-openai",))
+
+    assert cli.main([*argv, "--seed", "0"]) == 1
+
+    body = json.loads(Path("results/p3-s1/b32-openai.json").read_text("utf-8"))
+    assert body["metrics"]["load_failed"] == (
+        "RuntimeError: size mismatch in b32-openai"
+    )

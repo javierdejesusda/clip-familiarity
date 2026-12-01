@@ -298,12 +298,21 @@ seeds 1 and 2 their own `--run`: a seed other than 0 with the default
 | `pool_scan` | Scan counts of the `pixmo-val` pool, with its `hash_mismatches` flag count |
 | `decision_inputs` | `p1`, `p2` and `p3`: exactly the inputs of `decide_phase3` |
 
+Before any measurement `phase3` allocates one tensor on `--device`; when
+that fails (for example `--device cuda` without a usable GPU) it stops with
+the error and writes nothing.
+
 A checkpoint whose weights cannot be loaded or embedded does not stop the
 run: its JSON holds only `model`, `seed` and `load_failed`
 ("<ExceptionType>: <message>"), the error is logged, and the next
 checkpoint follows. Once every checkpoint has run, the command exits 1 and
 names the failed ones; a later run that succeeds replaces the record.
-Download failures and analysis errors still stop the run without a record.
+Failures of the machine rather than the checkpoint never become a record
+and stop the run with their own error: download failures, analysis errors,
+any `OSError` (network, disk, cache) and CUDA out-of-memory errors. A
+checkpoint that already has a measured JSON in the same run at the same
+seed keeps it: a later load failure is treated as environmental and stops
+the run with the original error.
 
 Image embeddings are cached per benchmark and the class embeddings of the
 `single` and `ensemble` prompts per benchmark (not the 10 raw texts); the
@@ -318,7 +327,11 @@ checkpoints never count), it applies the pre-registered rule and writes
 decision benchmark and `inputs.load_failed` the checkpoints with a
 `load_failed` record). A `load_failed` record at seed 0 counts as present
 and fails every condition (design section 6); the thresholds stay at 12 of
-18 checkpoints and 5 of 7 lineages. `summary.md` opens with the verdict, then the transfer
+18 checkpoints and 5 of 7 lineages. Each measured checkpoint stores the
+instrument record it read per benchmark (`benchmarks.<bench>.p1.instrument`);
+when that differs from the current covariates on a decision benchmark, the
+decision stops with "<model> was measured with other covariates on
+<bench>; rerun it". `summary.md` opens with the verdict, then the transfer
 and repair verdicts, every listed reason, the sign tests and every failed
 per-checkpoint test. When the detector is not a valid instrument on a
 benchmark, the cause ("instrument invalid, Spearman(det_count, N) = x") is

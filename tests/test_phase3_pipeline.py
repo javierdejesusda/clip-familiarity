@@ -14,6 +14,7 @@ from PIL import Image
 import pyarrow as pa
 from pyarrow import parquet
 import pytest
+import torch
 
 from clipfam import captions
 from clipfam import cli
@@ -853,6 +854,12 @@ def _model_metrics(
     return {
         "seed": seed,
         "settings": phase3_decision.preregistered_settings(),
+        "benchmarks": {
+            bench: {
+                "p1": {"instrument": dict(_INSTRUMENT[bench]["instrument"])}
+            }
+            for bench in benches
+        },
         "decision_inputs": {
             "p1": {bench: dataclasses.asdict(p1) for bench in benches},
             "p2": {
@@ -1194,3 +1201,48 @@ def test_phase3_command_writes_the_verdict_when_a_checkpoint_fails_to_load(
         f"# Run: phase3\n\nDecision: **{body['metrics']['decision']}**\n"
     )
     assert broken in capsys.readouterr().err
+
+
+def test_update_decision_refuses_a_checkpoint_measured_with_other_covariates(
+    tmp_path: pathlib.Path, git_stub: None
+) -> None:
+    names = phase3_pipeline.DECISION_MODELS
+    _write_models(tmp_path, names)
+    metrics = _model_metrics(3)
+    metrics["benchmarks"]["pixmo-test"]["p1"]["instrument"] = {"spearman": 0.7}
+    report.write_step(
+        tmp_path,
+        phase3_pipeline.RUN,
+        names[3],
+        metrics,
+        inputs={},
+        model_spec=None,
+        count_kind=None,
+        seeds={"seed": 0},
+    )
+
+    with pytest.raises(
+        ValueError,
+        match=(
+            f"^{names[3]} was measured with other covariates on pixmo-test; "
+            "rerun it$"
+        ),
+    ):
+        phase3_pipeline.update_decision(
+            tmp_path, phase3_pipeline.RUN, _INSTRUMENT
+        )
+
+    assert not (tmp_path / phase3_pipeline.RUN / "decision.json").exists()
+
+
+def test_checkpoint_errors_let_disk_and_memory_errors_through() -> None:
+    for error in (
+        OSError("No space left on device"),
+        torch.cuda.OutOfMemoryError("CUDA out of memory"),
+    ):
+        with (
+            pytest.raises(type(error)) as caught,
+            phase3_pipeline.checkpoint_errors(),
+        ):
+            raise error
+        assert caught.value is error

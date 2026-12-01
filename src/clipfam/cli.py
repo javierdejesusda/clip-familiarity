@@ -2128,6 +2128,15 @@ def _phase3_spec(name: str) -> models.ModelSpec:
     )
 
 
+def _check_device(device: str) -> None:
+    try:
+        torch.empty(1, device=device)
+    except Exception as error:
+        raise ValueError(
+            f"device {device} is not usable: {type(error).__name__}: {error}"
+        ) from error
+
+
 def _phase3(args: argparse.Namespace) -> None:
     if args.seed != 0 and args.run == phase3_pipeline.RUN:
         raise ValueError(
@@ -2135,6 +2144,7 @@ def _phase3(args: argparse.Namespace) -> None:
             f"--run {phase3_pipeline.RUN}; pass another --run for seed "
             f"{args.seed}"
         )
+    _check_device(args.device)
     names = (
         phase3_pipeline.PHASE3_MODELS if args.model == "all" else (args.model,)
     )
@@ -2159,6 +2169,10 @@ def _phase3(args: argparse.Namespace) -> None:
                 settings=phase3_pipeline.Settings(),
             )
         except phase3_pipeline.CheckpointError as error:
+            if phase3_pipeline.was_measured(
+                args.results_dir, args.run, name, args.seed
+            ):
+                raise (error.__cause__ or error) from None
             _LOG.error("%s could not be loaded or embedded: %s", name, error)
             metrics = phase3_pipeline.load_failure(name, args.seed, error)
             failed.append(name)
