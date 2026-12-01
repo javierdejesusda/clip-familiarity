@@ -423,6 +423,27 @@ class _StubDetector:
         return results
 
 
+def _add_paiss_columns(path: pathlib.Path, rows: list[tuple[int, str]]) -> None:
+    """Appends the CountBenchQA caption and count columns to a mirror shard.
+
+    The countbench robustness block reads the Paiss caption `text` and the
+    count `number`; every existing column keeps its rows and values.
+    """
+    table = parquet.read_table(path)
+    table = table.append_column(
+        "text",
+        pa.array(
+            [
+                f"A photo of {captions.number_word(count)} {noun}."
+                for count, noun in rows
+            ]
+        ),
+    ).append_column(
+        "number", pa.array([count for count, _ in rows], pa.int64())
+    )
+    parquet.write_table(table, path, row_group_size=2)
+
+
 def _bench(
     tmp_path: pathlib.Path, key: str, rows: list[tuple[int, str]]
 ) -> phase3_pipeline.Benchmark:
@@ -431,6 +452,8 @@ def _bench(
         data = _png(count, index)
         mirror_rows.append((data, _sha(data), count, label))
     path = _mirror(tmp_path / f"{key}.parquet", mirror_rows)
+    if key == "countbench":
+        _add_paiss_columns(path, rows)
     scan = dataclasses.replace(
         realbench.scan_pixmo([path], "pixmo-test"),
         benchmark=key,
@@ -566,7 +589,14 @@ def test_measure_model_adds_confounds_and_scale_beside_unchanged_keys(
         settings=_SMALL,
     )
 
-    assert set(result) == {*_EXISTING_KEYS, "confounds", "scale"}
+    assert set(result) == {
+        *_EXISTING_KEYS,
+        "methods",
+        "transductive",
+        "countbench_robustness",
+        "confounds",
+        "scale",
+    }
     fingerprint = _fingerprint(result)
     expected = dict(_BASE_FINGERPRINT)
     for key in ("float_sum", "float_abs_sum", "float_weighted_sum"):
