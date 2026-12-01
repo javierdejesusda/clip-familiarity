@@ -29,12 +29,14 @@ from pyarrow import parquet
 import torch
 
 from clipfam import captions
+from clipfam import captions_wide
 from clipfam import countbench as countbench_data
 from clipfam import covariates
 from clipfam import dotarrays
 from clipfam import fetch
 from clipfam import phase3_methods
 from clipfam import phase3_registry
+from clipfam import phase3_scale_confounds
 from clipfam import phase3_transductive
 from clipfam import realbench
 from clipfam import report
@@ -943,7 +945,11 @@ def _p2(
     pool: _Data,
     settings: Settings,
     seed: int,
-) -> tuple[dict[str, phase3_decision.P2Result], dict[str, object]]:
+) -> tuple[
+    dict[str, phase3_decision.P2Result],
+    dict[str, object],
+    dict[str, npt.NDArray[Any]],
+]:
     debiased = axiscount.pool_debiased_scores(
         data.ensemble,
         axiscount.pool_column_means(pool.ensemble, pool.counts, data.counts),
@@ -973,8 +979,10 @@ def _p2(
 
     results = {}
     rungs: dict[str, object] = {}
+    found: dict[str, npt.NDArray[Any]] = dict(baselines)
     for rung, values in log2_counts.items():
         predictions = _fused(data, values)
+        found[f"axiscount_nt_{rung}"] = predictions
         fused_errors = axiscount.absolute_errors(predictions, data.n)
         fused_hits = axiscount.hits(predictions, data.n)
         differences = {
@@ -1011,7 +1019,7 @@ def _p2(
             "top1_diff_b2": dataclasses.asdict(top1),
             "perm_mae_q05": null.mae_q05,
         }
-    return results, {
+    detail = {
         "baselines": {
             name: dataclasses.asdict(
                 axiscount.counting_metrics(predictions, data.n)
@@ -1020,17 +1028,52 @@ def _p2(
         },
         "rungs": rungs,
     }
+    return results, detail, found
+
+
+def _confounds(
+    data: _Data,
+    score: _arrays.FloatArray,
+    found: Mapping[str, Any],
+    predictions: Mapping[str, npt.NDArray[Any]],
+    settings: Settings,
+    seed: int,
+) -> dict[str, object]:
+    overlap = sensitivity.overlaps_object_noun(data.category)
+    return {
+        **phase3_scale_confounds.confound_analyses(
+            score,
+            data.n,
+            data.category,
+            data.image_ids,
+            columns=_covariate_columns(found, data, phase3_decision.DET_SCORE),
+            predictions=predictions,
+            n_resamples=settings.null_samples,
+            seed=seed,
+        ),
+        "noun_overlap": {
+            "object_noun": dataclasses.asdict(_within(score, data, overlap)),
+            "other": dataclasses.asdict(_within(score, data, ~overlap)),
+        },
+    }
 
 
 def _synthetic(
     encoder: Encoder, text: _TextSide, settings: Settings, seed: int
-) -> tuple[dict[str, object], sensitivity.SeedAggregation, number.Images]:
+) -> tuple[
+    dict[str, object],
+    sensitivity.SeedAggregation,
+    number.Images,
+    dict[int, number.Images],
+]:
     rho: dict[int, float | None] = {}
     bands: dict[int, tuple[float | None, ...]] = {}
     found: dict[str, object] = {}
     primaries: dict[int, number.Images] = {}
+    stimuli: dict[int, number.Images] = {}
     for stimulus_seed in phase3_decision.SEEDS:
         images = encoder.stimuli(stimulus_seed)
+        stimuli[stimulus_seed] = images
         primary = images.subset(images.n <= _PRIMARY_MAX_N)
         primaries[stimulus_seed] = primary
 
@@ -1070,7 +1113,33 @@ def _synthetic(
         min_rho=phase3_decision.MIN_RHO,
         seed_range_max=phase3_decision.SEED_RANGE_MAX,
     )
-    return found, aggregation, primaries[0]
+    return found, aggregation, primaries[0], stimuli
+
+
+def _scale(
+    encoder: Encoder,
+    direction: _arrays.FloatArray,
+    stimuli: Mapping[int, number.Images],
+    settings: Settings,
+    seed: int,
+) -> dict[str, object]:
+    wide = captions_wide.wide_count_captions()
+    raw, _ = encoder.captions(tuple(caption.text for caption in wide))
+    # Token counts of the numerals alone, not of the whole captions.
+    numerals = tuple(dict.fromkeys(caption.numeral for caption in wide))
+    _, tokens = encoder.captions(numerals)
+    return {
+        **phase3_scale_confounds.caption_scale(
+            raw,
+            wide,
+            dict(zip(numerals, (int(value) for value in tokens), strict=True)),
+            n_resamples=settings.bootstrap,
+            seed=seed,
+        ),
+        "image": phase3_scale_confounds.image_controls(
+            stimuli, direction, n_resamples=settings.bootstrap, seed=seed
+        ),
+    }
 
 
 def measure_model(
@@ -1102,8 +1171,10 @@ def measure_model(
         the scan summary of the POOL benchmark under "pool_scan" (with its
         hash mismatch count), the transductive tier per evaluated benchmark
         under "transductive", the exploratory CountBenchQA re-evaluation
-        under "countbench_robustness", and the decision inputs (P1Result,
-        P2Result and P3Result as dicts).
+        under "countbench_robustness", the decision inputs (P1Result,
+        P2Result and P3Result as dicts), R3 analyses 3 to 5 and the
+        noun-overlap split per evaluated benchmark under "confounds", and the
+        R5 scale with its controls (a) and (b) under "scale".
 
     Raises:
         ValueError: A benchmark image is absent, or covariates are missing
@@ -1119,7 +1190,9 @@ def measure_model(
     data = {
         key: _benchmark_data(encoder, benchmarks[key]) for key in BENCHMARKS
     }
-    synthetic, aggregation, primary = _synthetic(encoder, text, settings, seed)
+    synthetic, aggregation, primary, stimuli = _synthetic(
+        encoder, text, settings, seed
+    )
     pool = data[POOL]
     pool_p = pool.x @ split.w
     draws = axiscount.kshot_draws(
@@ -1141,6 +1214,7 @@ def measure_model(
     ]
     details: dict[str, object] = {}
     methods: dict[str, object] = {}
+    confound_blocks: dict[str, object] = {}
     p1: dict[str, dict[str, object]] = {}
     p2: dict[str, dict[str, object]] = {
         rung: {} for rung in phase3_decision.RUNGS
@@ -1157,7 +1231,9 @@ def measure_model(
         }
         log2_counts["R3"] = np.stack([item.log2_counts(p) for item in kshot])
         p1_result, p1_detail = _p1(bench, text, covariates[key], settings, seed)
-        p2_results, p2_detail = _p2(bench, log2_counts, pool, settings, seed)
+        p2_results, p2_detail, predictions = _p2(
+            bench, log2_counts, pool, settings, seed
+        )
         methods[key] = phase3_methods.benchmark_methods(
             bench,
             pool,
@@ -1167,6 +1243,9 @@ def measure_model(
             n_draws=settings.kshot_draws,
             n_resamples=settings.bootstrap,
             seed=seed,
+        )
+        confound_blocks[key] = _confounds(
+            bench, p, covariates[key], predictions, settings, seed
         )
         details[key] = {
             "scan": benchmarks[key].scan.summary(),
@@ -1246,6 +1325,8 @@ def measure_model(
             "p2": p2,
             "p3": dataclasses.asdict(p3),
         },
+        "confounds": confound_blocks,
+        "scale": _scale(encoder, split.w, stimuli, settings, seed),
     }
 
 
