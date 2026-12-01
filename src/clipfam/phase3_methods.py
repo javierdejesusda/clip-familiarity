@@ -93,9 +93,14 @@ def benchmark_priors(
         Normalized priors over K, keyed by prior name.
     """
     grid = tuple(int(count) for count in counts)
-    if grid == axiscount.PRIOR_SHIFT_COUNTS:
+    if _shift_range(grid):
         return axiscount.shift_priors()
     return {"tally": own_prior(n, grid), "uniform": uniform_prior(grid)}
+
+
+def _shift_range(counts: Iterable[int]) -> bool:
+    grid = tuple(int(count) for count in counts)
+    return grid == axiscount.PRIOR_SHIFT_COUNTS
 
 
 def constant_counts(n: npt.ArrayLike) -> dict[str, int]:
@@ -301,8 +306,11 @@ def benchmark_methods(
     fit once on the full pool. A k above the smallest per-count pool size
     is reported as None (never on the 501-image pool, where every count has
     at least 54 images). Every metric row has the prior-weighted MAE under
-    benchmark_priors (S3); the prior-aware tier and the constant references
-    use the benchmark's own count distribution (memo 4.1, 4.5).
+    benchmark_priors (S3), except the prior-aware tier and the constant
+    references: they are built from the benchmark's own count distribution
+    (memo 4.1, 4.5) and are scored only under it, so their `prior_mae` is
+    empty on 2..10 and holds `tally` (the own distribution, A9) on 1..10.
+    The prior-aware tier uses the ensemble scores as s_base.
 
     Args:
         bench: The evaluated benchmark.
@@ -327,8 +335,13 @@ def benchmark_methods(
     projections = np.asarray(p, dtype=np.float64)
     pool_projections = np.asarray(pool_p, dtype=np.float64)
 
+    own_only = {} if _shift_range(counts) else {"tally": priors["tally"]}
+
     def row(predictions: npt.ArrayLike) -> dict[str, object]:
         return metrics(predictions, n, counts, priors)
+
+    def own_row(predictions: npt.ArrayLike) -> dict[str, object]:
+        return metrics(predictions, n, counts, own_only)
 
     smallest = min(int(np.sum(pool.n == count)) for count in pool.counts)
     fits: dict[str, _Fits | None] = {}
@@ -369,7 +382,7 @@ def benchmark_methods(
         "priors": {name: prior.tolist() for name, prior in priors.items()},
         "own_prior": own.tolist(),
         "references": {
-            name: {"count": value, **row(np.full(len(n), value))}
+            name: {"count": value, **own_row(np.full(len(n), value))}
             for name, value in constant_counts(n).items()
         },
         "baselines": {
@@ -397,7 +410,7 @@ def benchmark_methods(
             )
         ),
         "prior_aware": _prior_aware(
-            bench, own, projections, calibrations, primary, row
+            bench, own, projections, calibrations, primary, own_row
         ),
         "sample_efficiency": _sample_efficiency(
             bench, fits, n_resamples=n_resamples, seed=seed

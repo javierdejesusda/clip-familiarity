@@ -359,12 +359,20 @@ stream, so k = 4 repeats the decision's draws) and on all pool images
 distribution (`prior_aware`, R0, R1 and R3). `pixmo-test` and `countbench`
 are scored under the four priors `uniform`, `small_heavy`, `large_heavy`
 and `tally`; `tallyqa-simple` under its own distribution (key `tally`) and
-`uniform`. A k-shot prediction's error is averaged over draws per item.
-`sample_efficiency` gives, per k, the paired image-level interval of the
-MAE of `axiscount_nt` (and of `axis_only`) at R3 minus that of the probe,
-and `label_efficient` when every interval at k = 1, 2 and 4 lies below 0
-(secondary S1). A k that the pool cannot supply is `null`; on the
-501-image pool every k is available.
+`uniform`. These priors apply to the `baselines`, `rungs`, `kshot` and
+`logistic_probe` rows. The `references` and `prior_aware` rows are built
+from the benchmark's own count distribution and are scored only under it:
+their `prior_mae` is empty on `pixmo-test` and `countbench` and holds only
+`tally` (its own distribution) on `tallyqa-simple`. The prior-aware tier
+uses the ensemble scores as `s_base`. A k-shot prediction's error is
+averaged over draws per item. `sample_efficiency` gives, per k, the paired
+image-level interval of the MAE of `axiscount_nt` (and of `axis_only`) at
+R3 minus that of the probe, and `label_efficient` when every interval at
+k = 1, 2 and 4 lies below 0. That flag is one checkpoint's input to the S1
+label; the label itself ("axis more label-efficient": 12 of 18 checkpoints
+on both decision benchmarks) is computed across checkpoints in a later
+unit, and `countbench` is development only. A k that the pool cannot supply
+is `null`; on the 501-image pool every k is available.
 
 ## Storage and time
 

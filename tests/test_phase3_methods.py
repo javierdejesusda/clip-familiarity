@@ -214,15 +214,20 @@ def _methods(planted: dict[str, Any], **kwargs: Any) -> dict[str, Any]:
     )
 
 
-def _metric_rows(block: dict[str, Any]) -> list[dict[str, Any]]:
-    """Every metric row of a methods block."""
-    rows = [*block["references"].values(), *block["baselines"].values()]
+def _shifted_rows(block: dict[str, Any]) -> list[dict[str, Any]]:
+    """The metric rows scored under every prior of the benchmark."""
+    rows = [*block["baselines"].values()]
     for rung in block["rungs"].values():
         rows.extend(rung.values())
     for entry in block["kshot"].values():
         rows.extend(entry.values())
     rows.append(block["logistic_probe"])
-    rows.append(block["prior_aware"]["zs_prior"])
+    return rows
+
+
+def _own_prior_rows(block: dict[str, Any]) -> list[dict[str, Any]]:
+    """The rows built from the benchmark's own count distribution."""
+    rows = [*block["references"].values(), block["prior_aware"]["zs_prior"]]
     for name in ("axis_prior", "poe_prior"):
         rows.extend(block["prior_aware"][name].values())
     return rows
@@ -412,10 +417,24 @@ def test_tallyqa_range_is_scored_under_its_own_sample_and_uniform() -> None:
     block = _methods(_planted(counts=tuple(range(1, 11)), n=n))
 
     assert set(block["priors"]) == {"tally", "uniform"}
-    for row in _metric_rows(block):
+    for row in _shifted_rows(block):
         assert set(row["prior_mae"]) == {"tally", "uniform"}
         assert row["prior_mae"]["tally"] == pytest.approx(row["mae"])
         assert row["prior_mae"]["uniform"] == pytest.approx(row["macro_mae"])
+
+
+def test_own_prior_rows_are_scored_only_under_the_own_prior() -> None:
+    uniform_range = _methods(_planted())
+    rng = np.random.default_rng(1)
+    n = rng.choice(np.arange(1, 11), size=60, p=[0.4] + [0.6 / 9] * 9)
+    n[:10] = np.arange(1, 11)
+    tally_range = _methods(_planted(counts=tuple(range(1, 11)), n=n))
+
+    for row in _own_prior_rows(uniform_range):
+        assert row["prior_mae"] == {}
+    for row in _own_prior_rows(tally_range):
+        assert set(row["prior_mae"]) == {"tally"}
+        assert row["prior_mae"]["tally"] == pytest.approx(row["mae"])
 
 
 def test_paiss_context_rows_are_the_published_numbers_never_compared() -> None:
