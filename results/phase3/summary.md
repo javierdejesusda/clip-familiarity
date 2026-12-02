@@ -1,0 +1,537 @@
+# Run: phase3
+
+Decision: **kill**
+
+Transfer: not_replicated. Repair: none.
+
+- P1_pixmo-test_instrument: instrument invalid, Spearman(det_count, N) = 0.366 (minimum 0.50); T4 is not assessable on pixmo-test and counts as not passed.
+- P1_pixmo-test_count: 0 of 18 checkpoints pass across 0 of 7 lineages (minimum 12 checkpoints, 5 lineages). Failing: T4 not assessable (instrument invalid, Spearman(det_count, N) = 0.366) in 18 (b32-openai, b16-openai, l14-openai, b32-laion400m-e32, b32-400m-3b, b32-400m-13b, b32-400m-34b, b16-laion400m-e32, l14-laion400m-e32, siglip-b16-webli, siglip2-b16-webli, siglip2-l16-256-webli, metaclip-b16-fullcc, metaclip-l14-fullcc, dfn-b16-dfn2b, dfn-l14-dfn2b, eva02-b16-merged2b, eva02-l14-merged2b).
+- P1_tallyqa-simple_instrument: instrument invalid, Spearman(det_count, N) = 0.434 (minimum 0.50); T4 is not assessable on tallyqa-simple and counts as not passed.
+- P1_tallyqa-simple_count: 0 of 18 checkpoints pass across 0 of 7 lineages (minimum 12 checkpoints, 5 lineages). Failing: T1 fails in 18 (b32-openai, b16-openai, l14-openai, b32-laion400m-e32, b32-400m-3b, b32-400m-13b, b32-400m-34b, b16-laion400m-e32, l14-laion400m-e32, siglip-b16-webli, siglip2-b16-webli, siglip2-l16-256-webli, metaclip-b16-fullcc, metaclip-l14-fullcc, dfn-b16-dfn2b, dfn-l14-dfn2b, eva02-b16-merged2b, eva02-l14-merged2b); T2 fails in 18 (b32-openai, b16-openai, l14-openai, b32-laion400m-e32, b32-400m-3b, b32-400m-13b, b32-400m-34b, b16-laion400m-e32, l14-laion400m-e32, siglip-b16-webli, siglip2-b16-webli, siglip2-l16-256-webli, metaclip-b16-fullcc, metaclip-l14-fullcc, dfn-b16-dfn2b, dfn-l14-dfn2b, eva02-b16-merged2b, eva02-l14-merged2b); T3 fails in 2 (eva02-b16-merged2b, eva02-l14-merged2b); T4 not assessable (instrument invalid, Spearman(det_count, N) = 0.434) in 18 (b32-openai, b16-openai, l14-openai, b32-laion400m-e32, b32-400m-3b, b32-400m-13b, b32-400m-34b, b16-laion400m-e32, l14-laion400m-e32, siglip-b16-webli, siglip2-b16-webli, siglip2-l16-256-webli, metaclip-b16-fullcc, metaclip-l14-fullcc, dfn-b16-dfn2b, dfn-l14-dfn2b, eva02-b16-merged2b, eva02-l14-merged2b).
+- P1_tallyqa-simple_reml: random-intercept mu = -0.385 (se 0.031, 18 checkpoints, 7 lineages, df 6), one-sided p for mu > 0 = 1, for y = rho_wc - max null q95 (must be below 0.05).
+- P2_R0_pixmo-test_count: 0 of 18 checkpoints pass across 0 of 7 lineages (minimum 12 checkpoints, 5 lineages). Failing: C1 fails in 18 (b32-openai, b16-openai, l14-openai, b32-laion400m-e32, b32-400m-3b, b32-400m-13b, b32-400m-34b, b16-laion400m-e32, l14-laion400m-e32, siglip-b16-webli, siglip2-b16-webli, siglip2-l16-256-webli, metaclip-b16-fullcc, metaclip-l14-fullcc, dfn-b16-dfn2b, dfn-l14-dfn2b, eva02-b16-merged2b, eva02-l14-merged2b); C3 fails in 11 (l14-openai, b32-laion400m-e32, b16-laion400m-e32, l14-laion400m-e32, siglip-b16-webli, siglip2-b16-webli, siglip2-l16-256-webli, dfn-b16-dfn2b, dfn-l14-dfn2b, eva02-b16-merged2b, eva02-l14-merged2b).
+- P2_R0_tallyqa-simple_count: 0 of 18 checkpoints pass across 0 of 7 lineages (minimum 12 checkpoints, 5 lineages). Failing: C1 fails in 18 (b32-openai, b16-openai, l14-openai, b32-laion400m-e32, b32-400m-3b, b32-400m-13b, b32-400m-34b, b16-laion400m-e32, l14-laion400m-e32, siglip-b16-webli, siglip2-b16-webli, siglip2-l16-256-webli, metaclip-b16-fullcc, metaclip-l14-fullcc, dfn-b16-dfn2b, dfn-l14-dfn2b, eva02-b16-merged2b, eva02-l14-merged2b); C2 fails in 18 (b32-openai, b16-openai, l14-openai, b32-laion400m-e32, b32-400m-3b, b32-400m-13b, b32-400m-34b, b16-laion400m-e32, l14-laion400m-e32, siglip-b16-webli, siglip2-b16-webli, siglip2-l16-256-webli, metaclip-b16-fullcc, metaclip-l14-fullcc, dfn-b16-dfn2b, dfn-l14-dfn2b, eva02-b16-merged2b, eva02-l14-merged2b); C3 fails in 18 (b32-openai, b16-openai, l14-openai, b32-laion400m-e32, b32-400m-3b, b32-400m-13b, b32-400m-34b, b16-laion400m-e32, l14-laion400m-e32, siglip-b16-webli, siglip2-b16-webli, siglip2-l16-256-webli, metaclip-b16-fullcc, metaclip-l14-fullcc, dfn-b16-dfn2b, dfn-l14-dfn2b, eva02-b16-merged2b, eva02-l14-merged2b).
+- P2_R0_holm: one-sided random-intercept p for mu < 0 on y = MAE(F) - MAE(B2): pixmo-test 18 checkpoints, 7 lineages, df 6: p = 0.993; tallyqa-simple 18 checkpoints, 7 lineages, df 6: p = 1; rung p = 1, Holm-adjusted over 4 rungs = 1 (must be below 0.05).
+- P2_R1_pixmo-test_count: 8 of 18 checkpoints pass across 6 of 7 lineages (minimum 12 checkpoints, 5 lineages). Failing: C1 fails in 10 (b32-openai, b32-400m-3b, b32-400m-13b, b32-400m-34b, b16-laion400m-e32, l14-laion400m-e32, siglip-b16-webli, siglip2-l16-256-webli, dfn-l14-dfn2b, eva02-l14-merged2b); C3 fails in 2 (b32-openai, b32-400m-34b).
+- P2_R1_tallyqa-simple_count: 0 of 18 checkpoints pass across 0 of 7 lineages (minimum 12 checkpoints, 5 lineages). Failing: C1 fails in 18 (b32-openai, b16-openai, l14-openai, b32-laion400m-e32, b32-400m-3b, b32-400m-13b, b32-400m-34b, b16-laion400m-e32, l14-laion400m-e32, siglip-b16-webli, siglip2-b16-webli, siglip2-l16-256-webli, metaclip-b16-fullcc, metaclip-l14-fullcc, dfn-b16-dfn2b, dfn-l14-dfn2b, eva02-b16-merged2b, eva02-l14-merged2b); C2 fails in 18 (b32-openai, b16-openai, l14-openai, b32-laion400m-e32, b32-400m-3b, b32-400m-13b, b32-400m-34b, b16-laion400m-e32, l14-laion400m-e32, siglip-b16-webli, siglip2-b16-webli, siglip2-l16-256-webli, metaclip-b16-fullcc, metaclip-l14-fullcc, dfn-b16-dfn2b, dfn-l14-dfn2b, eva02-b16-merged2b, eva02-l14-merged2b); C3 fails in 18 (b32-openai, b16-openai, l14-openai, b32-laion400m-e32, b32-400m-3b, b32-400m-13b, b32-400m-34b, b16-laion400m-e32, l14-laion400m-e32, siglip-b16-webli, siglip2-b16-webli, siglip2-l16-256-webli, metaclip-b16-fullcc, metaclip-l14-fullcc, dfn-b16-dfn2b, dfn-l14-dfn2b, eva02-b16-merged2b, eva02-l14-merged2b).
+- P2_R1_holm: one-sided random-intercept p for mu < 0 on y = MAE(F) - MAE(B2): pixmo-test 18 checkpoints, 7 lineages, df 6: p = 0.00162; tallyqa-simple 18 checkpoints, 7 lineages, df 6: p = 0.997; rung p = 0.997, Holm-adjusted over 4 rungs = 1 (must be below 0.05).
+- P2_R2_tallyqa-simple_count: 0 of 18 checkpoints pass across 0 of 7 lineages (minimum 12 checkpoints, 5 lineages). Failing: C1 fails in 18 (b32-openai, b16-openai, l14-openai, b32-laion400m-e32, b32-400m-3b, b32-400m-13b, b32-400m-34b, b16-laion400m-e32, l14-laion400m-e32, siglip-b16-webli, siglip2-b16-webli, siglip2-l16-256-webli, metaclip-b16-fullcc, metaclip-l14-fullcc, dfn-b16-dfn2b, dfn-l14-dfn2b, eva02-b16-merged2b, eva02-l14-merged2b); C2 fails in 18 (b32-openai, b16-openai, l14-openai, b32-laion400m-e32, b32-400m-3b, b32-400m-13b, b32-400m-34b, b16-laion400m-e32, l14-laion400m-e32, siglip-b16-webli, siglip2-b16-webli, siglip2-l16-256-webli, metaclip-b16-fullcc, metaclip-l14-fullcc, dfn-b16-dfn2b, dfn-l14-dfn2b, eva02-b16-merged2b, eva02-l14-merged2b); C3 fails in 18 (b32-openai, b16-openai, l14-openai, b32-laion400m-e32, b32-400m-3b, b32-400m-13b, b32-400m-34b, b16-laion400m-e32, l14-laion400m-e32, siglip-b16-webli, siglip2-b16-webli, siglip2-l16-256-webli, metaclip-b16-fullcc, metaclip-l14-fullcc, dfn-b16-dfn2b, dfn-l14-dfn2b, eva02-b16-merged2b, eva02-l14-merged2b).
+- P2_R2_holm: one-sided random-intercept p for mu < 0 on y = MAE(F) - MAE(B2): pixmo-test 18 checkpoints, 7 lineages, df 6: p = 1.86e-05; tallyqa-simple 18 checkpoints, 7 lineages, df 6: p = 1; rung p = 1, Holm-adjusted over 4 rungs = 1 (must be below 0.05).
+- P2_R3_pixmo-test_count: 9 of 18 checkpoints pass across 6 of 7 lineages (minimum 12 checkpoints, 5 lineages). Failing: C1 fails in 2 (b32-openai, b32-400m-13b); C3 fails in 9 (b32-openai, l14-openai, b32-laion400m-e32, b32-400m-13b, b32-400m-34b, b16-laion400m-e32, metaclip-l14-fullcc, eva02-b16-merged2b, eva02-l14-merged2b).
+- P2_R3_tallyqa-simple_count: 0 of 18 checkpoints pass across 0 of 7 lineages (minimum 12 checkpoints, 5 lineages). Failing: C1 fails in 18 (b32-openai, b16-openai, l14-openai, b32-laion400m-e32, b32-400m-3b, b32-400m-13b, b32-400m-34b, b16-laion400m-e32, l14-laion400m-e32, siglip-b16-webli, siglip2-b16-webli, siglip2-l16-256-webli, metaclip-b16-fullcc, metaclip-l14-fullcc, dfn-b16-dfn2b, dfn-l14-dfn2b, eva02-b16-merged2b, eva02-l14-merged2b); C2 fails in 18 (b32-openai, b16-openai, l14-openai, b32-laion400m-e32, b32-400m-3b, b32-400m-13b, b32-400m-34b, b16-laion400m-e32, l14-laion400m-e32, siglip-b16-webli, siglip2-b16-webli, siglip2-l16-256-webli, metaclip-b16-fullcc, metaclip-l14-fullcc, dfn-b16-dfn2b, dfn-l14-dfn2b, eva02-b16-merged2b, eva02-l14-merged2b); C3 fails in 18 (b32-openai, b16-openai, l14-openai, b32-laion400m-e32, b32-400m-3b, b32-400m-13b, b32-400m-34b, b16-laion400m-e32, l14-laion400m-e32, siglip-b16-webli, siglip2-b16-webli, siglip2-l16-256-webli, metaclip-b16-fullcc, metaclip-l14-fullcc, dfn-b16-dfn2b, dfn-l14-dfn2b, eva02-b16-merged2b, eva02-l14-merged2b).
+- P2_R3_holm: one-sided random-intercept p for mu < 0 on y = MAE(F) - MAE(B2): pixmo-test 18 checkpoints, 7 lineages, df 6: p = 1.67e-05; tallyqa-simple 18 checkpoints, 7 lineages, df 6: p = 1; rung p = 1, Holm-adjusted over 4 rungs = 1 (must be below 0.05).
+
+Sign tests on lineage medians (reported, not decisive):
+
+- P1_pixmo-test: 7 of 7 lineage medians above 0, one-sided p = 0.00781.
+- P1_tallyqa-simple: 0 of 7 lineage medians above 0, one-sided p = 1.
+- P2_R0_pixmo-test: 1 of 7 lineage medians below 0, one-sided p = 0.992.
+- P2_R0_tallyqa-simple: 0 of 7 lineage medians below 0, one-sided p = 1.
+- P2_R1_pixmo-test: 7 of 7 lineage medians below 0, one-sided p = 0.00781.
+- P2_R1_tallyqa-simple: 0 of 7 lineage medians below 0, one-sided p = 1.
+- P2_R2_pixmo-test: 7 of 7 lineage medians below 0, one-sided p = 0.00781.
+- P2_R2_tallyqa-simple: 0 of 7 lineage medians below 0, one-sided p = 1.
+- P2_R3_pixmo-test: 7 of 7 lineage medians below 0, one-sided p = 0.00781.
+- P2_R3_tallyqa-simple: 0 of 7 lineage medians below 0, one-sided p = 1.
+
+Failed conditions per checkpoint:
+
+- b32-openai: pixmo-test T4: not assessable, instrument invalid, Spearman(det_count, N) = 0.366.
+- b32-openai: tallyqa-simple T1: rho_wc = 0.091 is below 0.30.
+- b32-openai: tallyqa-simple T2: |rho_wc| = 0.091 is not above the random q95 0.111; |rho_wc| = 0.091 is not above the permuted_text q95 0.284; |rho_wc| = 0.091 is not above the covariance_matched q95 0.230.
+- b32-openai: tallyqa-simple T4: not assessable, instrument invalid, Spearman(det_count, N) = 0.434.
+- b32-openai: R0 pixmo-test C1: upper bound of MAE(F) - MAE(B2) is 0.071, not below 0.
+- b32-openai: R0 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 0.229, not below 0.
+- b32-openai: R0 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 0.705, not below 0.
+- b32-openai: R0 tallyqa-simple C2: MAE = 2.235 is not below perm_mae_q05 = 2.138.
+- b32-openai: R0 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.286, below 0.
+- b32-openai: R1 pixmo-test C1: upper bound of MAE(F) - MAE(B1) is 0.108, not below 0.
+- b32-openai: R1 pixmo-test C1: upper bound of MAE(F) - MAE(B2) is 0.200, not below 0.
+- b32-openai: R1 pixmo-test C3: upper bound of top1(F) - top1(B2) is -0.017, below 0.
+- b32-openai: R1 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 0.089, not below 0.
+- b32-openai: R1 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 0.564, not below 0.
+- b32-openai: R1 tallyqa-simple C2: MAE = 2.094 is not below perm_mae_q05 = 1.942.
+- b32-openai: R1 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.203, below 0.
+- b32-openai: R2 pixmo-test C1: upper bound of MAE(F) - MAE(B1) is 0.043, not below 0.
+- b32-openai: R2 pixmo-test C1: upper bound of MAE(F) - MAE(B2) is 0.125, not below 0.
+- b32-openai: R2 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 0.110, not below 0.
+- b32-openai: R2 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 0.582, not below 0.
+- b32-openai: R2 tallyqa-simple C1: upper bound of MAE(F) - MAE(B4) is 1.056, not below 0.
+- b32-openai: R2 tallyqa-simple C2: MAE = 2.115 is not below perm_mae_q05 = 1.993.
+- b32-openai: R2 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.255, below 0.
+- b32-openai: R3 pixmo-test C1: upper bound of MAE(F) - MAE(B2) is 0.086, not below 0.
+- b32-openai: R3 pixmo-test C3: upper bound of top1(F) - top1(B2) is -0.010, below 0.
+- b32-openai: R3 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 0.433, not below 0.
+- b32-openai: R3 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 0.909, not below 0.
+- b32-openai: R3 tallyqa-simple C2: MAE = 2.438 is not below perm_mae_q05 = 2.346.
+- b32-openai: R3 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.294, below 0.
+- b16-openai: pixmo-test T4: not assessable, instrument invalid, Spearman(det_count, N) = 0.366.
+- b16-openai: tallyqa-simple T1: rho_wc = 0.013 is below 0.30.
+- b16-openai: tallyqa-simple T2: |rho_wc| = 0.013 is not above the random q95 0.120; |rho_wc| = 0.013 is not above the permuted_text q95 0.290; |rho_wc| = 0.013 is not above the covariance_matched q95 0.240.
+- b16-openai: tallyqa-simple T4: not assessable, instrument invalid, Spearman(det_count, N) = 0.434.
+- b16-openai: R0 pixmo-test C1: upper bound of MAE(F) - MAE(B1) is 0.121, not below 0.
+- b16-openai: R0 pixmo-test C1: upper bound of MAE(F) - MAE(B2) is 0.106, not below 0.
+- b16-openai: R0 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 0.515, not below 0.
+- b16-openai: R0 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 0.825, not below 0.
+- b16-openai: R0 tallyqa-simple C2: MAE = 2.176 is not below perm_mae_q05 = 2.095.
+- b16-openai: R0 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.325, below 0.
+- b16-openai: R1 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 0.262, not below 0.
+- b16-openai: R1 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 0.573, not below 0.
+- b16-openai: R1 tallyqa-simple C2: MAE = 1.923 is not below perm_mae_q05 = 1.746.
+- b16-openai: R1 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.157, below 0.
+- b16-openai: R2 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 0.680, not below 0.
+- b16-openai: R2 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 0.991, not below 0.
+- b16-openai: R2 tallyqa-simple C1: upper bound of MAE(F) - MAE(B4) is 1.353, not below 0.
+- b16-openai: R2 tallyqa-simple C2: MAE = 2.339 is not below perm_mae_q05 = 2.173.
+- b16-openai: R2 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.303, below 0.
+- b16-openai: R3 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 1.034, not below 0.
+- b16-openai: R3 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 1.345, not below 0.
+- b16-openai: R3 tallyqa-simple C2: MAE = 2.692 is not below perm_mae_q05 = 2.601.
+- b16-openai: R3 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.344, below 0.
+- l14-openai: pixmo-test T4: not assessable, instrument invalid, Spearman(det_count, N) = 0.366.
+- l14-openai: tallyqa-simple T1: rho_wc = 0.017 is below 0.30.
+- l14-openai: tallyqa-simple T2: |rho_wc| = 0.017 is not above the random q95 0.117; |rho_wc| = 0.017 is not above the permuted_text q95 0.282; |rho_wc| = 0.017 is not above the covariance_matched q95 0.232.
+- l14-openai: tallyqa-simple T4: not assessable, instrument invalid, Spearman(det_count, N) = 0.434.
+- l14-openai: R0 pixmo-test C1: upper bound of MAE(F) - MAE(B1) is 0.261, not below 0.
+- l14-openai: R0 pixmo-test C1: upper bound of MAE(F) - MAE(B2) is 0.315, not below 0.
+- l14-openai: R0 pixmo-test C3: upper bound of top1(F) - top1(B2) is -0.013, below 0.
+- l14-openai: R0 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 0.527, not below 0.
+- l14-openai: R0 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 0.677, not below 0.
+- l14-openai: R0 tallyqa-simple C2: MAE = 1.919 is not below perm_mae_q05 = 1.850.
+- l14-openai: R0 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.336, below 0.
+- l14-openai: R1 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 0.591, not below 0.
+- l14-openai: R1 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 0.740, not below 0.
+- l14-openai: R1 tallyqa-simple C2: MAE = 1.982 is not below perm_mae_q05 = 1.826.
+- l14-openai: R1 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.303, below 0.
+- l14-openai: R2 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 0.685, not below 0.
+- l14-openai: R2 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 0.834, not below 0.
+- l14-openai: R2 tallyqa-simple C1: upper bound of MAE(F) - MAE(B4) is 0.840, not below 0.
+- l14-openai: R2 tallyqa-simple C2: MAE = 2.074 is not below perm_mae_q05 = 1.913.
+- l14-openai: R2 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.316, below 0.
+- l14-openai: R3 pixmo-test C3: upper bound of top1(F) - top1(B2) is -0.013, below 0.
+- l14-openai: R3 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 1.006, not below 0.
+- l14-openai: R3 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 1.155, not below 0.
+- l14-openai: R3 tallyqa-simple C2: MAE = 2.394 is not below perm_mae_q05 = 2.299.
+- l14-openai: R3 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.352, below 0.
+- b32-laion400m-e32: pixmo-test T4: not assessable, instrument invalid, Spearman(det_count, N) = 0.366.
+- b32-laion400m-e32: tallyqa-simple T1: rho_wc = -0.025 is below 0.30.
+- b32-laion400m-e32: tallyqa-simple T2: |rho_wc| = 0.025 is not above the random q95 0.117; |rho_wc| = 0.025 is not above the permuted_text q95 0.294; |rho_wc| = 0.025 is not above the covariance_matched q95 0.240.
+- b32-laion400m-e32: tallyqa-simple T4: not assessable, instrument invalid, Spearman(det_count, N) = 0.434.
+- b32-laion400m-e32: R0 pixmo-test C1: upper bound of MAE(F) - MAE(B1) is 0.168, not below 0.
+- b32-laion400m-e32: R0 pixmo-test C1: upper bound of MAE(F) - MAE(B2) is 0.147, not below 0.
+- b32-laion400m-e32: R0 pixmo-test C3: upper bound of top1(F) - top1(B2) is -0.015, below 0.
+- b32-laion400m-e32: R0 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 0.520, not below 0.
+- b32-laion400m-e32: R0 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 0.803, not below 0.
+- b32-laion400m-e32: R0 tallyqa-simple C2: MAE = 1.970 is not below perm_mae_q05 = 1.841.
+- b32-laion400m-e32: R0 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.345, below 0.
+- b32-laion400m-e32: R1 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 1.549, not below 0.
+- b32-laion400m-e32: R1 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 1.836, not below 0.
+- b32-laion400m-e32: R1 tallyqa-simple C2: MAE = 2.991 is not below perm_mae_q05 = 2.796.
+- b32-laion400m-e32: R1 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.374, below 0.
+- b32-laion400m-e32: R2 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 0.741, not below 0.
+- b32-laion400m-e32: R2 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 1.026, not below 0.
+- b32-laion400m-e32: R2 tallyqa-simple C1: upper bound of MAE(F) - MAE(B4) is 1.267, not below 0.
+- b32-laion400m-e32: R2 tallyqa-simple C2: MAE = 2.188 is not below perm_mae_q05 = 1.963.
+- b32-laion400m-e32: R2 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.335, below 0.
+- b32-laion400m-e32: R3 pixmo-test C3: upper bound of top1(F) - top1(B2) is -0.000, below 0.
+- b32-laion400m-e32: R3 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 1.065, not below 0.
+- b32-laion400m-e32: R3 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 1.351, not below 0.
+- b32-laion400m-e32: R3 tallyqa-simple C2: MAE = 2.511 is not below perm_mae_q05 = 2.362.
+- b32-laion400m-e32: R3 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.363, below 0.
+- b32-400m-3b: pixmo-test T4: not assessable, instrument invalid, Spearman(det_count, N) = 0.366.
+- b32-400m-3b: tallyqa-simple T1: rho_wc = -0.032 is below 0.30.
+- b32-400m-3b: tallyqa-simple T2: |rho_wc| = 0.032 is not above the random q95 0.118; |rho_wc| = 0.032 is not above the permuted_text q95 0.294; |rho_wc| = 0.032 is not above the covariance_matched q95 0.216.
+- b32-400m-3b: tallyqa-simple T4: not assessable, instrument invalid, Spearman(det_count, N) = 0.434.
+- b32-400m-3b: R0 pixmo-test C1: upper bound of MAE(F) - MAE(B2) is 0.037, not below 0.
+- b32-400m-3b: R0 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 0.424, not below 0.
+- b32-400m-3b: R0 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 0.856, not below 0.
+- b32-400m-3b: R0 tallyqa-simple C2: MAE = 2.129 is not below perm_mae_q05 = 1.985.
+- b32-400m-3b: R0 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.342, below 0.
+- b32-400m-3b: R1 pixmo-test C1: upper bound of MAE(F) - MAE(B1) is 0.045, not below 0.
+- b32-400m-3b: R1 pixmo-test C1: upper bound of MAE(F) - MAE(B2) is 0.205, not below 0.
+- b32-400m-3b: R1 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 1.954, not below 0.
+- b32-400m-3b: R1 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 2.392, not below 0.
+- b32-400m-3b: R1 tallyqa-simple C2: MAE = 3.647 is not below perm_mae_q05 = 3.372.
+- b32-400m-3b: R1 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.372, below 0.
+- b32-400m-3b: R2 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 0.668, not below 0.
+- b32-400m-3b: R2 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 1.101, not below 0.
+- b32-400m-3b: R2 tallyqa-simple C1: upper bound of MAE(F) - MAE(B4) is 1.130, not below 0.
+- b32-400m-3b: R2 tallyqa-simple C2: MAE = 2.369 is not below perm_mae_q05 = 2.142.
+- b32-400m-3b: R2 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.340, below 0.
+- b32-400m-3b: R3 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 0.980, not below 0.
+- b32-400m-3b: R3 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 1.412, not below 0.
+- b32-400m-3b: R3 tallyqa-simple C2: MAE = 2.680 is not below perm_mae_q05 = 2.524.
+- b32-400m-3b: R3 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.361, below 0.
+- b32-400m-13b: pixmo-test T4: not assessable, instrument invalid, Spearman(det_count, N) = 0.366.
+- b32-400m-13b: tallyqa-simple T1: rho_wc = -0.005 is below 0.30.
+- b32-400m-13b: tallyqa-simple T2: |rho_wc| = 0.005 is not above the random q95 0.114; |rho_wc| = 0.005 is not above the permuted_text q95 0.297; |rho_wc| = 0.005 is not above the covariance_matched q95 0.241.
+- b32-400m-13b: tallyqa-simple T4: not assessable, instrument invalid, Spearman(det_count, N) = 0.434.
+- b32-400m-13b: R0 pixmo-test C1: upper bound of MAE(F) - MAE(B1) is 0.110, not below 0.
+- b32-400m-13b: R0 pixmo-test C1: upper bound of MAE(F) - MAE(B2) is 0.170, not below 0.
+- b32-400m-13b: R0 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 0.946, not below 0.
+- b32-400m-13b: R0 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 1.085, not below 0.
+- b32-400m-13b: R0 tallyqa-simple C2: MAE = 2.465 is not below perm_mae_q05 = 2.366.
+- b32-400m-13b: R0 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.353, below 0.
+- b32-400m-13b: R1 pixmo-test C1: upper bound of MAE(F) - MAE(B1) is 0.093, not below 0.
+- b32-400m-13b: R1 pixmo-test C1: upper bound of MAE(F) - MAE(B2) is 0.168, not below 0.
+- b32-400m-13b: R1 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 1.679, not below 0.
+- b32-400m-13b: R1 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 1.817, not below 0.
+- b32-400m-13b: R1 tallyqa-simple C2: MAE = 3.191 is not below perm_mae_q05 = 2.938.
+- b32-400m-13b: R1 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.330, below 0.
+- b32-400m-13b: R2 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 1.214, not below 0.
+- b32-400m-13b: R2 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 1.352, not below 0.
+- b32-400m-13b: R2 tallyqa-simple C1: upper bound of MAE(F) - MAE(B4) is 1.704, not below 0.
+- b32-400m-13b: R2 tallyqa-simple C2: MAE = 2.731 is not below perm_mae_q05 = 2.538.
+- b32-400m-13b: R2 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.348, below 0.
+- b32-400m-13b: R3 pixmo-test C1: upper bound of MAE(F) - MAE(B2) is 0.002, not below 0.
+- b32-400m-13b: R3 pixmo-test C3: upper bound of top1(F) - top1(B2) is -0.013, below 0.
+- b32-400m-13b: R3 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 1.562, not below 0.
+- b32-400m-13b: R3 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 1.700, not below 0.
+- b32-400m-13b: R3 tallyqa-simple C2: MAE = 3.078 is not below perm_mae_q05 = 2.985.
+- b32-400m-13b: R3 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.371, below 0.
+- b32-400m-13b: P3 (c): the K3 comparison differs or is undefined across seeds ([True, False, True]).
+- b32-400m-34b: pixmo-test T4: not assessable, instrument invalid, Spearman(det_count, N) = 0.366.
+- b32-400m-34b: tallyqa-simple T1: rho_wc = 0.019 is below 0.30.
+- b32-400m-34b: tallyqa-simple T2: |rho_wc| = 0.019 is not above the random q95 0.114; |rho_wc| = 0.019 is not above the permuted_text q95 0.304; |rho_wc| = 0.019 is not above the covariance_matched q95 0.250.
+- b32-400m-34b: tallyqa-simple T4: not assessable, instrument invalid, Spearman(det_count, N) = 0.434.
+- b32-400m-34b: R0 pixmo-test C1: upper bound of MAE(F) - MAE(B1) is 0.149, not below 0.
+- b32-400m-34b: R0 pixmo-test C1: upper bound of MAE(F) - MAE(B2) is 0.151, not below 0.
+- b32-400m-34b: R0 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 0.815, not below 0.
+- b32-400m-34b: R0 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 1.039, not below 0.
+- b32-400m-34b: R0 tallyqa-simple C2: MAE = 2.419 is not below perm_mae_q05 = 2.323.
+- b32-400m-34b: R0 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.344, below 0.
+- b32-400m-34b: R1 pixmo-test C1: upper bound of MAE(F) - MAE(B1) is 0.088, not below 0.
+- b32-400m-34b: R1 pixmo-test C1: upper bound of MAE(F) - MAE(B2) is 0.075, not below 0.
+- b32-400m-34b: R1 pixmo-test C3: upper bound of top1(F) - top1(B2) is -0.004, below 0.
+- b32-400m-34b: R1 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 1.338, not below 0.
+- b32-400m-34b: R1 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 1.565, not below 0.
+- b32-400m-34b: R1 tallyqa-simple C2: MAE = 2.938 is not below perm_mae_q05 = 2.719.
+- b32-400m-34b: R1 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.336, below 0.
+- b32-400m-34b: R2 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 1.079, not below 0.
+- b32-400m-34b: R2 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 1.304, not below 0.
+- b32-400m-34b: R2 tallyqa-simple C1: upper bound of MAE(F) - MAE(B4) is 1.651, not below 0.
+- b32-400m-34b: R2 tallyqa-simple C2: MAE = 2.682 is not below perm_mae_q05 = 2.510.
+- b32-400m-34b: R2 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.344, below 0.
+- b32-400m-34b: R3 pixmo-test C3: upper bound of top1(F) - top1(B2) is -0.013, below 0.
+- b32-400m-34b: R3 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 1.380, not below 0.
+- b32-400m-34b: R3 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 1.605, not below 0.
+- b32-400m-34b: R3 tallyqa-simple C2: MAE = 2.982 is not below perm_mae_q05 = 2.904.
+- b32-400m-34b: R3 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.365, below 0.
+- b16-laion400m-e32: pixmo-test T4: not assessable, instrument invalid, Spearman(det_count, N) = 0.366.
+- b16-laion400m-e32: tallyqa-simple T1: rho_wc = -0.004 is below 0.30.
+- b16-laion400m-e32: tallyqa-simple T2: |rho_wc| = 0.004 is not above the random q95 0.113; |rho_wc| = 0.004 is not above the permuted_text q95 0.306; |rho_wc| = 0.004 is not above the covariance_matched q95 0.259.
+- b16-laion400m-e32: tallyqa-simple T4: not assessable, instrument invalid, Spearman(det_count, N) = 0.434.
+- b16-laion400m-e32: R0 pixmo-test C1: upper bound of MAE(F) - MAE(B1) is 0.287, not below 0.
+- b16-laion400m-e32: R0 pixmo-test C1: upper bound of MAE(F) - MAE(B2) is 0.289, not below 0.
+- b16-laion400m-e32: R0 pixmo-test C3: upper bound of top1(F) - top1(B2) is -0.017, below 0.
+- b16-laion400m-e32: R0 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 0.625, not below 0.
+- b16-laion400m-e32: R0 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 0.804, not below 0.
+- b16-laion400m-e32: R0 tallyqa-simple C2: MAE = 1.932 is not below perm_mae_q05 = 1.843.
+- b16-laion400m-e32: R0 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.364, below 0.
+- b16-laion400m-e32: R1 pixmo-test C1: upper bound of MAE(F) - MAE(B1) is 0.004, not below 0.
+- b16-laion400m-e32: R1 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 0.308, not below 0.
+- b16-laion400m-e32: R1 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 0.487, not below 0.
+- b16-laion400m-e32: R1 tallyqa-simple C2: MAE = 1.616 is not below perm_mae_q05 = 1.472.
+- b16-laion400m-e32: R1 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.198, below 0.
+- b16-laion400m-e32: R2 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 0.934, not below 0.
+- b16-laion400m-e32: R2 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 1.114, not below 0.
+- b16-laion400m-e32: R2 tallyqa-simple C1: upper bound of MAE(F) - MAE(B4) is 1.230, not below 0.
+- b16-laion400m-e32: R2 tallyqa-simple C2: MAE = 2.239 is not below perm_mae_q05 = 2.060.
+- b16-laion400m-e32: R2 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.365, below 0.
+- b16-laion400m-e32: R3 pixmo-test C3: upper bound of top1(F) - top1(B2) is -0.005, below 0.
+- b16-laion400m-e32: R3 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 1.167, not below 0.
+- b16-laion400m-e32: R3 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 1.347, not below 0.
+- b16-laion400m-e32: R3 tallyqa-simple C2: MAE = 2.471 is not below perm_mae_q05 = 2.349.
+- b16-laion400m-e32: R3 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.385, below 0.
+- l14-laion400m-e32: pixmo-test T4: not assessable, instrument invalid, Spearman(det_count, N) = 0.366.
+- l14-laion400m-e32: tallyqa-simple T1: rho_wc = -0.034 is below 0.30.
+- l14-laion400m-e32: tallyqa-simple T2: |rho_wc| = 0.034 is not above the random q95 0.121; |rho_wc| = 0.034 is not above the permuted_text q95 0.321; |rho_wc| = 0.034 is not above the covariance_matched q95 0.273.
+- l14-laion400m-e32: tallyqa-simple T4: not assessable, instrument invalid, Spearman(det_count, N) = 0.434.
+- l14-laion400m-e32: R0 pixmo-test C1: upper bound of MAE(F) - MAE(B1) is 0.429, not below 0.
+- l14-laion400m-e32: R0 pixmo-test C1: upper bound of MAE(F) - MAE(B2) is 0.401, not below 0.
+- l14-laion400m-e32: R0 pixmo-test C3: upper bound of top1(F) - top1(B2) is -0.009, below 0.
+- l14-laion400m-e32: R0 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 0.474, not below 0.
+- l14-laion400m-e32: R0 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 0.663, not below 0.
+- l14-laion400m-e32: R0 tallyqa-simple C2: MAE = 1.826 is not below perm_mae_q05 = 1.694.
+- l14-laion400m-e32: R0 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.338, below 0.
+- l14-laion400m-e32: R1 pixmo-test C1: upper bound of MAE(F) - MAE(B1) is 0.013, not below 0.
+- l14-laion400m-e32: R1 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 0.664, not below 0.
+- l14-laion400m-e32: R1 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 0.851, not below 0.
+- l14-laion400m-e32: R1 tallyqa-simple C2: MAE = 2.013 is not below perm_mae_q05 = 1.753.
+- l14-laion400m-e32: R1 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.263, below 0.
+- l14-laion400m-e32: R2 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 1.137, not below 0.
+- l14-laion400m-e32: R2 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 1.326, not below 0.
+- l14-laion400m-e32: R2 tallyqa-simple C1: upper bound of MAE(F) - MAE(B4) is 1.433, not below 0.
+- l14-laion400m-e32: R2 tallyqa-simple C2: MAE = 2.484 is not below perm_mae_q05 = 2.219.
+- l14-laion400m-e32: R2 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.368, below 0.
+- l14-laion400m-e32: R3 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 1.386, not below 0.
+- l14-laion400m-e32: R3 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 1.575, not below 0.
+- l14-laion400m-e32: R3 tallyqa-simple C2: MAE = 2.731 is not below perm_mae_q05 = 2.591.
+- l14-laion400m-e32: R3 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.387, below 0.
+- siglip-b16-webli: pixmo-test T4: not assessable, instrument invalid, Spearman(det_count, N) = 0.366.
+- siglip-b16-webli: tallyqa-simple T1: rho_wc = -0.066 is below 0.30.
+- siglip-b16-webli: tallyqa-simple T2: |rho_wc| = 0.066 is not above the random q95 0.130; |rho_wc| = 0.066 is not above the permuted_text q95 0.365; |rho_wc| = 0.066 is not above the covariance_matched q95 0.291.
+- siglip-b16-webli: tallyqa-simple T4: not assessable, instrument invalid, Spearman(det_count, N) = 0.434.
+- siglip-b16-webli: R0 pixmo-test C1: upper bound of MAE(F) - MAE(B1) is 0.478, not below 0.
+- siglip-b16-webli: R0 pixmo-test C1: upper bound of MAE(F) - MAE(B2) is 0.489, not below 0.
+- siglip-b16-webli: R0 pixmo-test C3: upper bound of top1(F) - top1(B2) is -0.009, below 0.
+- siglip-b16-webli: R0 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 0.626, not below 0.
+- siglip-b16-webli: R0 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 0.714, not below 0.
+- siglip-b16-webli: R0 tallyqa-simple C2: MAE = 1.792 is not below perm_mae_q05 = 1.711.
+- siglip-b16-webli: R0 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.352, below 0.
+- siglip-b16-webli: R1 pixmo-test C1: upper bound of MAE(F) - MAE(B2) is 0.015, not below 0.
+- siglip-b16-webli: R1 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 0.640, not below 0.
+- siglip-b16-webli: R1 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 0.728, not below 0.
+- siglip-b16-webli: R1 tallyqa-simple C2: MAE = 1.804 is not below perm_mae_q05 = 1.563.
+- siglip-b16-webli: R1 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.292, below 0.
+- siglip-b16-webli: R2 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 1.036, not below 0.
+- siglip-b16-webli: R2 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 1.126, not below 0.
+- siglip-b16-webli: R2 tallyqa-simple C1: upper bound of MAE(F) - MAE(B4) is 1.228, not below 0.
+- siglip-b16-webli: R2 tallyqa-simple C2: MAE = 2.198 is not below perm_mae_q05 = 1.948.
+- siglip-b16-webli: R2 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.356, below 0.
+- siglip-b16-webli: R3 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 1.369, not below 0.
+- siglip-b16-webli: R3 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 1.459, not below 0.
+- siglip-b16-webli: R3 tallyqa-simple C2: MAE = 2.530 is not below perm_mae_q05 = 2.367.
+- siglip-b16-webli: R3 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.382, below 0.
+- siglip2-b16-webli: pixmo-test T4: not assessable, instrument invalid, Spearman(det_count, N) = 0.366.
+- siglip2-b16-webli: tallyqa-simple T1: rho_wc = -0.101 is below 0.30.
+- siglip2-b16-webli: tallyqa-simple T2: |rho_wc| = 0.101 is not above the random q95 0.126; |rho_wc| = 0.101 is not above the permuted_text q95 0.377; |rho_wc| = 0.101 is not above the covariance_matched q95 0.297.
+- siglip2-b16-webli: tallyqa-simple T4: not assessable, instrument invalid, Spearman(det_count, N) = 0.434.
+- siglip2-b16-webli: R0 pixmo-test C1: upper bound of MAE(F) - MAE(B1) is 0.244, not below 0.
+- siglip2-b16-webli: R0 pixmo-test C1: upper bound of MAE(F) - MAE(B2) is 0.297, not below 0.
+- siglip2-b16-webli: R0 pixmo-test C3: upper bound of top1(F) - top1(B2) is -0.015, below 0.
+- siglip2-b16-webli: R0 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 1.288, not below 0.
+- siglip2-b16-webli: R0 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 1.330, not below 0.
+- siglip2-b16-webli: R0 tallyqa-simple C2: MAE = 2.390 is not below perm_mae_q05 = 2.305.
+- siglip2-b16-webli: R0 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.401, below 0.
+- siglip2-b16-webli: R1 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 1.352, not below 0.
+- siglip2-b16-webli: R1 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 1.391, not below 0.
+- siglip2-b16-webli: R1 tallyqa-simple C2: MAE = 2.450 is not below perm_mae_q05 = 2.141.
+- siglip2-b16-webli: R1 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.354, below 0.
+- siglip2-b16-webli: R2 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 1.516, not below 0.
+- siglip2-b16-webli: R2 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 1.555, not below 0.
+- siglip2-b16-webli: R2 tallyqa-simple C1: upper bound of MAE(F) - MAE(B4) is 1.820, not below 0.
+- siglip2-b16-webli: R2 tallyqa-simple C2: MAE = 2.613 is not below perm_mae_q05 = 2.349.
+- siglip2-b16-webli: R2 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.389, below 0.
+- siglip2-b16-webli: R3 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 1.828, not below 0.
+- siglip2-b16-webli: R3 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 1.868, not below 0.
+- siglip2-b16-webli: R3 tallyqa-simple C2: MAE = 2.925 is not below perm_mae_q05 = 2.752.
+- siglip2-b16-webli: R3 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.411, below 0.
+- siglip2-b16-webli: P3 (c): the K3 comparison differs or is undefined across seeds ([False, True, True]).
+- siglip2-l16-256-webli: pixmo-test T4: not assessable, instrument invalid, Spearman(det_count, N) = 0.366.
+- siglip2-l16-256-webli: tallyqa-simple T1: rho_wc = -0.119 is below 0.30.
+- siglip2-l16-256-webli: tallyqa-simple T2: |rho_wc| = 0.119 is not above the random q95 0.129; |rho_wc| = 0.119 is not above the permuted_text q95 0.372; |rho_wc| = 0.119 is not above the covariance_matched q95 0.312.
+- siglip2-l16-256-webli: tallyqa-simple T4: not assessable, instrument invalid, Spearman(det_count, N) = 0.434.
+- siglip2-l16-256-webli: R0 pixmo-test C1: upper bound of MAE(F) - MAE(B1) is 0.246, not below 0.
+- siglip2-l16-256-webli: R0 pixmo-test C1: upper bound of MAE(F) - MAE(B2) is 0.323, not below 0.
+- siglip2-l16-256-webli: R0 pixmo-test C3: upper bound of top1(F) - top1(B2) is -0.039, below 0.
+- siglip2-l16-256-webli: R0 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 1.324, not below 0.
+- siglip2-l16-256-webli: R0 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 1.369, not below 0.
+- siglip2-l16-256-webli: R0 tallyqa-simple C2: MAE = 2.322 is not below perm_mae_q05 = 2.267.
+- siglip2-l16-256-webli: R0 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.432, below 0.
+- siglip2-l16-256-webli: R1 pixmo-test C1: upper bound of MAE(F) - MAE(B2) is 0.065, not below 0.
+- siglip2-l16-256-webli: R1 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 0.238, not below 0.
+- siglip2-l16-256-webli: R1 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 0.285, not below 0.
+- siglip2-l16-256-webli: R1 tallyqa-simple C2: MAE = 1.246 is not below perm_mae_q05 = 1.129.
+- siglip2-l16-256-webli: R1 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.205, below 0.
+- siglip2-l16-256-webli: R2 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 1.538, not below 0.
+- siglip2-l16-256-webli: R2 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 1.584, not below 0.
+- siglip2-l16-256-webli: R2 tallyqa-simple C1: upper bound of MAE(F) - MAE(B4) is 1.712, not below 0.
+- siglip2-l16-256-webli: R2 tallyqa-simple C2: MAE = 2.534 is not below perm_mae_q05 = 2.335.
+- siglip2-l16-256-webli: R2 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.431, below 0.
+- siglip2-l16-256-webli: R3 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 1.850, not below 0.
+- siglip2-l16-256-webli: R3 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 1.896, not below 0.
+- siglip2-l16-256-webli: R3 tallyqa-simple C2: MAE = 2.844 is not below perm_mae_q05 = 2.728.
+- siglip2-l16-256-webli: R3 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.442, below 0.
+- metaclip-b16-fullcc: pixmo-test T4: not assessable, instrument invalid, Spearman(det_count, N) = 0.366.
+- metaclip-b16-fullcc: tallyqa-simple T1: rho_wc = -0.067 is below 0.30.
+- metaclip-b16-fullcc: tallyqa-simple T2: |rho_wc| = 0.067 is not above the random q95 0.117; |rho_wc| = 0.067 is not above the permuted_text q95 0.310; |rho_wc| = 0.067 is not above the covariance_matched q95 0.259.
+- metaclip-b16-fullcc: tallyqa-simple T4: not assessable, instrument invalid, Spearman(det_count, N) = 0.434.
+- metaclip-b16-fullcc: R0 pixmo-test C1: upper bound of MAE(F) - MAE(B1) is 0.110, not below 0.
+- metaclip-b16-fullcc: R0 pixmo-test C1: upper bound of MAE(F) - MAE(B2) is 0.151, not below 0.
+- metaclip-b16-fullcc: R0 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 0.696, not below 0.
+- metaclip-b16-fullcc: R0 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 0.977, not below 0.
+- metaclip-b16-fullcc: R0 tallyqa-simple C2: MAE = 2.013 is not below perm_mae_q05 = 1.777.
+- metaclip-b16-fullcc: R0 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.357, below 0.
+- metaclip-b16-fullcc: R1 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 0.149, not below 0.
+- metaclip-b16-fullcc: R1 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 0.429, not below 0.
+- metaclip-b16-fullcc: R1 tallyqa-simple C2: MAE = 1.470 is not below perm_mae_q05 = 1.297.
+- metaclip-b16-fullcc: R1 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.128, below 0.
+- metaclip-b16-fullcc: R2 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 1.257, not below 0.
+- metaclip-b16-fullcc: R2 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 1.538, not below 0.
+- metaclip-b16-fullcc: R2 tallyqa-simple C1: upper bound of MAE(F) - MAE(B4) is 1.693, not below 0.
+- metaclip-b16-fullcc: R2 tallyqa-simple C2: MAE = 2.568 is not below perm_mae_q05 = 2.205.
+- metaclip-b16-fullcc: R2 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.377, below 0.
+- metaclip-b16-fullcc: R3 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 1.568, not below 0.
+- metaclip-b16-fullcc: R3 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 1.847, not below 0.
+- metaclip-b16-fullcc: R3 tallyqa-simple C2: MAE = 2.877 is not below perm_mae_q05 = 2.662.
+- metaclip-b16-fullcc: R3 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.404, below 0.
+- metaclip-l14-fullcc: pixmo-test T4: not assessable, instrument invalid, Spearman(det_count, N) = 0.366.
+- metaclip-l14-fullcc: tallyqa-simple T1: rho_wc = -0.125 is below 0.30.
+- metaclip-l14-fullcc: tallyqa-simple T2: |rho_wc| = 0.125 is not above the permuted_text q95 0.327; |rho_wc| = 0.125 is not above the covariance_matched q95 0.271.
+- metaclip-l14-fullcc: tallyqa-simple T4: not assessable, instrument invalid, Spearman(det_count, N) = 0.434.
+- metaclip-l14-fullcc: R0 pixmo-test C1: upper bound of MAE(F) - MAE(B1) is 0.256, not below 0.
+- metaclip-l14-fullcc: R0 pixmo-test C1: upper bound of MAE(F) - MAE(B2) is 0.315, not below 0.
+- metaclip-l14-fullcc: R0 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 1.653, not below 0.
+- metaclip-l14-fullcc: R0 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 1.351, not below 0.
+- metaclip-l14-fullcc: R0 tallyqa-simple C2: MAE = 2.721 is not below perm_mae_q05 = 2.613.
+- metaclip-l14-fullcc: R0 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.381, below 0.
+- metaclip-l14-fullcc: R1 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 1.530, not below 0.
+- metaclip-l14-fullcc: R1 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 1.227, not below 0.
+- metaclip-l14-fullcc: R1 tallyqa-simple C2: MAE = 2.596 is not below perm_mae_q05 = 2.261.
+- metaclip-l14-fullcc: R1 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.300, below 0.
+- metaclip-l14-fullcc: R2 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 2.440, not below 0.
+- metaclip-l14-fullcc: R2 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 2.137, not below 0.
+- metaclip-l14-fullcc: R2 tallyqa-simple C1: upper bound of MAE(F) - MAE(B4) is 2.566, not below 0.
+- metaclip-l14-fullcc: R2 tallyqa-simple C2: MAE = 3.498 is not below perm_mae_q05 = 3.233.
+- metaclip-l14-fullcc: R2 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.393, below 0.
+- metaclip-l14-fullcc: R3 pixmo-test C3: upper bound of top1(F) - top1(B2) is -0.007, below 0.
+- metaclip-l14-fullcc: R3 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 2.768, not below 0.
+- metaclip-l14-fullcc: R3 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 2.463, not below 0.
+- metaclip-l14-fullcc: R3 tallyqa-simple C2: MAE = 3.825 is not below perm_mae_q05 = 3.699.
+- metaclip-l14-fullcc: R3 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.409, below 0.
+- dfn-b16-dfn2b: pixmo-test T4: not assessable, instrument invalid, Spearman(det_count, N) = 0.366.
+- dfn-b16-dfn2b: tallyqa-simple T1: rho_wc = -0.007 is below 0.30.
+- dfn-b16-dfn2b: tallyqa-simple T2: |rho_wc| = 0.007 is not above the random q95 0.136; |rho_wc| = 0.007 is not above the permuted_text q95 0.388; |rho_wc| = 0.007 is not above the covariance_matched q95 0.299.
+- dfn-b16-dfn2b: tallyqa-simple T4: not assessable, instrument invalid, Spearman(det_count, N) = 0.434.
+- dfn-b16-dfn2b: R0 pixmo-test C1: upper bound of MAE(F) - MAE(B1) is 0.300, not below 0.
+- dfn-b16-dfn2b: R0 pixmo-test C1: upper bound of MAE(F) - MAE(B2) is 0.265, not below 0.
+- dfn-b16-dfn2b: R0 pixmo-test C3: upper bound of top1(F) - top1(B2) is -0.006, below 0.
+- dfn-b16-dfn2b: R0 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 0.159, not below 0.
+- dfn-b16-dfn2b: R0 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 0.401, not below 0.
+- dfn-b16-dfn2b: R0 tallyqa-simple C2: MAE = 1.687 is not below perm_mae_q05 = 1.559.
+- dfn-b16-dfn2b: R0 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.309, below 0.
+- dfn-b16-dfn2b: R1 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 0.231, not below 0.
+- dfn-b16-dfn2b: R1 tallyqa-simple C2: MAE = 1.517 is not below perm_mae_q05 = 1.372.
+- dfn-b16-dfn2b: R1 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.172, below 0.
+- dfn-b16-dfn2b: R2 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 0.844, not below 0.
+- dfn-b16-dfn2b: R2 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 1.091, not below 0.
+- dfn-b16-dfn2b: R2 tallyqa-simple C1: upper bound of MAE(F) - MAE(B4) is 1.396, not below 0.
+- dfn-b16-dfn2b: R2 tallyqa-simple C2: MAE = 2.369 is not below perm_mae_q05 = 2.136.
+- dfn-b16-dfn2b: R2 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.340, below 0.
+- dfn-b16-dfn2b: R3 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 1.176, not below 0.
+- dfn-b16-dfn2b: R3 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 1.421, not below 0.
+- dfn-b16-dfn2b: R3 tallyqa-simple C2: MAE = 2.697 is not below perm_mae_q05 = 2.540.
+- dfn-b16-dfn2b: R3 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.359, below 0.
+- dfn-l14-dfn2b: pixmo-test T4: not assessable, instrument invalid, Spearman(det_count, N) = 0.366.
+- dfn-l14-dfn2b: tallyqa-simple T1: rho_wc = 0.029 is below 0.30.
+- dfn-l14-dfn2b: tallyqa-simple T2: |rho_wc| = 0.029 is not above the random q95 0.136; |rho_wc| = 0.029 is not above the permuted_text q95 0.384; |rho_wc| = 0.029 is not above the covariance_matched q95 0.309.
+- dfn-l14-dfn2b: tallyqa-simple T4: not assessable, instrument invalid, Spearman(det_count, N) = 0.434.
+- dfn-l14-dfn2b: R0 pixmo-test C1: upper bound of MAE(F) - MAE(B1) is 0.211, not below 0.
+- dfn-l14-dfn2b: R0 pixmo-test C1: upper bound of MAE(F) - MAE(B2) is 0.196, not below 0.
+- dfn-l14-dfn2b: R0 pixmo-test C3: upper bound of top1(F) - top1(B2) is -0.009, below 0.
+- dfn-l14-dfn2b: R0 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 0.854, not below 0.
+- dfn-l14-dfn2b: R0 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 0.879, not below 0.
+- dfn-l14-dfn2b: R0 tallyqa-simple C2: MAE = 2.038 is not below perm_mae_q05 = 1.894.
+- dfn-l14-dfn2b: R0 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.388, below 0.
+- dfn-l14-dfn2b: R1 pixmo-test C1: upper bound of MAE(F) - MAE(B1) is 0.006, not below 0.
+- dfn-l14-dfn2b: R1 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 0.046, not below 0.
+- dfn-l14-dfn2b: R1 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 0.072, not below 0.
+- dfn-l14-dfn2b: R1 tallyqa-simple C2: MAE = 1.235 is not below perm_mae_q05 = 1.171.
+- dfn-l14-dfn2b: R1 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.088, below 0.
+- dfn-l14-dfn2b: R2 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 1.375, not below 0.
+- dfn-l14-dfn2b: R2 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 1.398, not below 0.
+- dfn-l14-dfn2b: R2 tallyqa-simple C1: upper bound of MAE(F) - MAE(B4) is 1.730, not below 0.
+- dfn-l14-dfn2b: R2 tallyqa-simple C2: MAE = 2.553 is not below perm_mae_q05 = 2.339.
+- dfn-l14-dfn2b: R2 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.396, below 0.
+- dfn-l14-dfn2b: R3 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 1.735, not below 0.
+- dfn-l14-dfn2b: R3 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 1.760, not below 0.
+- dfn-l14-dfn2b: R3 tallyqa-simple C2: MAE = 2.912 is not below perm_mae_q05 = 2.803.
+- dfn-l14-dfn2b: R3 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.423, below 0.
+- eva02-b16-merged2b: pixmo-test T4: not assessable, instrument invalid, Spearman(det_count, N) = 0.366.
+- eva02-b16-merged2b: tallyqa-simple T1: rho_wc = -0.108 is below 0.30.
+- eva02-b16-merged2b: tallyqa-simple T2: |rho_wc| = 0.108 is not above the random q95 0.136; |rho_wc| = 0.108 is not above the permuted_text q95 0.323; |rho_wc| = 0.108 is not above the covariance_matched q95 0.270.
+- eva02-b16-merged2b: tallyqa-simple T3: rho_wc on N >= 2 (0.190) does not exceed the plural direction (0.210).
+- eva02-b16-merged2b: tallyqa-simple T4: not assessable, instrument invalid, Spearman(det_count, N) = 0.434.
+- eva02-b16-merged2b: R0 pixmo-test C1: upper bound of MAE(F) - MAE(B1) is 0.388, not below 0.
+- eva02-b16-merged2b: R0 pixmo-test C1: upper bound of MAE(F) - MAE(B2) is 0.384, not below 0.
+- eva02-b16-merged2b: R0 pixmo-test C3: upper bound of top1(F) - top1(B2) is -0.045, below 0.
+- eva02-b16-merged2b: R0 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 1.164, not below 0.
+- eva02-b16-merged2b: R0 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 1.310, not below 0.
+- eva02-b16-merged2b: R0 tallyqa-simple C2: MAE = 2.416 is not below perm_mae_q05 = 2.350.
+- eva02-b16-merged2b: R0 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.389, below 0.
+- eva02-b16-merged2b: R1 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 0.891, not below 0.
+- eva02-b16-merged2b: R1 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 1.036, not below 0.
+- eva02-b16-merged2b: R1 tallyqa-simple C2: MAE = 2.143 is not below perm_mae_q05 = 1.876.
+- eva02-b16-merged2b: R1 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.276, below 0.
+- eva02-b16-merged2b: R2 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 1.640, not below 0.
+- eva02-b16-merged2b: R2 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 1.783, not below 0.
+- eva02-b16-merged2b: R2 tallyqa-simple C1: upper bound of MAE(F) - MAE(B4) is 1.946, not below 0.
+- eva02-b16-merged2b: R2 tallyqa-simple C2: MAE = 2.886 is not below perm_mae_q05 = 2.672.
+- eva02-b16-merged2b: R2 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.393, below 0.
+- eva02-b16-merged2b: R3 pixmo-test C3: upper bound of top1(F) - top1(B2) is -0.010, below 0.
+- eva02-b16-merged2b: R3 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 1.891, not below 0.
+- eva02-b16-merged2b: R3 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 2.035, not below 0.
+- eva02-b16-merged2b: R3 tallyqa-simple C2: MAE = 3.136 is not below perm_mae_q05 = 3.029.
+- eva02-b16-merged2b: R3 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.404, below 0.
+- eva02-l14-merged2b: pixmo-test T4: not assessable, instrument invalid, Spearman(det_count, N) = 0.366.
+- eva02-l14-merged2b: tallyqa-simple T1: rho_wc = -0.103 is below 0.30.
+- eva02-l14-merged2b: tallyqa-simple T2: |rho_wc| = 0.103 is not above the random q95 0.134; |rho_wc| = 0.103 is not above the permuted_text q95 0.346; |rho_wc| = 0.103 is not above the covariance_matched q95 0.288.
+- eva02-l14-merged2b: tallyqa-simple T3: rho_wc on N >= 2 (0.215) does not exceed the plural direction (0.240).
+- eva02-l14-merged2b: tallyqa-simple T4: not assessable, instrument invalid, Spearman(det_count, N) = 0.434.
+- eva02-l14-merged2b: R0 pixmo-test C1: upper bound of MAE(F) - MAE(B1) is 0.513, not below 0.
+- eva02-l14-merged2b: R0 pixmo-test C1: upper bound of MAE(F) - MAE(B2) is 0.502, not below 0.
+- eva02-l14-merged2b: R0 pixmo-test C3: upper bound of top1(F) - top1(B2) is -0.030, below 0.
+- eva02-l14-merged2b: R0 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 0.458, not below 0.
+- eva02-l14-merged2b: R0 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 0.610, not below 0.
+- eva02-l14-merged2b: R0 tallyqa-simple C2: MAE = 1.598 is not below perm_mae_q05 = 1.492.
+- eva02-l14-merged2b: R0 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.368, below 0.
+- eva02-l14-merged2b: R1 pixmo-test C1: upper bound of MAE(F) - MAE(B1) is 0.026, not below 0.
+- eva02-l14-merged2b: R1 pixmo-test C1: upper bound of MAE(F) - MAE(B2) is 0.013, not below 0.
+- eva02-l14-merged2b: R1 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 0.097, not below 0.
+- eva02-l14-merged2b: R1 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 0.249, not below 0.
+- eva02-l14-merged2b: R1 tallyqa-simple C2: MAE = 1.240 is not below perm_mae_q05 = 1.139.
+- eva02-l14-merged2b: R1 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.165, below 0.
+- eva02-l14-merged2b: R2 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 1.357, not below 0.
+- eva02-l14-merged2b: R2 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 1.513, not below 0.
+- eva02-l14-merged2b: R2 tallyqa-simple C1: upper bound of MAE(F) - MAE(B4) is 1.558, not below 0.
+- eva02-l14-merged2b: R2 tallyqa-simple C2: MAE = 2.489 is not below perm_mae_q05 = 2.246.
+- eva02-l14-merged2b: R2 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.405, below 0.
+- eva02-l14-merged2b: R3 pixmo-test C3: upper bound of top1(F) - top1(B2) is -0.016, below 0.
+- eva02-l14-merged2b: R3 tallyqa-simple C1: upper bound of MAE(F) - MAE(B1) is 1.687, not below 0.
+- eva02-l14-merged2b: R3 tallyqa-simple C1: upper bound of MAE(F) - MAE(B2) is 1.843, not below 0.
+- eva02-l14-merged2b: R3 tallyqa-simple C2: MAE = 2.817 is not below perm_mae_q05 = 2.675.
+- eva02-l14-merged2b: R3 tallyqa-simple C3: upper bound of top1(F) - top1(B2) is -0.418, below 0.
+
+## Secondary (no gate)
+
+Labels across the 18 decision checkpoints; none enters the verdict. A missing or unloadable checkpoint counts as failing.
+
+- S1 axis more label-efficient, axiscount_nt: pixmo-test 18 of 18, tallyqa-simple 17 of 18; label holds.
+- S1 axis more label-efficient, axis_only: pixmo-test 18 of 18, tallyqa-simple 18 of 18; label holds.
+- S2 survives the matched baseline (transductive): pixmo-test 16 of 18, holds; tallyqa-simple 9 of 18, does not hold.
+- S2 prior-dependent (transductive): pixmo-test 18 of 18, holds; tallyqa-simple 18 of 18, holds (tally only, A9).
+- S4 scale labels, digit 1..10: log 0, linear 0, indeterminate 18, magnitude beyond covariates 0, no result 0.
+- S4 scale labels, digit 1..100: log 0, linear 0, indeterminate 18, magnitude beyond covariates 0, no result 0.
+- S4 scale labels, digit 11..100: log 0, linear 0, indeterminate 18, magnitude beyond covariates 0, no result 0.
+- S4 scale labels, word 1..10: log 0, linear 0, indeterminate 18, magnitude beyond covariates 0, no result 0.
+- S4 scale labels, word 1..100: log 0, linear 1, indeterminate 17, magnitude beyond covariates 3, no result 0.
+- S4 scale labels, word 11..100: log 3, linear 0, indeterminate 15, magnitude beyond covariates 2, no result 0.
+- S5 N-dominant: pixmo-test 4 of 18, tallyqa-simple 0 of 18.
+- S6 share of checkpoints with rho_wc at least 0.50: pixmo-test 1.000, tallyqa-simple 0.000.
+- CounterCurate pair (exploratory, no label): fine-tune minus base in secondary.json.
+
+## Step results
+
+- [b16-laion400m-e32.json](b16-laion400m-e32.json)
+- [b16-openai.json](b16-openai.json)
+- [b32-400m-13b.json](b32-400m-13b.json)
+- [b32-400m-34b.json](b32-400m-34b.json)
+- [b32-400m-3b.json](b32-400m-3b.json)
+- [b32-laion2b-countercurate.json](b32-laion2b-countercurate.json)
+- [b32-laion2b-s34b.json](b32-laion2b-s34b.json)
+- [b32-laion400m-e32.json](b32-laion400m-e32.json)
+- [b32-openai.json](b32-openai.json)
+- [decision.json](decision.json)
+- [dfn-b16-dfn2b.json](dfn-b16-dfn2b.json)
+- [dfn-l14-dfn2b.json](dfn-l14-dfn2b.json)
+- [eva02-b16-merged2b.json](eva02-b16-merged2b.json)
+- [eva02-l14-merged2b.json](eva02-l14-merged2b.json)
+- [l14-laion400m-e32.json](l14-laion400m-e32.json)
+- [l14-openai.json](l14-openai.json)
+- [metaclip-b16-fullcc.json](metaclip-b16-fullcc.json)
+- [metaclip-l14-fullcc.json](metaclip-l14-fullcc.json)
+- [secondary.json](secondary.json)
+- [siglip-b16-webli.json](siglip-b16-webli.json)
+- [siglip2-b16-webli.json](siglip2-b16-webli.json)
+- [siglip2-l16-256-webli.json](siglip2-l16-256-webli.json)

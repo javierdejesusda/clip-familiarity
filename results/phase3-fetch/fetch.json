@@ -1,0 +1,295 @@
+{
+  "count_kind": null,
+  "git_dirty": false,
+  "git_sha": "96389300e06c2f6d378042f7254e1cd0d5f162b0",
+  "inputs": {
+    "counts_revision": "11ef009f9d0d9c0d190b4ede58e07d378ef79d32",
+    "device": "cpu",
+    "selected": [
+      "siglip2-b16-webli",
+      "siglip2-l16-256-webli",
+      "metaclip-b16-fullcc",
+      "metaclip-l14-fullcc",
+      "dfn-b16-dfn2b",
+      "dfn-l14-dfn2b",
+      "eva02-b16-merged2b",
+      "eva02-l14-merged2b",
+      "b32-laion2b-countercurate",
+      "b32-laion2b-s34b",
+      "owlv2",
+      "countbench",
+      "pixmo-test",
+      "pixmo-val",
+      "tallyqa-simple",
+      "pixmo-official"
+    ]
+  },
+  "metrics": {
+    "assets": {
+      "b32-laion2b-countercurate": [
+        {
+          "bytes": 1815699342,
+          "path": "/root/.cache/huggingface/hub/models--CounterCurate--best-counting-clip-countercurate/snapshots/9f7232a32ae9b439d2b0f9703d10b24b903dddaa/checkpoints/epoch_15.pt"
+        }
+      ],
+      "b32-laion2b-s34b": [
+        {
+          "bytes": 605143316,
+          "path": "/root/.cache/huggingface/hub/models--laion--CLIP-ViT-B-32-laion2B-s34B-b79K/snapshots/1a25a446712ba5ee05982a381eed697ef9b435cf/open_clip_model.safetensors"
+        }
+      ],
+      "countbench": [
+        {
+          "bytes": 23385624,
+          "path": "/root/.cache/huggingface/hub/datasets--vikhyatk--CountBenchQA/snapshots/76d600309e9d6147bd3713b4cd431518ac1206c8/data/test-00000-of-00001.parquet"
+        }
+      ],
+      "dfn-b16-dfn2b": [
+        {
+          "bytes": 598597605,
+          "path": "/root/.cache/huggingface/hub/models--apple--DFN2B-CLIP-ViT-B-16/snapshots/8b023e8bb8b0a27c17859af548c9fc3105d6c29c/open_clip_pytorch_model.bin"
+        }
+      ],
+      "dfn-l14-dfn2b": [
+        {
+          "bytes": 1710610565,
+          "path": "/root/.cache/huggingface/hub/models--apple--DFN2B-CLIP-ViT-L-14/snapshots/13d68e40771108ec1812f566404e8c6f7de85f67/open_clip_pytorch_model.bin"
+        }
+      ],
+      "eva02-b16-merged2b": [
+        {
+          "bytes": 299427290,
+          "path": "/root/.cache/huggingface/hub/models--timm--eva02_base_patch16_clip_224.merged2b_s8b_b131k/snapshots/1db484c6a022ce66497420e0f60800aeffae5fe3/open_clip_model.safetensors"
+        }
+      ],
+      "eva02-l14-merged2b": [
+        {
+          "bytes": 855584096,
+          "path": "/root/.cache/huggingface/hub/models--timm--eva02_large_patch14_clip_224.merged2b_s4b_b131k/snapshots/bf4190eb65dd5204ffb03e980108beb1200e0873/open_clip_model.safetensors"
+        }
+      ],
+      "metaclip-b16-fullcc": [
+        {
+          "bytes": 598516980,
+          "path": "/root/.cache/huggingface/hub/models--timm--vit_base_patch16_clip_224.metaclip_2pt5b/snapshots/a984c098af95302ebc96bee023f7b8f69536f37b/open_clip_model.safetensors"
+        }
+      ],
+      "metaclip-l14-fullcc": [
+        {
+          "bytes": 1710517724,
+          "path": "/root/.cache/huggingface/hub/models--timm--vit_large_patch14_clip_224.metaclip_2pt5b/snapshots/1c09b97e09fb19bba2bf4548c9c7cca4b87f7888/open_clip_model.safetensors"
+        }
+      ],
+      "owlv2": [
+        {
+          "bytes": 619918824,
+          "path": "/root/.cache/huggingface/hub/models--google--owlv2-base-patch16-ensemble/snapshots/cfd3195ba4ea9592eec887ded089f4c08eff231d/model.safetensors"
+        },
+        {
+          "bytes": 414,
+          "path": "/root/.cache/huggingface/hub/models--google--owlv2-base-patch16-ensemble/snapshots/cfd3195ba4ea9592eec887ded089f4c08eff231d/config.json"
+        },
+        {
+          "bytes": 425,
+          "path": "/root/.cache/huggingface/hub/models--google--owlv2-base-patch16-ensemble/snapshots/cfd3195ba4ea9592eec887ded089f4c08eff231d/preprocessor_config.json"
+        },
+        {
+          "bytes": 1059962,
+          "path": "/root/.cache/huggingface/hub/models--google--owlv2-base-patch16-ensemble/snapshots/cfd3195ba4ea9592eec887ded089f4c08eff231d/vocab.json"
+        },
+        {
+          "bytes": 524619,
+          "path": "/root/.cache/huggingface/hub/models--google--owlv2-base-patch16-ensemble/snapshots/cfd3195ba4ea9592eec887ded089f4c08eff231d/merges.txt"
+        },
+        {
+          "bytes": 1100,
+          "path": "/root/.cache/huggingface/hub/models--google--owlv2-base-patch16-ensemble/snapshots/cfd3195ba4ea9592eec887ded089f4c08eff231d/tokenizer_config.json"
+        },
+        {
+          "bytes": 121,
+          "path": "/root/.cache/huggingface/hub/models--google--owlv2-base-patch16-ensemble/snapshots/cfd3195ba4ea9592eec887ded089f4c08eff231d/special_tokens_map.json"
+        },
+        {
+          "bytes": 67,
+          "path": "/root/.cache/huggingface/hub/models--google--owlv2-base-patch16-ensemble/snapshots/cfd3195ba4ea9592eec887ded089f4c08eff231d/added_tokens.json"
+        }
+      ],
+      "pixmo-official": [
+        {
+          "bytes": 59010,
+          "path": "/root/.cache/huggingface/hub/datasets--allenai--pixmo-count/snapshots/ebf51cf70e45d12374e64d475862e4f8d21d31d0/data/test-00000-of-00001.parquet"
+        },
+        {
+          "bytes": 59161,
+          "path": "/root/.cache/huggingface/hub/datasets--allenai--pixmo-count/snapshots/ebf51cf70e45d12374e64d475862e4f8d21d31d0/data/validation-00000-of-00001.parquet"
+        }
+      ],
+      "pixmo-test": [
+        {
+          "bytes": 456821232,
+          "path": "/root/.cache/huggingface/hub/datasets--Jiwon-Kang--pixmo-count-filtered-imgContained/snapshots/c598ca57e5d73154ad4daae57b6f9bb0456f82ac/data/test-00000-of-00002.parquet"
+        },
+        {
+          "bytes": 437748774,
+          "path": "/root/.cache/huggingface/hub/datasets--Jiwon-Kang--pixmo-count-filtered-imgContained/snapshots/c598ca57e5d73154ad4daae57b6f9bb0456f82ac/data/test-00001-of-00002.parquet"
+        }
+      ],
+      "pixmo-val": [
+        {
+          "bytes": 469019651,
+          "path": "/root/.cache/huggingface/hub/datasets--Jiwon-Kang--pixmo-count-filtered-imgContained/snapshots/c598ca57e5d73154ad4daae57b6f9bb0456f82ac/data/validation-00000-of-00002.parquet"
+        },
+        {
+          "bytes": 468477868,
+          "path": "/root/.cache/huggingface/hub/datasets--Jiwon-Kang--pixmo-count-filtered-imgContained/snapshots/c598ca57e5d73154ad4daae57b6f9bb0456f82ac/data/validation-00001-of-00002.parquet"
+        }
+      ],
+      "siglip2-b16-webli": [
+        {
+          "bytes": 1500786832,
+          "path": "/root/.cache/huggingface/hub/models--timm--ViT-B-16-SigLIP2/snapshots/eee10eff6dd8cabae2d7f379d4e8cfcd352030aa/open_clip_model.safetensors"
+        },
+        {
+          "bytes": 46382,
+          "path": "/root/.cache/huggingface/hub/models--timm--ViT-B-16-SigLIP2/snapshots/eee10eff6dd8cabae2d7f379d4e8cfcd352030aa/tokenizer_config.json"
+        },
+        {
+          "bytes": 34362885,
+          "path": "/root/.cache/huggingface/hub/models--timm--ViT-B-16-SigLIP2/snapshots/eee10eff6dd8cabae2d7f379d4e8cfcd352030aa/tokenizer.json"
+        },
+        {
+          "bytes": 327,
+          "path": "/root/.cache/huggingface/hub/models--timm--ViT-B-16-SigLIP2/snapshots/eee10eff6dd8cabae2d7f379d4e8cfcd352030aa/special_tokens_map.json"
+        }
+      ],
+      "siglip2-l16-256-webli": [
+        {
+          "bytes": 3526175648,
+          "path": "/root/.cache/huggingface/hub/models--timm--ViT-L-16-SigLIP2-256/snapshots/da9426945c7c5acbd3afd0c158c8bb9cfd4d8cc0/open_clip_model.safetensors"
+        },
+        {
+          "bytes": 46382,
+          "path": "/root/.cache/huggingface/hub/models--timm--ViT-L-16-SigLIP2-256/snapshots/da9426945c7c5acbd3afd0c158c8bb9cfd4d8cc0/tokenizer_config.json"
+        },
+        {
+          "bytes": 34362885,
+          "path": "/root/.cache/huggingface/hub/models--timm--ViT-L-16-SigLIP2-256/snapshots/da9426945c7c5acbd3afd0c158c8bb9cfd4d8cc0/tokenizer.json"
+        },
+        {
+          "bytes": 327,
+          "path": "/root/.cache/huggingface/hub/models--timm--ViT-L-16-SigLIP2-256/snapshots/da9426945c7c5acbd3afd0c158c8bb9cfd4d8cc0/special_tokens_map.json"
+        }
+      ],
+      "tallyqa-simple": [
+        {
+          "bytes": 468740545,
+          "path": "/root/.cache/huggingface/hub/datasets--mm-eval--TallyQA/snapshots/3e820ea1b6a6e859c028da4ecbeea65d37f50f3a/data/test-00000-of-00006.parquet"
+        },
+        {
+          "bytes": 461112517,
+          "path": "/root/.cache/huggingface/hub/datasets--mm-eval--TallyQA/snapshots/3e820ea1b6a6e859c028da4ecbeea65d37f50f3a/data/test-00001-of-00006.parquet"
+        },
+        {
+          "bytes": 462715693,
+          "path": "/root/.cache/huggingface/hub/datasets--mm-eval--TallyQA/snapshots/3e820ea1b6a6e859c028da4ecbeea65d37f50f3a/data/test-00002-of-00006.parquet"
+        },
+        {
+          "bytes": 464683853,
+          "path": "/root/.cache/huggingface/hub/datasets--mm-eval--TallyQA/snapshots/3e820ea1b6a6e859c028da4ecbeea65d37f50f3a/data/test-00003-of-00006.parquet"
+        },
+        {
+          "bytes": 511130335,
+          "path": "/root/.cache/huggingface/hub/datasets--mm-eval--TallyQA/snapshots/3e820ea1b6a6e859c028da4ecbeea65d37f50f3a/data/test-00004-of-00006.parquet"
+        }
+      ]
+    },
+    "phase3_integrity": {
+      "countbench": {
+        "benchmark": "countbench",
+        "dropped": 0,
+        "dropped_empty_phrase": 0,
+        "dropped_excluded_token": 0,
+        "dropped_not_how_many": 0,
+        "dropped_too_long": 0,
+        "hash_mismatches": 0,
+        "items": 491,
+        "retention": 1.0,
+        "rows_conflicting": 0,
+        "rows_considered": 491,
+        "rows_merged": 0,
+        "rows_read": 491
+      },
+      "pixmo-test": {
+        "benchmark": "pixmo-test",
+        "dropped": 0,
+        "dropped_empty_phrase": 0,
+        "dropped_excluded_token": 0,
+        "dropped_not_how_many": 0,
+        "dropped_too_long": 0,
+        "hash_mismatches": 464,
+        "items": 464,
+        "matched": 464,
+        "official_rows": 540,
+        "retention": 1.0,
+        "rows": 464,
+        "rows_conflicting": 0,
+        "rows_considered": 464,
+        "rows_merged": 0,
+        "rows_read": 464
+      },
+      "pixmo-val": {
+        "benchmark": "pixmo-val",
+        "dropped": 0,
+        "dropped_empty_phrase": 0,
+        "dropped_excluded_token": 0,
+        "dropped_not_how_many": 0,
+        "dropped_too_long": 0,
+        "hash_mismatches": 501,
+        "items": 501,
+        "matched": 501,
+        "official_rows": 540,
+        "retention": 1.0,
+        "rows": 501,
+        "rows_conflicting": 0,
+        "rows_considered": 501,
+        "rows_merged": 0,
+        "rows_read": 501
+      },
+      "tallyqa-simple": {
+        "benchmark": "tallyqa-simple",
+        "dropped": 141,
+        "dropped_empty_phrase": 55,
+        "dropped_excluded_token": 79,
+        "dropped_not_how_many": 0,
+        "dropped_too_long": 7,
+        "hash_mismatches": 0,
+        "items": 21294,
+        "retention": 0.9936663372563111,
+        "rows_conflicting": 199,
+        "rows_considered": 22262,
+        "rows_merged": 628,
+        "rows_read": 32158
+      }
+    },
+    "total_bytes": 18135338381
+  },
+  "model_spec": null,
+  "package_versions": {
+    "clipfam": "0.1.0",
+    "huggingface-hub": "2.5.0",
+    "nltk": "3.10.4",
+    "numpy": "2.5.5",
+    "open-clip-torch": "4.2.2",
+    "pandas": "3.1.1",
+    "pillow": "13.0.0",
+    "pyarrow": "26.0.1",
+    "python": "3.12.3",
+    "scikit-learn": "1.9.1",
+    "scipy": "1.18.1",
+    "torch": "2.14.1+cu130",
+    "transformers": "5.24.1"
+  },
+  "seeds": {
+    "seed": 0
+  }
+}
