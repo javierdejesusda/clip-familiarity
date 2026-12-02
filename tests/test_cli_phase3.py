@@ -525,7 +525,10 @@ def test_phase3_measures_one_checkpoint_on_cuda_with_32_images(
         detector = cli.covariates.OwlDetector("cuda")
     except Exception as error:
         pytest.skip(f"Phase 3 data is not in the local cache: {error}")
-    limited = {key: item.limited(32) for key, item in benchmarks.items()}
+    limited = {
+        key: item if key == phase3_pipeline.POOL else item.limited(32)
+        for key, item in benchmarks.items()
+    }
     found = {
         key: json.loads(
             json.dumps(
