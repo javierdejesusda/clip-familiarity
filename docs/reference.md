@@ -463,6 +463,122 @@ more (the word-start marker before a digit is its own token), a shift
 within the digits format that the per-format intercept absorbs. `zipf`
 comes from `wordfreq`.
 
+## Phase 3 results
+
+The pre-registered run is in `results/phase3/`: the 20 checkpoint JSONs (the
+18 decision checkpoints and the two CounterCurate context checkpoints),
+`decision.json`, `secondary.json` and `summary.md`. The covariates are in
+`results/phase3-covariates/`. Every file was written by code `9638930`
+(`git_dirty` false) at seed 0 on `cuda`, a Colab L4 GPU.
+`inputs.load_failed` is empty: no checkpoint failed to load. Before the
+run, the slow tests ran on the same machine with one test deselected,
+`test_phase3_measures_one_checkpoint_on_cuda_with_32_images`. Its 32-image
+limit leaves a calibration pool too small for the 5-fold stratified
+cross-validation of the logistic probe. That is an artifact of the test's
+size, fixed in a separate pull request; the run used the full 501-image
+`pixmo-val` pool (`pool_scan.items`).
+
+The decision is **kill**: transfer `not_replicated`, repair `none`. Each
+condition, as `decision.json` (`metrics.conditions`) states it:
+
+| Condition | Result | Key numbers |
+| --- | --- | --- |
+| P1 instrument, `pixmo-test` | fail | Spearman(`det_count`, N) = 0.366, minimum 0.50: T4 is not assessable and counts as not passed |
+| P1 count, `pixmo-test` | fail | 0 of 18 checkpoints across 0 of 7 lineages (minimum 12 and 5); T4 not assessable in 18; no other test fails |
+| P1 random intercept, `pixmo-test` | pass | mu = 0.067 (se 0.005, df 6), one-sided p = 3.42e-06 |
+| P1 instrument, `tallyqa-simple` | fail | Spearman(`det_count`, N) = 0.434, minimum 0.50: T4 is not assessable and counts as not passed |
+| P1 count, `tallyqa-simple` | fail | 0 of 18 across 0 of 7; T1 fails in 18, T2 in 18, T3 in 2, T4 not assessable in 18 |
+| P1 random intercept, `tallyqa-simple` | fail | mu = -0.385 (se 0.031, df 6), one-sided p = 1 |
+| P2 R0 count, `pixmo-test` | fail | 0 of 18 across 0 of 7; C1 fails in 18, C3 in 11 |
+| P2 R0 count, `tallyqa-simple` | fail | 0 of 18 across 0 of 7; C1, C2 and C3 fail in 18 |
+| P2 R0 Holm | fail | p: `pixmo-test` 0.993, `tallyqa-simple` 1; rung p 1, Holm-adjusted 1 |
+| P2 R1 count, `pixmo-test` | fail | 8 of 18 across 6 of 7; C1 fails in 10, C3 in 2 |
+| P2 R1 count, `tallyqa-simple` | fail | 0 of 18 across 0 of 7; C1, C2 and C3 fail in 18 |
+| P2 R1 Holm | fail | p: `pixmo-test` 0.00162, `tallyqa-simple` 0.997; rung p 0.997, Holm-adjusted 1 |
+| P2 R2 count, `pixmo-test` | pass | 17 of 18 across 7 of 7; C1 fails in 1 |
+| P2 R2 count, `tallyqa-simple` | fail | 0 of 18 across 0 of 7; C1, C2 and C3 fail in 18 |
+| P2 R2 Holm | fail | p: `pixmo-test` 1.86e-05, `tallyqa-simple` 1; rung p 1, Holm-adjusted 1 |
+| P2 R3 count, `pixmo-test` | fail | 9 of 18 across 6 of 7; C1 fails in 2, C3 in 9 |
+| P2 R3 count, `tallyqa-simple` | fail | 0 of 18 across 0 of 7; C1, C2 and C3 fail in 18 |
+| P2 R3 Holm | fail | p: `pixmo-test` 1.67e-05, `tallyqa-simple` 1; rung p 1, Holm-adjusted 1 |
+| P3 | pass | 16 of 18 (minimum 12); P3 (c) fails in 2 (`b32-400m-13b`, `siglip2-b16-webli`) |
+
+Why the verdicts follow:
+
+- Transfer is `not_replicated` because P1 fails on `pixmo-test`, so the
+  overall decision is kill. On `pixmo-test`, T1 to T3 fail in no
+  checkpoint; the failing test is T4, not assessable in all 18 because the
+  OWLv2 detector is not a valid instrument there (0.366 below 0.50). The
+  rule counts a not-assessable T4 as not passed, so the count condition
+  fails. The cause is the instrument, reported apart from the axis tests;
+  nothing is re-scored, and the verdict stays kill.
+- On `tallyqa-simple` the axis itself fails: `rho_wc` is below 0.30 (T1)
+  and not above every null band (T2) in all 18 checkpoints, and the
+  random-intercept mu is negative. The instrument is invalid there too
+  (0.434).
+- Repair is `none`: every rung fails its count condition on
+  `tallyqa-simple` (0 of 18) and every rung's Holm-adjusted p is 1, since a
+  rung's p is the larger of its two benchmarks' p values. R2 passes its
+  count condition on `pixmo-test` alone, which the rule does not accept.
+  Under the rule, AxisCount is a transductive result under uniform counts
+  and offers no counting repair, and the real-image transfer claim stays
+  restricted to CountBenchQA and is described as not replicated.
+- P3 passes, but under a kill it changes nothing.
+
+`summary.md` lists every failed per-checkpoint test with its numbers, and
+the sign tests on lineage medians (reported, never decisive).
+
+Secondary labels (`secondary.json`, no gate; none enters the verdict):
+
+- S1 "axis more label-efficient": holds for `axiscount_nt` (`pixmo-test` 18
+  of 18, `tallyqa-simple` 17 of 18) and for `axis_only` (18 and 18).
+- S2, transductive: "survives the matched baseline" holds on `pixmo-test`
+  (16 of 18) and not on `tallyqa-simple` (9 of 18); "prior-dependent" holds
+  on both (18 and 18; `tally` only on `tallyqa-simple`, A9).
+- S3 (prior-shifted and macro MAE) has no label; it is in each checkpoint's
+  `methods`.
+- S4: the R5 scale labels are `indeterminate` in 18 of 18 checkpoints for
+  every digit range and for words over 1..10; words over 1..100 give
+  `linear` 1, `indeterminate` 17 and "magnitude beyond covariates" 3; words
+  over 11..100 give `log` 3, `indeterminate` 15 and "magnitude beyond
+  covariates" 2.
+- S5 "N-dominant": `pixmo-test` 4 of 18, `tallyqa-simple` 0 of 18.
+- S6, share of checkpoints with `rho_wc` at least 0.50: `pixmo-test` 1.000,
+  `tallyqa-simple` 0.000.
+- The CounterCurate pair is exploratory (fine-tune minus base in
+  `exploratory.countercurate`), with no label.
+
+Disclosures:
+
+- Amendment A11. The first fetch attempt stopped at the TallyQA gate
+  (retention 0.0000, below 0.93) before any embedding: the pinned mirror
+  stores the question under the "question" key of the user turn, and the
+  parser read only "content" or "value". The parser was fixed to also read
+  "question", and the run restarted from scratch on code `9638930`. The gate
+  values, every threshold, the model set and the verdict rules are
+  unchanged.
+- Data-integrity gates (A7), from `metrics.phase3_integrity` of
+  `results/phase3-fetch/fetch.json`. That record is stored apart because
+  `fetch --phase3` rewrites `results/fetch/fetch.json` with only the Phase 3
+  assets; the earlier record stays in `results/fetch/`.
+
+  | Benchmark | Record |
+  | --- | --- |
+  | `tallyqa-simple` | 32,158 rows read; `rows_considered` 22,262 (required: exactly 22,262); 141 dropped by the noun-phrase rule (55 empty phrase, 79 excluded token, 7 too long); retention 0.99367 (1 - 141 / 22,262; minimum 0.93); 628 rows merged into an earlier item and 199 conflicting rows dropped, leaving 21,294 items |
+  | `pixmo-test` | 464 of 464 mirror rows `matched` (official table: 540 rows) |
+  | `pixmo-val` | 501 of 501 mirror rows `matched` (official table: 540 rows) |
+
+  `matched` counts mirror rows whose stored `image_sha256`, `count` and
+  `label` equal a row of the official table; only those three columns are
+  read, never the image bytes.
+- Every PixMo row in both splits is listed in `hash_mismatches` (464 of 464
+  test rows, 501 of 501 validation rows): the SHA-256 of the mirror's image
+  bytes differs from the `image_sha256` stored in the same row. By design,
+  the scan keeps such a row and flags it. Items are keyed by the hash of the
+  bytes actually embedded, so the link to the official table rests on the
+  stored hash, count and label, not on the image bytes. The repository does
+  not establish why the bytes differ.
+
 ## Storage and time
 
 The full input set is about 11 GB: 0.4 MB of count and class-list files, 6.1 GB
