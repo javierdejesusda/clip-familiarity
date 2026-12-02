@@ -18,6 +18,7 @@ approximate number axis: does a direction built only from captions such as
 | Number axis pilot | Is there one shared number axis in B/32 LAION-400M, measured on synthetic dot arrays that control item size and spacing? | kill | `results/number/` |
 | Number axis replication | Does the same rule hold on five unseen checkpoints from three families? | continue | `results/number-replication/` |
 | CountBenchQA | Does the caption-built axis transfer to real photographs, and does reranking with it reduce counting error? | continue | `results/countbench/` |
+| Phase 3 | Does the axis rank counts on two new real-image benchmarks across 18 checkpoints, and does a calibration that reads no test-set statistic turn it into better counting? | kill | `results/phase3/` |
 
 What the numbers support:
 
@@ -56,10 +57,24 @@ What the numbers support:
   and word frequency are not controlled. On CountBenchQA, a linear count
   calibration beats a log one in all ten models. That comparison follows the
   benchmark's count distribution and says little about the representation.
+- **Phase 3 (pre-registered, decision kill).** Transfer is
+  `not_replicated` and the repair verdict is `none`. P1 fails on both
+  decision benchmarks. On `pixmo-test` the only failing test is T4, which is
+  not assessable in all 18 checkpoints: the OWLv2 detector's Spearman with N
+  is 0.366, below the 0.50 instrument minimum, and the rule counts that as
+  not passed. On `tallyqa-simple` the instrument is also invalid (0.434),
+  and the axis fails T1 and T2 in all 18 checkpoints (random-intercept
+  mu = -0.385, p = 1). No rung of the non-transductive calibration holds:
+  every rung fails on `tallyqa-simple` (0 of 18), and each rung's
+  Holm-adjusted p is 1. The robustness gate P3 passes (16 of 18). Under the rule, the
+  real-image transfer claim stays restricted to CountBenchQA, and AxisCount
+  is a transductive result under uniform counts with no counting repair.
+  [docs/reference.md](docs/reference.md#phase-3-results) lists every
+  condition and the disclosures.
 
-Every result uses one stimulus seed, null bands of 100 samples and a single
-real-image benchmark. The diagnostics in `results/diagnostics/` are
-correlations across ten models, not causal tests.
+Every result before Phase 3 uses one stimulus seed, null bands of 100
+samples and a single real-image benchmark. The diagnostics in
+`results/diagnostics/` are correlations across ten models, not causal tests.
 
 ## Setup
 
