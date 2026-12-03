@@ -431,3 +431,8 @@ def test_told_support_null_permutes_images_once_per_replicate():
 def test_told_support_refuses_two_projections_on_one_image():
     with pytest.raises(ValueError, match="image"):
         ps.told_support([0.1, 0.2], [2, 3], [7, 7], 8.0, 0.5, 0.4)
+
+
+def test_bootstrap_constant_carries_the_memo_name():
+    assert ps.BOOTSTRAP == 2000
+    assert not hasattr(ps, "BOOTSTRAP_REPLICATES")

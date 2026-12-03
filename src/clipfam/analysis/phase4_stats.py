@@ -29,7 +29,7 @@ RANKING_ITEMS = 9
 BOUNDARY_ITEMS = 6
 ONE_MANY_ITEMS = 12
 BOOTSTRAP_SEED = (0, 4)
-BOOTSTRAP_REPLICATES = 2000
+BOOTSTRAP = 2000
 MAX_UNDEFINED_REPLICATES = 20
 INTERVAL_PERCENTILES = (2.5, 97.5)
 PROBE_FOLDS = 5
@@ -357,7 +357,7 @@ class ImageDraws:
 
 
 def image_draws(
-    image_ids: npt.ArrayLike, replicates: int = BOOTSTRAP_REPLICATES
+    image_ids: npt.ArrayLike, replicates: int = BOOTSTRAP
 ) -> ImageDraws:
     """Draws the image bootstrap replicates of one set.
 
