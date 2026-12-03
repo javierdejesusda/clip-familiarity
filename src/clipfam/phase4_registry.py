@@ -956,36 +956,50 @@ _CHUNK = 1 << 16
 _URL_SAFE = "/:@!$&'()*+,;=%?"
 
 
+_NAT64 = ipaddress.IPv6Network("64:ff9b::/96")
+
+
 class BlockedAddressError(Exception):
     """A request would reach a non-public address or downgrade to http."""
 
 
+def _embedded_ipv4(ip: ipaddress.IPv6Address) -> ipaddress.IPv4Address | None:
+    if ip.ipv4_mapped is not None:
+        return ip.ipv4_mapped
+    if ip.sixtofour is not None:
+        return ip.sixtofour
+    if ip.teredo is not None:
+        return ip.teredo[1]
+    if ip in _NAT64:
+        return ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
+    return None
+
+
 def check_address(address: str, *, allow_loopback: bool = False) -> None:
-    """Refuses an IP address that is not publicly routable.
+    """Refuses an IP address that is not globally routable.
+
+    Multicast is refused too, since `is_global` admits it. An IPv6 address
+    that embeds an IPv4 address (mapped, 6to4, the Teredo client or the
+    NAT64 prefix 64:ff9b::/96) is judged by that IPv4 address.
 
     Args:
         address: Resolved IPv4 or IPv6 address, optionally with a zone.
         allow_loopback: Accept loopback addresses; only local tests set it.
 
     Raises:
-        BlockedAddressError: The address is loopback (unless allowed), private,
-            link-local, multicast, reserved or unspecified, also when it is
-            an IPv4 address mapped into IPv6.
+        BlockedAddressError: The address, or the IPv4 address it embeds, is
+            not global or is multicast, except loopback when
+            `allow_loopback` is set.
     """
-    ip = ipaddress.ip_address(address.split("%")[0])
-    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
-        ip = ip.ipv4_mapped
+    ip: ipaddress.IPv4Address | ipaddress.IPv6Address = ipaddress.ip_address(
+        address.split("%")[0]
+    )
+    if isinstance(ip, ipaddress.IPv6Address):
+        ip = _embedded_ipv4(ip) or ip
     if allow_loopback and ip.is_loopback:
         return
-    if (
-        ip.is_loopback
-        or ip.is_private
-        or ip.is_link_local
-        or ip.is_multicast
-        or ip.is_reserved
-        or ip.is_unspecified
-    ):
-        raise BlockedAddressError(f"Non-public address: {ip}")
+    if not ip.is_global or ip.is_multicast:
+        raise BlockedAddressError(f"Non-global address: {address}")
 
 
 def follow_redirect(url: str, location: str) -> str:

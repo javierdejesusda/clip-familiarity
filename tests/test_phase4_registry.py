@@ -767,6 +767,10 @@ def test_alias_connection_error(base, path_or_url):
         "240.0.0.1",
         "::ffff:127.0.0.1",
         "::ffff:10.0.0.1",
+        "100.64.0.1",
+        "2002:7f00:1::",
+        "64:ff9b::a00:1",
+        "2001:0:4136:e378:8000:63bf:3fff:fdd2",
     ],
 )
 def test_check_address_refuses_non_public_addresses(address):
@@ -776,6 +780,9 @@ def test_check_address_refuses_non_public_addresses(address):
 
 def test_check_address_accepts_public_and_opt_in_loopback():
     p4.check_address("8.8.8.8")
+    p4.check_address("93.184.216.34")
+    p4.check_address("2002:5db8:d822::")
+    p4.check_address("64:ff9b::5db8:d822")
     p4.check_address("2001:4860:4860::8888")
     p4.check_address("127.0.0.1", allow_loopback=True)
     p4.check_address("::1", allow_loopback=True)
