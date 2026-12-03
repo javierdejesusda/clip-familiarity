@@ -9,6 +9,7 @@ public functions of `number`, `sensitivity`, `confounds`, `seen`,
 injected, so nothing here downloads data.
 """
 
+from collections import defaultdict
 from collections.abc import Callable
 from collections.abc import Iterable
 from collections.abc import Iterator
@@ -20,6 +21,7 @@ import io
 import json
 import math
 import pathlib
+import re
 from types import MappingProxyType
 from typing import Any
 from typing import Protocol
@@ -591,56 +593,169 @@ class Manifest:
     sha256: str
 
 
-def _check_item(set_name: str, item: Mapping[str, Any]) -> None:
-    try:
-        p4.Phase4Item(
-            set_name, str(item["image_id"]), item["category"], item["count"]
-        )
-    except (KeyError, TypeError, ValueError) as error:
+_HEX64 = re.compile("[0-9a-f]{64}")
+_DHASH = re.compile("[0-9a-f]{16}")
+_METHODS = ("pointing", "counting")
+_MANIFEST_FIELDS = frozenset({"set", "status", "quotas", "items"})
+
+
+def _is_int(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _is_real(value: object) -> bool:
+    return (
+        isinstance(value, int | float)
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+    )
+
+
+def _matches(pattern: re.Pattern[str]) -> Callable[[object], bool]:
+    def check(value: object) -> bool:
+        return isinstance(value, str) and pattern.fullmatch(value) is not None
+
+    return check
+
+
+_KINDS: Mapping[str, Callable[[object], bool]] = MappingProxyType(
+    {
+        "an integer": _is_int,
+        "a boolean": lambda value: isinstance(value, bool),
+        "a finite number": _is_real,
+        "a string": lambda value: isinstance(value, str),
+        "64 lowercase hex digits": _matches(_HEX64),
+        "16 lowercase hex digits": _matches(_DHASH),
+        "pointing or counting": lambda value: value in _METHODS,
+    }
+)
+"""Type rule of every kind of manifest field, by its description."""
+
+
+def _fields(set_name: str) -> dict[str, str]:
+    """Returns the kind of every field of an item of the set.
+
+    The fields are those the U2 manifest writer records (memo 3.2 and the
+    covariates of memo 3.3): COCO image ids are JSON integers, PixMo ids
+    the lowercase hex `image_sha256`, and `dhash` 16 hex digits (A12).
+    """
+    coco = set_name in p4.COCO_SETS
+    fields = {
+        "image_id": "an integer" if coco else "64 lowercase hex digits",
+        "category": "a string",
+        "count": "an integer",
+        "key": "a string",
+        "ranking": "a boolean",
+        "boundary": "a boolean",
+        "sha256": "64 lowercase hex digits",
+        "size": "an integer",
+        "dhash": "16 lowercase hex digits",
+        "mean_gradient": "a finite number",
+        "jpeg_bpp": "a finite number",
+    }
+    if coco:
+        fields |= {
+            "item_area": "a finite number",
+            "n_other": "an integer",
+            "cover": "a finite number",
+            "has_crowd": "a boolean",
+        }
+    else:
+        fields["n_labels_other"] = "an integer"
+    if set_name == p4.PIXMO_MIXED:
+        fields["method"] = "pointing or counting"
+    return fields
+
+
+def _check_item(set_name: str, item: object) -> None:
+    fields = _fields(set_name)
+    if not isinstance(item, Mapping) or set(item) != set(fields):
         raise p4.IntegrityError(
-            f"{set_name}: invalid item {item}: {error}"
-        ) from error
-    for key, value in item.items():
-        if isinstance(value, float) and not math.isfinite(value):
+            f"Gate G1: {set_name} item {item} does not hold exactly the "
+            f"fields {sorted(fields)}"
+        )
+    for field, kind in fields.items():
+        if not _KINDS[kind](item[field]):
             raise p4.IntegrityError(
-                f"Gate G1: {set_name} item {item['key']} has a value {key} "
-                "that is not finite"
+                f"Gate G1: {set_name} item {item['key']!r} has {field} "
+                f"{item[field]!r}, not {kind}"
             )
+    try:
+        key = p4.Phase4Item(
+            set_name, str(item["image_id"]), item["category"], item["count"]
+        ).key
+    except ValueError as error:
+        raise p4.IntegrityError(
+            f"Gate G1: {set_name} item {item['key']!r} is invalid: {error}"
+        ) from error
+    if item["key"] != key:
+        raise p4.IntegrityError(
+            f"Gate G1: {set_name} item {item['key']!r} does not carry its "
+            f"key {key!r}"
+        )
 
 
 def _check_balance(manifest: Manifest) -> None:
+    """Checks the quotas, the item order and the exact balance (memo 3.2).
+
+    Each category holds m_c items at each count 3..10, all ranking, and
+    BOUNDARY_FACTOR * m_c items at N = 1 and at N = 2, all boundary; the
+    first m_c items at N = 2 in key order are also ranking items, as the
+    U2 walk accepts them.
+    """
     name = manifest.set_name
-    if len(manifest.quotas) < p4.MIN_CATEGORIES:
+    quotas = manifest.quotas
+    if len(quotas) < p4.MIN_CATEGORIES:
         raise p4.IntegrityError(
-            f"Gate G1: {name} has {len(manifest.quotas)} categories, fewer "
+            f"Gate G1: {name} has {len(quotas)} categories, fewer "
             f"than {p4.MIN_CATEGORIES}"
         )
-    for category, quota in manifest.quotas.items():
-        if not p4.QUOTA_FLOOR <= quota <= p4.QUOTA_CAP:
+    for category, quota in quotas.items():
+        if not _is_int(quota) or not p4.QUOTA_FLOOR <= quota <= p4.QUOTA_CAP:
             raise p4.IntegrityError(
-                f"Gate G1: {name} category {category} has quota {quota}"
+                f"Gate G1: {name} category {category} has quota {quota!r}"
             )
-    found: dict[tuple[str, str, int], int] = {}
-    for item in manifest.items:
-        roles = [role for role in ("ranking", "boundary") if item[role]]
-        for role in roles or ["none"]:
-            cell = (item["category"], role, item["count"])
-            found[cell] = found.get(cell, 0) + 1
-    expected = {}
-    for category, quota in manifest.quotas.items():
-        for count in range(p4.COUNT_MIN, p4.COUNT_MAX + 1):
-            expected[(category, "ranking", count)] = quota
-        for count in (1, p4.COUNT_MIN):
-            expected[(category, "boundary", count)] = p4.BOUNDARY_FACTOR * quota
-    if found != expected:
+    items = manifest.items
+    order = [(item["category"], item["count"], item["key"]) for item in items]
+    if order != sorted(order):
+        raise p4.IntegrityError(
+            f"Gate G1: {name} items are not sorted by (category, N, key)"
+        )
+    pairs = {(item["image_id"], item["category"]) for item in items}
+    keys = {item["key"] for item in items}
+    if len(pairs) != len(items) or len(keys) != len(items):
+        raise p4.IntegrityError(f"Gate G1: {name} repeats an item")
+    cells: dict[tuple[str, int], list[Mapping[str, Any]]] = defaultdict(list)
+    for item in items:
+        cells[(item["category"], item["count"])].append(item)
+    expected = {
+        (category, count): quota
+        if count > p4.COUNT_MIN
+        else p4.BOUNDARY_FACTOR * quota
+        for category, quota in quotas.items()
+        for count in range(1, p4.COUNT_MAX + 1)
+    }
+    sizes = {cell: len(found) for cell, found in cells.items()}
+    if sizes != expected:
         wrong = sorted(
             cell
-            for cell in set(found) | set(expected)
-            if found.get(cell) != expected.get(cell)
+            for cell in set(sizes) | set(expected)
+            if sizes.get(cell) != expected.get(cell)
         )
         raise p4.IntegrityError(
             f"Gate G1: {name} breaks the exact balance at {wrong[:5]}"
         )
+    for (category, count), found in cells.items():
+        for index, item in enumerate(found):
+            ranking = count >= p4.COUNT_MIN and index < quotas[category]
+            boundary = count <= p4.COUNT_MIN
+            if (item["ranking"], item["boundary"]) != (ranking, boundary):
+                raise p4.IntegrityError(
+                    f"Gate G1: {name} breaks the exact balance: item "
+                    f"{item['key']!r} has ranking {item['ranking']} and "
+                    f"boundary {item['boundary']}, expected {ranking} and "
+                    f"{boundary}"
+                )
 
 
 def manifest_images(
@@ -652,8 +767,9 @@ def manifest_images(
         manifest: A loaded manifest.
 
     Returns:
-        The ascending distinct image identifiers (COCO ids as integers,
-        PixMo hashes as strings), and the byte SHA-256 and length of each.
+        The ascending distinct image identifiers (COCO ids as integers in
+        numeric order, PixMo hashes as strings), and the byte SHA-256 and
+        length of each.
 
     Raises:
         IntegrityError: Two items of one image carry different byte records.
@@ -666,10 +782,9 @@ def manifest_images(
                 f"Gate G1: {manifest.set_name} image {item['image_id']} has "
                 "two byte records"
             )
-    ids = sorted(records)
-    array = np.array(
-        ids, dtype=np.int64 if manifest.set_name in p4.COCO_SETS else np.str_
-    )
+    coco = manifest.set_name in p4.COCO_SETS
+    ids = sorted(records, key=int if coco else str)
+    array = np.array(ids, dtype=np.int64 if coco else np.str_)
     return (
         array,
         tuple(records[i][0] for i in ids),
@@ -680,10 +795,13 @@ def manifest_images(
 def load_manifest(path: pathlib.Path) -> Manifest:
     """Loads one committed manifest and checks gate G1 on it.
 
-    An available manifest needs at least MIN_CATEGORIES categories, quotas
-    in QUOTA_FLOOR..QUOTA_CAP, exact balance (m_c ranking items at each
-    count 2..10, 3 * m_c boundary items at N = 1 and at N = 2), finite
-    covariates and one byte record per image.
+    An available manifest needs at least MIN_CATEGORIES categories, integer
+    quotas in QUOTA_FLOOR..QUOTA_CAP, items of exactly the fields and JSON
+    types the U2 writer records (memo 3.2 and 3.3) with their own keys and
+    finite covariates, the canonical item order (category, N, key), no
+    repeated item, exact balance (m_c ranking items at each count 2..10,
+    3 * m_c boundary items at N = 1 and at N = 2, the first m_c of N = 2 in
+    key order being the ranking ones) and one byte record per image.
 
     Args:
         path: `manifest-<set>.json`.
@@ -698,13 +816,23 @@ def load_manifest(path: pathlib.Path) -> Manifest:
         raise p4.IntegrityError(f"No committed manifest at {path}")
     data = path.read_bytes()
     content = json.loads(data.decode("utf-8"))
-    expected = path.name.removeprefix("manifest-").removesuffix(".json")
-    if content.get("set") != expected or content["set"] not in p4.SET_ORDER:
+    if (
+        not isinstance(content, dict)
+        or set(content) != _MANIFEST_FIELDS
+        or not isinstance(content["quotas"], dict)
+        or not isinstance(content["items"], list)
+    ):
         raise p4.IntegrityError(
-            f"{path} holds the manifest of {content.get('set')}"
+            f"Gate G1: {path} does not hold exactly the fields "
+            f"{sorted(_MANIFEST_FIELDS)} with a quota table and an item list"
         )
-    if content.get("status") not in _STATUSES:
-        raise p4.IntegrityError(f"{path} has status {content.get('status')}")
+    expected = path.name.removeprefix("manifest-").removesuffix(".json")
+    if content["set"] != expected or content["set"] not in p4.SET_ORDER:
+        raise p4.IntegrityError(
+            f"{path} holds the manifest of {content['set']}"
+        )
+    if content["status"] not in _STATUSES:
+        raise p4.IntegrityError(f"{path} has status {content['status']}")
     manifest = Manifest(
         set_name=content["set"],
         status=content["status"],

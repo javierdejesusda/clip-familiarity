@@ -756,6 +756,150 @@ class TestBalance:
             pipe.load_manifest(_edited(tmp_path, split))
 
 
+def _cell(manifest: dict, category: str, count: int) -> list[dict]:
+    return sorted(
+        (
+            item
+            for item in manifest["items"]
+            if item["category"] == category and item["count"] == count
+        ),
+        key=lambda item: item["key"],
+    )
+
+
+def _resort(manifest: dict) -> None:
+    manifest["items"].sort(key=lambda i: (i["category"], i["count"], i["key"]))
+
+
+def _disjoint_twos(manifest: dict) -> None:
+    cell = _cell(manifest, "cow", 2)
+    for index, item in enumerate(cell[:10]):
+        item["ranking"] = False
+        extra = dict(item, image_id=900000 + index, ranking=True)
+        extra["boundary"] = False
+        extra["key"] = phase4_registry.item_key(
+            phase4_registry.COCO_FRESH, str(extra["image_id"]), "cow"
+        )
+        manifest["items"].append(extra)
+    _resort(manifest)
+
+
+def _last_twos_ranked(manifest: dict) -> None:
+    cell = _cell(manifest, "cow", 2)
+    for item in cell[:10]:
+        item["ranking"] = False
+    for item in cell[-10:]:
+        item["ranking"] = True
+
+
+def _repeated_item(manifest: dict) -> None:
+    cell = _cell(manifest, "cow", 7)
+    items = manifest["items"]
+    items.remove(cell[1])
+    items.insert(items.index(cell[0]) + 1, dict(cell[0]))
+
+
+def _set_field(field: str, value: object, index: int = 5):
+    def edit(manifest: dict) -> None:
+        manifest["items"][index][field] = value
+
+    return edit
+
+
+def _drop_field(field: str):
+    def edit(manifest: dict) -> None:
+        del manifest["items"][5][field]
+
+    return edit
+
+
+def _float_quota(manifest: dict) -> None:
+    manifest["quotas"]["cow"] = 10.0
+
+
+def _string_ids(manifest: dict) -> None:
+    for item in manifest["items"]:
+        item["image_id"] = str(item["image_id"])
+
+
+def _forged_key(manifest: dict) -> None:
+    manifest["items"][5]["key"] += "0"
+
+
+def _true_count(manifest: dict) -> None:
+    item = next(i for i in manifest["items"] if i["count"] == 1)
+    item["count"] = True
+
+
+def _swapped(manifest: dict) -> None:
+    items = manifest["items"]
+    items[0], items[1] = items[1], items[0]
+
+
+class TestItemRules:
+    """Gate G1 item rules of memo section 3.2 and the U2 manifest writer."""
+
+    @pytest.mark.parametrize(
+        "edit",
+        [
+            pytest.param(_disjoint_twos, id="disjoint-n2-roles"),
+            pytest.param(_last_twos_ranked, id="last-n2-ranked"),
+            pytest.param(_repeated_item, id="repeated-item"),
+            pytest.param(_set_field("item_area", None), id="area-none"),
+            pytest.param(_drop_field("mean_gradient"), id="no-gradient"),
+            pytest.param(_forged_key, id="forged-key"),
+            pytest.param(_float_quota, id="float-quota"),
+            pytest.param(_string_ids, id="string-coco-ids"),
+            pytest.param(_set_field("sha256", "Z" * 64), id="bad-sha256"),
+            pytest.param(_set_field("dhash", "0" * 15), id="short-dhash"),
+            pytest.param(_set_field("dhash", "G" * 16), id="bad-dhash"),
+            pytest.param(_true_count, id="bool-count"),
+            pytest.param(_set_field("ranking", 0), id="int-ranking"),
+            pytest.param(_set_field("has_crowd", 1), id="int-has-crowd"),
+            pytest.param(_set_field("n_other", 3.5), id="float-n-other"),
+            pytest.param(_set_field("size", True), id="bool-size"),
+            pytest.param(_set_field("url", "http://x"), id="extra-field"),
+            pytest.param(
+                _set_field("jpeg_bpp", float("inf")), id="infinite-bpp"
+            ),
+            pytest.param(_swapped, id="item-order"),
+        ],
+    )
+    def test_manifest_breaking_a_rule_is_refused(
+        self, tmp_path: pathlib.Path, edit
+    ) -> None:
+        with pytest.raises(phase4_registry.IntegrityError, match="G1"):
+            pipe.load_manifest(_edited(tmp_path, edit))
+
+    def test_mixed_method_must_be_pointing_or_counting(
+        self, tmp_path: pathlib.Path
+    ) -> None:
+        fixture = _Fixture(phase4_registry.PIXMO_MIXED)
+        pipe.load_manifest(fixture.write(tmp_path / "ok"))
+        fixture.manifest["items"][5]["method"] = "drawing"
+        with pytest.raises(phase4_registry.IntegrityError, match="method"):
+            pipe.load_manifest(fixture.write(tmp_path / "bad"))
+
+    def test_pixmo_id_must_be_lowercase_hex(
+        self, tmp_path: pathlib.Path
+    ) -> None:
+        fixture = _Fixture(phase4_registry.PIXMO_POINTS)
+        item = fixture.manifest["items"][5]
+        item["image_id"] = item["image_id"].upper()
+        with pytest.raises(phase4_registry.IntegrityError, match="G1"):
+            pipe.load_manifest(fixture.write(tmp_path))
+
+    def test_coco_ids_are_sorted_as_numbers(
+        self, tmp_path: pathlib.Path
+    ) -> None:
+        fixture = _Fixture(phase4_registry.COCO_FRESH)
+        manifest = pipe.load_manifest(fixture.write(tmp_path))
+        ids, _, _ = pipe.manifest_images(manifest)
+        expected = sorted({i["image_id"] for i in fixture.manifest["items"]})
+        assert ids.tolist() == expected
+        assert ids.dtype.kind == "i"
+
+
 def _prominent_candidates(drop: int = 0) -> list:
     from clipfam import phase4_benchmarks
 
