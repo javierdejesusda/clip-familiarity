@@ -637,8 +637,8 @@ The run sequence, each step resumable:
    and per-set caches; an interrupted fetch resumes from the records in
    `data/phase4/` without repeating a recorded fetch.
 
-`--phase4` takes no other `fetch` option (also not `--run`, `--seed`,
-`--model` or `--device`) and `--replay` requires `--phase4`. Both are left out of `fetch --help`, so the help of every
+`--phase4` refuses every other `fetch` option set away from its default
+(`--run`, `--seed`, `--model` and `--device` included) and `--replay` requires `--phase4`. Both are left out of `fetch --help`, so the help of every
 earlier command is unchanged.
 
 | Gate | Where | Requirement |
