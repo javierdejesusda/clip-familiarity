@@ -1,0 +1,31 @@
+{
+ "coverage": "passed",
+ "drops": {
+  "F1": 51208,
+  "F2": 8,
+  "F3": 0,
+  "F4": 45,
+  "F5": 0,
+  "F6": 21
+ },
+ "images": {
+  "checked": 14341,
+  "inventory": 19434
+ },
+ "manifests": {
+  "coco-fresh": "95ebb8636ead5049bf9f47d2d14804dd64a129904341e3c6fbfcb887b2df2ed6",
+  "coco-prominent": "34a8503330f8172b9ae3191d943af5fe8762ff8599479f8d27d12d53c478568d",
+  "pixmo-mixed": "4cc2b3d93a20611bb510e95381c63f30bf634a914030d386671046bf454568be",
+  "pixmo-points": "fba1b304b47255abfc6e59c852d7f919e44bbbb2ed183fd16b7f4fea77c78808"
+ },
+ "statement": "no detected overlap under F1 to F6",
+ "table_drops": {
+  "coco": {
+   "F1": 51208,
+   "F2": 4
+  },
+  "pixmo": {
+   "F2": 4
+  }
+ }
+}
