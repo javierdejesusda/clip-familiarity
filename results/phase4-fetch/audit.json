@@ -1,0 +1,612 @@
+{
+ "items": [
+  {
+   "category": "window",
+   "count": 1,
+   "image_id": "619b720783a946fc47d6458d6a37c75141e05cf4a71e12984c5584d3a6c16b8e",
+   "label": "exact"
+  },
+  {
+   "category": "flower",
+   "count": 1,
+   "image_id": "12c33730c4c7aa64c532ca0d100509b2c46b5ce70c2de7b46dcdea43a0d00e13",
+   "label": "exact"
+  },
+  {
+   "category": "plant",
+   "count": 1,
+   "image_id": "2b744e6a3c94751ca37a4a942c0fdafaed333d748d312e3da049e76c231e3543",
+   "label": "undercount"
+  },
+  {
+   "category": "person",
+   "count": 1,
+   "image_id": "178237f6bcf5bdf7c6096c9babfa2d0263131d5cdec6957d55bb30218da0aa1c",
+   "label": "exact"
+  },
+  {
+   "category": "shoe",
+   "count": 1,
+   "image_id": "7f26536cda06d5861e7f5d27b398e60f4a0e7675795546c997009071994fc49b",
+   "label": "unclear"
+  },
+  {
+   "category": "chair",
+   "count": 1,
+   "image_id": "52eddaeda99644e63fa38029dcf9183f5cbee6c4becec6f9d2102754f63a9158",
+   "label": "exact"
+  },
+  {
+   "category": "person",
+   "count": 1,
+   "image_id": "fe8a55129f037dec20e5b9913969c59aa5de4798fb34caa912e23127482d815a",
+   "label": "exact"
+  },
+  {
+   "category": "building",
+   "count": 1,
+   "image_id": "4a1065d44f068fd012878eb0ee7d4a68a656385b16d80e9e7b6984f4ceac3911",
+   "label": "undercount"
+  },
+  {
+   "category": "person",
+   "count": 1,
+   "image_id": "fb949d97ce0c40a094b133a7d917d8386b22f91e1e4b537d17a70cb31947410b",
+   "label": "unclear"
+  },
+  {
+   "category": "sign",
+   "count": 1,
+   "image_id": "6327016c7fd1266ed4959675517dde1c516ef32a8b7e37614be2bdd9aac87edf",
+   "label": "undercount"
+  },
+  {
+   "category": "building",
+   "count": 2,
+   "image_id": "55c69423b73d00e91282b30bcc47ac7e034d199549334d7060420241707323db",
+   "label": "exact"
+  },
+  {
+   "category": "person",
+   "count": 2,
+   "image_id": "417eb6bbe632ab43c4d9301eac312ec52c992000aac22f4fe3ef1d6ef16115c0",
+   "label": "exact"
+  },
+  {
+   "category": "tree",
+   "count": 2,
+   "image_id": "a2e7a7eb9ff55976c771d11ad933b1c6159b7728a900465246b3b09408241645",
+   "label": "undercount"
+  },
+  {
+   "category": "building",
+   "count": 2,
+   "image_id": "4b3cc87ed3993d98948943beb114034e81878031f2e08337dddbcd807b3cdbd5",
+   "label": "undercount"
+  },
+  {
+   "category": "plant",
+   "count": 2,
+   "image_id": "0f18efb3d9f73c374499815bd2237b09da15ef048c2df053281fff7c957b943b",
+   "label": "undercount"
+  },
+  {
+   "category": "flower",
+   "count": 2,
+   "image_id": "0cfb755628cd0baf5ce00f59e5ca4df633e4cb5bc45dabdc9a499af977f40b5a",
+   "label": "undercount"
+  },
+  {
+   "category": "person",
+   "count": 2,
+   "image_id": "c71d62e7f289b912551a346d0b1b9d0c4b4225ddb3122790a2d3068e230d9043",
+   "label": "exact"
+  },
+  {
+   "category": "flower",
+   "count": 2,
+   "image_id": "115fb4a50bbf59596d1d78ea17b238c468aa48a5431a602dc1626ba659442c05",
+   "label": "undercount"
+  },
+  {
+   "category": "window",
+   "count": 2,
+   "image_id": "c350d5fe26bd71df9b5748a267bd739d822d8054bcba03acfa6c691b9ca6fa1b",
+   "label": "exact"
+  },
+  {
+   "category": "tree",
+   "count": 2,
+   "image_id": "38bb9fa484d1afc30de2b310e86b334d2cd94f59995f7ee5d4e460615c6a49d9",
+   "label": "exact"
+  },
+  {
+   "category": "flower",
+   "count": 3,
+   "image_id": "21c36678e2594c99c83a5fddbb393add92c9809580246ef39471e98e7610aa56",
+   "label": "exact"
+  },
+  {
+   "category": "car",
+   "count": 3,
+   "image_id": "5b609784542efaa811df753ff53fa20cc33a1cd42fde395d7822c7c4c278f762",
+   "label": "exact"
+  },
+  {
+   "category": "window",
+   "count": 3,
+   "image_id": "f42b42679fc6a59a51231539808e550791cce7f3c58ae759e27dbd5dc3aa203e",
+   "label": "exact"
+  },
+  {
+   "category": "tree",
+   "count": 3,
+   "image_id": "d005b85d4844a871ee001fe846fa6ae30525ab780ed9ae20c0c0a808455f8632",
+   "label": "undercount"
+  },
+  {
+   "category": "window",
+   "count": 3,
+   "image_id": "0a489b7a5e7f9494d953707247f78a469b1f942842aa644cf7dadcbe3270e070",
+   "label": "undercount"
+  },
+  {
+   "category": "car",
+   "count": 3,
+   "image_id": "e05ea980a15d484928264dc73aa4a515f2d4bb83eb378f2fde8d938632869069",
+   "label": "exact"
+  },
+  {
+   "category": "tree",
+   "count": 3,
+   "image_id": "ea47eb0029bca03f7ec68b79c0be5493c5878321f103cf94b9e1f1d6317ff7bc",
+   "label": "exact"
+  },
+  {
+   "category": "window",
+   "count": 3,
+   "image_id": "c61366da903c283428d49c19645d66e2a30560f0425926b258d29c2d3709895b",
+   "label": "exact"
+  },
+  {
+   "category": "flower",
+   "count": 3,
+   "image_id": "c107fccb3d20b786c2a6d316d4dd35f667cb2b14faf6e9f45290eaa80fdb9809",
+   "label": "exact"
+  },
+  {
+   "category": "window",
+   "count": 3,
+   "image_id": "25621ee2730b9db0350efd5863dc3a1ff255cc1b99f1c88d76bb5f5289d61931",
+   "label": "exact"
+  },
+  {
+   "category": "person",
+   "count": 4,
+   "image_id": "b7900fd032b4add46b88ad6f6b85236936ce385b249f4242ed4dedd7b15371b4",
+   "label": "unclear"
+  },
+  {
+   "category": "building",
+   "count": 4,
+   "image_id": "7050d991377e20f2c16eb875c7820f62a52a67f8bc3408d54b13cb7a2c8efcff",
+   "label": "undercount"
+  },
+  {
+   "category": "window",
+   "count": 4,
+   "image_id": "817b6b13b609261dfecc71f64c69e920a2e324ebcc3caa9c3c3489a408f3696a",
+   "label": "exact"
+  },
+  {
+   "category": "flower",
+   "count": 4,
+   "image_id": "52c6e9cbc2a11dfa0bb1723113beb1213b83c2b8f46ca66c63a89f9a8e9392d7",
+   "label": "undercount"
+  },
+  {
+   "category": "person",
+   "count": 4,
+   "image_id": "845a561dd4546ff5390aaec685f47aa0f245f288f6794e18232e2856e9bafbdd",
+   "label": "unclear"
+  },
+  {
+   "category": "shoe",
+   "count": 4,
+   "image_id": "465c2201d02c38c36b708f44379dc95b9972ea55565cc480114795d41519f854",
+   "label": "exact"
+  },
+  {
+   "category": "window",
+   "count": 4,
+   "image_id": "28db02eb6eb463f582f9d7b6ca5a9beb1ce5a74ee4f3ee380b11090551d43074",
+   "label": "unclear"
+  },
+  {
+   "category": "plant",
+   "count": 4,
+   "image_id": "d0e8302a00c086a45ed622c6a7f548a8cb6872c630cd0b9ec9017a6bdf5c035e",
+   "label": "undercount"
+  },
+  {
+   "category": "sign",
+   "count": 4,
+   "image_id": "80948bd85e25981bdc01886528ff014f88efc18ac5e267c66e9daeb6da752a27",
+   "label": "exact"
+  },
+  {
+   "category": "sign",
+   "count": 4,
+   "image_id": "9d389abc3387749c96f8c162863b79925bf6ebf25a65cc3f97ed3e353b5d6f02",
+   "label": "exact"
+  },
+  {
+   "category": "plant",
+   "count": 5,
+   "image_id": "8e465f7853322ad3cb0eeeae6cbe126cfc04a9c73b4605bc09284d385fe44a11",
+   "label": "unclear"
+  },
+  {
+   "category": "plant",
+   "count": 5,
+   "image_id": "005f930d59b10aeada43b160bd51e687d68683afaef00147d0c7cbb019da9543",
+   "label": "exact"
+  },
+  {
+   "category": "person",
+   "count": 5,
+   "image_id": "25c63ca2f4d8f5368fdd7fbb35e6f5db383d796e42fff46ccdbb61dafa72e677",
+   "label": "exact"
+  },
+  {
+   "category": "person",
+   "count": 5,
+   "image_id": "f53794b2bb8ff8ead26cd57a3d9e9c8c0dc437a2bfa8f7fe6161367d5174acae",
+   "label": "exact"
+  },
+  {
+   "category": "person",
+   "count": 5,
+   "image_id": "b19253e91370b9c36ab85e0fab80bea7ab57e76a3b215627e31a4bb3024dcaaf",
+   "label": "undercount"
+  },
+  {
+   "category": "window",
+   "count": 5,
+   "image_id": "4ab0b47004b560df82281925197d7a3df39c1a721a4f90617c7942e15627ac3b",
+   "label": "undercount"
+  },
+  {
+   "category": "window",
+   "count": 5,
+   "image_id": "af66a0ed32a276dca84efae05c597bb25c474f96daf7847d0eb8065f382cd312",
+   "label": "undercount"
+  },
+  {
+   "category": "window",
+   "count": 5,
+   "image_id": "b0a1b3101fa44cc7ec7529b79cc58e521630e80ae7aa5a7dbeff66c5474410d4",
+   "label": "undercount"
+  },
+  {
+   "category": "person",
+   "count": 5,
+   "image_id": "0b2fa10d99fd1a1cfc24695a80da1543f0f7a93e89d318f00544b579f69cf138",
+   "label": "exact"
+  },
+  {
+   "category": "person",
+   "count": 5,
+   "image_id": "282780d6c663b3d6016ee88b946322d683d73af44b98d507b8c75ae515e4ac4b",
+   "label": "exact"
+  },
+  {
+   "category": "building",
+   "count": 6,
+   "image_id": "89aa87bc4d802754b8f774a2151c0470e5684bd829d69ecc063867efeaf7b277",
+   "label": "overcount"
+  },
+  {
+   "category": "shoe",
+   "count": 6,
+   "image_id": "5a94b4cf0cec3ca837465d4d5261070cfc4f493605b4536deb63af3228571f5c",
+   "label": "unclear"
+  },
+  {
+   "category": "window",
+   "count": 6,
+   "image_id": "7406f7c6380ed2e4294919969dc5ef3c390296e851efee601acb0f4dc26f358c",
+   "label": "unclear"
+  },
+  {
+   "category": "plant",
+   "count": 6,
+   "image_id": "bf96b242733e29b6826e569190a52e2f4ae2190bfcb31a601a2d0d4d0538b93f",
+   "label": "undercount"
+  },
+  {
+   "category": "tree",
+   "count": 6,
+   "image_id": "b934f2e8d4cff1799ebea57143f6e253dbb3c7a069925bb0b74d0c0438f1be1b",
+   "label": "exact"
+  },
+  {
+   "category": "window",
+   "count": 6,
+   "image_id": "e8910c0bc5e2e189792c66608ac6dd94201d355b11ce7865c8a092491c0b0baf",
+   "label": "unclear"
+  },
+  {
+   "category": "flower",
+   "count": 6,
+   "image_id": "4efdf8c33cdbf8a1072f4529db48cc722cfa7e4db04149239757552984d820ae",
+   "label": "unclear"
+  },
+  {
+   "category": "tree",
+   "count": 6,
+   "image_id": "480130b9a79d35e9684ae9b919b41ab4482656841fb985f3e4b3a32fd506ad5f",
+   "label": "undercount"
+  },
+  {
+   "category": "sign",
+   "count": 6,
+   "image_id": "1d60cae90d65c0bf0fc7ba39b547c0f8f04751954e40a302bfcf9e3f1e673b7e",
+   "label": "exact"
+  },
+  {
+   "category": "building",
+   "count": 6,
+   "image_id": "4c7cca80c2d889e42d45342433c096c49f5b3a22badbd6217aa2a24187d995cc",
+   "label": "exact"
+  },
+  {
+   "category": "person",
+   "count": 7,
+   "image_id": "38f60c78274d1375144ee789d46363b9275982bf80ea135a860e02f5800bbbf3",
+   "label": "undercount"
+  },
+  {
+   "category": "sign",
+   "count": 7,
+   "image_id": "d70373f571e51d42da4656e786e8238cadf00778b18760aba97b4c229f800617",
+   "label": "undercount"
+  },
+  {
+   "category": "window",
+   "count": 7,
+   "image_id": "2684d8bde53c20136ccb52f2939881f3d777ed8ef0d4d78db84f1672d5622d3d",
+   "label": "undercount"
+  },
+  {
+   "category": "flower",
+   "count": 7,
+   "image_id": "5b92d1333b91b0db261a112beed0e3e079e5b693d77a3561c437d2137148fd64",
+   "label": "unclear"
+  },
+  {
+   "category": "tree",
+   "count": 7,
+   "image_id": "a677a76cd8970fec9c6e9167bd5a764342b51dc953b146908e06e66feff2b841",
+   "label": "undercount"
+  },
+  {
+   "category": "shoe",
+   "count": 7,
+   "image_id": "bc87d0b0c3b896158509785f199f69fbb374663dabcd9cd1d4050144d4d6ac8e",
+   "label": "undercount"
+  },
+  {
+   "category": "car",
+   "count": 7,
+   "image_id": "2b5bb3fe5e558d4ba662bddf5e0dd2ba999033b87b4e8a85daa520eb2aeb4e3c",
+   "label": "exact"
+  },
+  {
+   "category": "car",
+   "count": 7,
+   "image_id": "d0230c86aa0bd3da04ad74e9f1c6c12704c6a5d398811eeb4505d9f80fbd37d4",
+   "label": "undercount"
+  },
+  {
+   "category": "person",
+   "count": 7,
+   "image_id": "2fcefdbb4d9210d04c268228848721f1534dcc3cac643053cc2cfb4f3b87f756",
+   "label": "exact"
+  },
+  {
+   "category": "person",
+   "count": 7,
+   "image_id": "11d9d2116315351d34b8656f1fd88c5b6c8f7bd62cc94e0cd3a5f2d3b387cb31",
+   "label": "undercount"
+  },
+  {
+   "category": "shoe",
+   "count": 8,
+   "image_id": "81a3d7a89fd33f10bbe531ede126836ccacc3dfe9b615eefd6e8faaf88212bca",
+   "label": "exact"
+  },
+  {
+   "category": "plant",
+   "count": 8,
+   "image_id": "08726475d3eb88a4d5c1779afcdea5daaff0034cf8b7b76e64b52996b63df3d7",
+   "label": "undercount"
+  },
+  {
+   "category": "chair",
+   "count": 8,
+   "image_id": "50003ae52f8439805d64ddaffc9b306e0a57ba2d1b4ef4b6217226653a4c2ae3",
+   "label": "exact"
+  },
+  {
+   "category": "tree",
+   "count": 8,
+   "image_id": "fa5a4073c515b63ae12a1a7d49224734f0b923fb76dba7e0f1fffe0e6dc971a8",
+   "label": "exact"
+  },
+  {
+   "category": "plant",
+   "count": 8,
+   "image_id": "80850acf6b24d7644de37054d428978a26591f4666b8c09db616aa319a421272",
+   "label": "exact"
+  },
+  {
+   "category": "person",
+   "count": 8,
+   "image_id": "4d59527aea8386695b6a2d5ca07a803c863fc2e14a6dfc4b7db8c7f253a60aad",
+   "label": "exact"
+  },
+  {
+   "category": "tree",
+   "count": 8,
+   "image_id": "c1a8ea3a8b2fcd825edf93ba7751ecf3ed1426e40d4d46d40bed5f27dd49de66",
+   "label": "undercount"
+  },
+  {
+   "category": "shoe",
+   "count": 8,
+   "image_id": "dfdfbc2f65de716fae821f6476097afcb55f120c7bc593575424ee6a34251dfd",
+   "label": "exact"
+  },
+  {
+   "category": "window",
+   "count": 8,
+   "image_id": "aa8805ad0aed29f098b20ea3f2987e37008e253c100737632dedb12848ae9798",
+   "label": "undercount"
+  },
+  {
+   "category": "person",
+   "count": 8,
+   "image_id": "19fc9098f888a3e6b55c36731ad6b298c076edfa6bc02c6570058e89a3c3d498",
+   "label": "unclear"
+  },
+  {
+   "category": "car",
+   "count": 9,
+   "image_id": "fa3e98dab0d4dc7e77f4bb9a680fd83e0c2779f706ec6db696f9282d11ab96c7",
+   "label": "exact"
+  },
+  {
+   "category": "plant",
+   "count": 9,
+   "image_id": "22affed9c9c5d56add7d4a8b38c8c01e38574a454154c2af0f182d754e8d986f",
+   "label": "unclear"
+  },
+  {
+   "category": "plant",
+   "count": 9,
+   "image_id": "7ad052fcf9c65443d501eec8143bc8b2808db226ff6d318205944ba3506ad17d",
+   "label": "overcount"
+  },
+  {
+   "category": "building",
+   "count": 9,
+   "image_id": "575ae350bcb04ad8b959032c7e88e65ef003b5254135850d9bbbf682d6c37ec0",
+   "label": "undercount"
+  },
+  {
+   "category": "car",
+   "count": 9,
+   "image_id": "ae2ceb1f280745bd4c89c28b55688267c270129ff9fc5b2e6bb9a5ef34a54c5a",
+   "label": "exact"
+  },
+  {
+   "category": "car",
+   "count": 9,
+   "image_id": "e97d025225411a37298aed4f0de83f318ee3ec42ebf82569116ff86e6ea93965",
+   "label": "undercount"
+  },
+  {
+   "category": "chair",
+   "count": 9,
+   "image_id": "4b67e1a26fecff52345b3f53a42d4981aad8a25c4bd014543835b352db26e159",
+   "label": "exact"
+  },
+  {
+   "category": "tree",
+   "count": 9,
+   "image_id": "3e8f3ae4221fd1c2e57e4c9f1d99053ff1c463f50e569049de622a81904030c3",
+   "label": "undercount"
+  },
+  {
+   "category": "person",
+   "count": 9,
+   "image_id": "e4571bb9cf8e799e0352bc8edb10460e5a026b00853701d465634ccd560fe0e6",
+   "label": "exact"
+  },
+  {
+   "category": "car",
+   "count": 9,
+   "image_id": "435e6c61782f5fc260696da42f82f641d720a4cbce558401cde1e5dff3cd7215",
+   "label": "exact"
+  },
+  {
+   "category": "person",
+   "count": 10,
+   "image_id": "1a184d256d6f6b5d68691ba9382a6580d12eb184e5d401b2fd9c810a43c8ca8e",
+   "label": "exact"
+  },
+  {
+   "category": "shoe",
+   "count": 10,
+   "image_id": "f27f4b36e8ffb084602dd10d5ae45f08b402662b5f11a366fed2a77f481bbb26",
+   "label": "exact"
+  },
+  {
+   "category": "person",
+   "count": 10,
+   "image_id": "483d12ddfeacd9c9ce892811102a7f11688e64916c83c40e298196dfb706d596",
+   "label": "exact"
+  },
+  {
+   "category": "shoe",
+   "count": 10,
+   "image_id": "d4b03ac055a4b8ca3ce642c8f74787e37148e58732d910d32e2704e5963cc961",
+   "label": "exact"
+  },
+  {
+   "category": "person",
+   "count": 10,
+   "image_id": "a3cb2881545f2c2cacdcfe6b94a139591a02146442d21055eff18d8e26cd3aa1",
+   "label": "unclear"
+  },
+  {
+   "category": "building",
+   "count": 10,
+   "image_id": "61b92ea11c370a47abdc33f48ca9034cd9d61681de7375f0a3665bee3b7e0640",
+   "label": "unclear"
+  },
+  {
+   "category": "car",
+   "count": 10,
+   "image_id": "e540289e85dd27b5374bbc8b3091c3e995058b62fa81cd686e99c07fe170f4a7",
+   "label": "exact"
+  },
+  {
+   "category": "flower",
+   "count": 10,
+   "image_id": "f106709f6a22fa7ad53b9f3c6be6fa0b45ba62e94a4860d4f9ed39c5ece047ce",
+   "label": "exact"
+  },
+  {
+   "category": "chair",
+   "count": 10,
+   "image_id": "984464c27016ab96c3868e301251beb77297272e0c754f6703938f5dc31184ec",
+   "label": "exact"
+  },
+  {
+   "category": "person",
+   "count": 10,
+   "image_id": "479a55da700d8ce805cff7fc36c763f62dfbbb5c3430f529039fd5eeb9a3a11e",
+   "label": "exact"
+  }
+ ],
+ "labels": [
+  "exact",
+  "undercount",
+  "overcount",
+  "unclear"
+ ],
+ "passes": 1,
+ "rater": "agent"
+}
