@@ -1192,7 +1192,9 @@ def _open(
     if parts.query:
         target += "?" + urllib.parse.quote(parts.query, safe=_URL_SAFE)
     default_port = _DEFAULT_PORTS[parts.scheme]
-    port = parts.port or default_port
+    port = default_port if parts.port is None else parts.port
+    if port == 0:
+        raise ValueError("Port 0 cannot be requested")
     sock = _connect(parts.hostname, port, limits, deadline, allow_loopback)
     try:
         sock.settimeout(deadline.remaining())
@@ -1239,14 +1241,18 @@ def _attempt(
 ) -> AliasFetch:
     status: int | None = None
     body = bytearray()
+    redirects = 0
     try:
-        for _ in range(limits.max_redirects + 1):
+        while True:
             status = None
             connection, response = _open(url, limits, deadline, allow_loopback)
             try:
                 status = response.status
                 location = response.getheader("Location")
                 if status in _REDIRECTS and location:
+                    if redirects == limits.max_redirects:
+                        return AliasFetch("redirect_limit", status, 0)
+                    redirects += 1
                     url = follow_redirect(url, location)
                     continue
                 if status != 200:
@@ -1261,11 +1267,10 @@ def _attempt(
             if hashlib.sha256(data).hexdigest() != expected_sha256:
                 return AliasFetch("hash_mismatch", status, len(data))
             return AliasFetch("ok", status, len(data), data)
-        return AliasFetch("redirect_limit", status, 0)
     except TimeoutError:
         return AliasFetch("timeout", status, len(body))
     except BlockedAddressError:
-        return AliasFetch("blocked_address", status, 0)
+        return AliasFetch("blocked_address", None, 0)
     except (OSError, ValueError, http.client.HTTPException):
         return AliasFetch("connection_error", status, len(body))
 

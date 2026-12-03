@@ -4,6 +4,7 @@ import http.server
 import io
 import pathlib
 import re
+import socket
 import threading
 import time
 import urllib.request
@@ -38,6 +39,52 @@ def test_pins_are_full_revisions_and_lfs_hashes():
     for reference in p4.REFERENCE_FILES:
         assert _HEX64.fullmatch(reference.sha256), reference.name
         assert reference.size > 0
+
+
+def test_every_pinned_file_has_the_memo_size_and_hash():
+    assert [(pin.filename, pin.size, pin.sha256) for pin in p4.COCO_FILES] == [
+        (
+            "annotations_trainval2017.zip",
+            252_907_541,
+            "113a836d90195ee1f884e704da6304dfaaecff1f023f49b6ca93c4aaae470268",
+        ),
+        (
+            "train2017.zip",
+            19_336_861_798,
+            "69a8bb58ea5f8f99d24875f21416de2e9ded3178e903f1f7603e283b9e06d929",
+        ),
+        (
+            "val2017.zip",
+            815_585_330,
+            "4f7e2ccb2866ec5041993c9cf2a952bbed69647b115d0f74da7ce8f4bef82f05",
+        ),
+    ]
+    assert [
+        (pin.filename, pin.size, pin.sha256) for pin in p4.PIXMO_POINTS_FILES
+    ] == [
+        (
+            "data/train-00000-of-00002.parquet",
+            129_576_317,
+            "593831aff098c9bb3cd5bd74bfb05e3b319c0382f858d9d37b85de1a87813688",
+        ),
+        (
+            "data/train-00001-of-00002.parquet",
+            68_760_454,
+            "083a308df3fcea2fd6312c66d489ce2d8c300de26d8249e3f14387f3e8b62c8c",
+        ),
+    ]
+    assert [(ref.name, ref.size, ref.sha256) for ref in p4.REFERENCE_FILES] == [
+        (
+            "image_data.json.zip",
+            1_780_854,
+            "b87a94918cb2ff4d952cf1dfeca0b9cf6cd6fd204c2f8704645653be1163681a",
+        ),
+        (
+            "tallyqa.zip",
+            5_691_198,
+            "e805199fa25c91d2f9df964920c6c36ce8d6cb941c970176f38a92f971bab5ea",
+        ),
+    ]
 
 
 def test_pins_copy_the_memo_values():
@@ -538,6 +585,19 @@ class _Handler(http.server.BaseHTTPRequestHandler):
     def _route_to(self, host):
         self._send(302, headers=[("Location", f"http://{host}/x")])
 
+    def _route_down(self, remaining):
+        if int(remaining) == 0:
+            port = self.server.server_address[1]
+            target = f"http://127.0.0.1:{port}/img/a"
+        else:
+            target = f"/down/{int(remaining) - 1}"
+        self._send(302, headers=[("Location", target)])
+
+    def _route_cookie(self):
+        self._send(
+            302, headers=[("Set-Cookie", "session=1"), ("Location", "/img/a")]
+        )
+
     def _route_ftp(self):
         self._send(302, headers=[("Location", "ftp://127.0.0.1/a")])
 
@@ -1010,3 +1070,100 @@ def test_one_val2017_member_reads_by_range():
     assert len(payload) == member.size
     assert attempts == 1
     assert p4.decode_rgb(payload).mode == "RGB"
+
+
+class _Resolver:
+    def __init__(self, answers):
+        self.answers = answers
+        self.calls = []
+
+    def __call__(self, host, port, *args, **kwargs):
+        self.calls.append((host, port))
+        return [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", (address, port))
+            for address in self.answers[host]
+        ]
+
+
+class _PlainContext:
+    def __init__(self):
+        self.server_hostnames = []
+
+    def wrap_socket(self, sock, server_hostname):
+        self.server_hostnames.append(server_hostname)
+        return sock
+
+
+@pytest.fixture
+def resolver(monkeypatch):
+    fake = _Resolver({"stub.test": ["127.0.0.1"]})
+    monkeypatch.setattr(p4.socket, "getaddrinfo", fake)
+    return fake
+
+
+@pytest.fixture
+def tls(monkeypatch):
+    context = _PlainContext()
+    monkeypatch.setattr(p4.ssl, "create_default_context", lambda: context)
+    return context
+
+
+def _stub_url(stub, scheme, path):
+    return f"{scheme}://stub.test:{stub.server_address[1]}{path}"
+
+
+def _local(url):
+    return p4.fetch_alias(
+        url, _sha(_IMAGE_A), limits=_FAST, allow_loopback=True
+    )
+
+
+def test_alias_explicit_port_zero_is_a_connection_error(base, resolver):
+    attempt = _local("http://stub.test:0/img/a")
+    assert attempt.outcome == "connection_error"
+    assert resolver.calls == []
+
+
+def test_alias_redirect_past_the_limit_wins_over_a_downgrade(
+    base, stub, tls, resolver
+):
+    attempt = _local(_stub_url(stub, "https", "/down/5"))
+    assert (attempt.outcome, attempt.status) == ("redirect_limit", 302)
+
+
+def test_alias_refuses_an_https_to_http_redirect(base, stub, tls, resolver):
+    attempt = _local(_stub_url(stub, "https", "/down/0"))
+    assert (attempt.outcome, attempt.status) == ("blocked_address", None)
+    assert [path for path, _ in stub.requests] == ["/down/0"]
+
+
+def test_alias_resolves_once_per_hop(base, stub, resolver):
+    attempt = _local(_stub_url(stub, "http", "/redirect/2"))
+    assert attempt.outcome == "ok"
+    assert resolver.calls == [("stub.test", stub.server_address[1])] * 4
+
+
+def test_alias_refuses_a_mixed_public_and_private_answer(monkeypatch):
+    fake = _Resolver({"mixed.test": ["93.184.216.34", "10.0.0.1"]})
+    monkeypatch.setattr(p4.socket, "getaddrinfo", fake)
+    attempt = p4.fetch_alias(
+        "http://mixed.test/x", _sha(_IMAGE_A), limits=_FAST
+    )
+    assert (attempt.outcome, attempt.status) == ("blocked_address", None)
+    assert fake.calls == [("mixed.test", 80)]
+
+
+def test_alias_sends_the_host_name_in_host_and_sni(base, stub, tls, resolver):
+    attempt = _local(_stub_url(stub, "https", "/img/a"))
+    assert attempt.outcome == "ok"
+    ((_, headers),) = stub.requests
+    assert headers["Host"] == f"stub.test:{stub.server_address[1]}"
+    assert tls.server_hostnames == ["stub.test"]
+
+
+def test_alias_keeps_no_cookie_across_redirects(base, stub, resolver):
+    attempt = _local(_stub_url(stub, "http", "/cookie"))
+    assert attempt.outcome == "ok"
+    assert [path for path, _ in stub.requests] == ["/cookie", "/img/a"]
+    for _, headers in stub.requests:
+        assert "cookie" not in {name.lower() for name in headers}
