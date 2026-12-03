@@ -1070,6 +1070,19 @@ def _verified(
     return data
 
 
+def _check_raw(source: str, raw: npt.NDArray[Any], images: int) -> None:
+    """Refuses embeddings that are not one finite row per image (G2)."""
+    if raw.ndim != 2 or len(raw) != images:
+        raise p4.IntegrityError(
+            f"Gate G2: {source} holds embeddings of shape {raw.shape}, "
+            f"expected one row per image of {images}"
+        )
+    if not np.all(np.isfinite(raw)):
+        raise p4.IntegrityError(
+            f"Gate G2: {source} holds embeddings that are not finite"
+        )
+
+
 def embed_set(
     encoder: Encoder,
     manifest: Manifest,
@@ -1098,8 +1111,9 @@ def embed_set(
 
     Raises:
         IntegrityError: The set is unavailable, an image is missing or
-            differs from its manifest entry, or the cache was built for
-            another manifest or image set.
+            differs from its manifest entry, the cache lacks its key or
+            embeddings or was built for another manifest or image set, or
+            the cached or fresh embeddings are not one finite row per image.
     """
     if manifest.status != "available":
         raise p4.IntegrityError(
@@ -1118,18 +1132,23 @@ def embed_set(
 
     if cache_path.is_file():
         with np.load(cache_path, allow_pickle=False) as cached:
+            missing = sorted({"key", "raw"} - set(cached.files))
+            if missing:
+                raise p4.IntegrityError(
+                    f"Gate G2: {cache_path} has no array {missing}"
+                )
             stored, raw = str(cached["key"]), np.asarray(cached["raw"])
-        if stored != key or len(raw) != len(ids):
+        if stored != key:
             raise p4.IntegrityError(
                 f"Gate G2: {cache_path} was built for another manifest, image "
                 "set, checkpoint or preprocessing"
             )
+        _check_raw(str(cache_path), raw, len(ids))
         for image_id, sha256, size in records:
             _verified(manifest, read_image, image_id, sha256, size)
     else:
         raw = np.asarray(encoder.embed_images(images()), dtype=np.float32)
-        if raw.ndim != 2 or len(raw) != len(ids):
-            raise ValueError(f"Expected {len(ids)} embeddings, got {raw.shape}")
+        _check_raw("the encoder", raw, len(ids))
         cache_path.parent.mkdir(parents=True, exist_ok=True)
         partial = cache_path.with_name(cache_path.name + ".partial.npz")
         np.savez(partial, raw=raw, key=np.array(key))
@@ -1199,12 +1218,23 @@ class _Sample:
         )
 
 
-def _sample(manifest: Manifest, images: SetImages) -> _Sample:
+def _sample(
+    manifest: Manifest, images: SetImages, checkpoint_pin: str, preprocess: str
+) -> _Sample:
     ids, _, _ = manifest_images(manifest)
-    if not np.array_equal(ids, images.ids):
+    if not np.array_equal(ids, images.ids) or images.x.shape[0] != len(ids):
         raise p4.IntegrityError(
             f"The image embeddings given for {manifest.set_name} are not those "
             "of its manifest"
+        )
+    key = image_cache_key(
+        manifest, checkpoint_pin=checkpoint_pin, preprocess=preprocess
+    )
+    if images.key != key:
+        raise p4.IntegrityError(
+            f"Gate G2: the image embeddings given for {manifest.set_name} "
+            f"were not built for its manifest, the checkpoint pin "
+            f"{checkpoint_pin!r} and the preprocessing {preprocess!r}"
         )
     index = {image_id: row for row, image_id in enumerate(ids.tolist())}
     items = manifest.items
@@ -1627,6 +1657,8 @@ def measure_checkpoint(
     manifests: Mapping[str, Manifest],
     images: Mapping[str, SetImages],
     committed: Mapping[str, float],
+    checkpoint_pin: str,
+    preprocess: str,
     replicates: int = st.BOOTSTRAP,
     null_samples: int = decision.NULL_SAMPLES,
     seed: int = 0,
@@ -1645,6 +1677,10 @@ def measure_checkpoint(
         manifests: Manifest per set, from load_manifests.
         images: Embeddings per available set, from embed_set.
         committed: committed_scalars of the checkpoint; R0 is read from it.
+        checkpoint_pin: The pin the embeddings were built with (embed_set);
+            every SetImages must carry the image_cache_key of its manifest,
+            this pin and `preprocess`.
+        preprocess: The preprocessing identifier given to embed_set.
         replicates: Bootstrap replicates (BOOTSTRAP).
         null_samples: Draws per null band (NULL_SAMPLES).
         seed: Run seed of the null bands.
@@ -1654,7 +1690,8 @@ def measure_checkpoint(
 
     Raises:
         IntegrityError: Gate G3 fails, a primary set is unavailable, or the
-            embeddings of a set are not those of its manifest.
+            embeddings of a set are not those of its manifest, checkpoint pin
+            and preprocessing (G2).
     """
     side = text_side(encoder.embed_texts(caption_texts()))
     reference = check_g3(references, checkpoint, side.directions)
@@ -1672,7 +1709,7 @@ def measure_checkpoint(
             continue
         if name not in images:
             raise p4.IntegrityError(f"No image embeddings for {name}")
-        sample = _sample(manifest, images[name])
+        sample = _sample(manifest, images[name], checkpoint_pin, preprocess)
         samples[name] = sample
         record = _provenance(manifest, images[name], sample)
         if name in p4.PRIMARY_SETS:

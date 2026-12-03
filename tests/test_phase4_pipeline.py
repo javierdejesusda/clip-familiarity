@@ -1268,6 +1268,69 @@ class TestEmbedSet:
             _embed(fixture, manifest, _StubEncoder(), tmp_path / "c.npz")
 
 
+class _NanEncoder(_StubEncoder):
+    def embed_images(self, images) -> np.ndarray:
+        raw = super().embed_images(images)
+        raw[3, 2] = np.nan
+        return raw
+
+
+def _rewrite_cache(cache: pathlib.Path, **arrays) -> None:
+    with np.load(cache) as data:
+        stored = {name: data[name] for name in data.files}
+    stored |= arrays
+    for name in [name for name, value in stored.items() if value is None]:
+        del stored[name]
+    np.savez(cache, **stored)
+
+
+class TestEmbedSetCache:
+    """Gate G2 on the cached and the fresh embeddings."""
+
+    @pytest.fixture
+    def cached(self, tmp_path: pathlib.Path):
+        fixture = _Fixture(phase4_registry.COCO_FRESH)
+        manifest = _loaded(tmp_path, fixture)
+        cache = tmp_path / "c.npz"
+        _embed(fixture, manifest, _StubEncoder(), cache)
+        with np.load(cache) as data:
+            raw = data["raw"]
+        return fixture, manifest, cache, raw
+
+    def test_cache_of_three_dimensions_is_refused(self, cached) -> None:
+        fixture, manifest, cache, raw = cached
+        _rewrite_cache(cache, raw=raw.reshape(len(raw), 2, -1))
+        encoder = _StubEncoder()
+        with pytest.raises(phase4_registry.IntegrityError, match="G2"):
+            _embed(fixture, manifest, encoder, cache)
+        assert encoder.image_calls == 0
+
+    def test_cache_with_a_nan_is_refused(self, cached) -> None:
+        fixture, manifest, cache, raw = cached
+        poisoned = raw.copy()
+        poisoned[4, 1] = np.nan
+        _rewrite_cache(cache, raw=poisoned)
+        with pytest.raises(phase4_registry.IntegrityError, match="finite"):
+            _embed(fixture, manifest, _StubEncoder(), cache)
+
+    @pytest.mark.parametrize("field", ["key", "raw"])
+    def test_cache_without_a_field_is_refused(self, cached, field) -> None:
+        fixture, manifest, cache, _ = cached
+        _rewrite_cache(cache, **{field: None})
+        with pytest.raises(phase4_registry.IntegrityError, match=field):
+            _embed(fixture, manifest, _StubEncoder(), cache)
+
+    def test_non_finite_encoder_output_is_refused(
+        self, tmp_path: pathlib.Path
+    ) -> None:
+        fixture = _Fixture(phase4_registry.COCO_FRESH)
+        manifest = _loaded(tmp_path, fixture)
+        cache = tmp_path / "c.npz"
+        with pytest.raises(phase4_registry.IntegrityError, match="finite"):
+            _embed(fixture, manifest, _NanEncoder(), cache)
+        assert not cache.exists()
+
+
 _REPLICATES = 25
 _NULL = 10
 
@@ -1313,6 +1376,8 @@ class _Run:
             "committed": self.committed,
             "replicates": _REPLICATES,
             "null_samples": _NULL,
+            "checkpoint_pin": "b32-openai@rev",
+            "preprocess": "pre-1",
         } | changes
         return pipe.measure_checkpoint(self.encoder, **arguments)
 
@@ -1508,6 +1573,19 @@ class TestMeasure:
         del references["l14-openai"]
         with pytest.raises(phase4_registry.IntegrityError, match="G3"):
             run.measure(references=references)
+
+    @pytest.mark.parametrize(
+        "changes",
+        [
+            pytest.param({"checkpoint_pin": "l14-openai@rev"}, id="pin"),
+            pytest.param({"preprocess": "pre-2"}, id="preprocess"),
+        ],
+    )
+    def test_images_of_another_checkpoint_are_refused(
+        self, run: _Run, changes: dict
+    ) -> None:
+        with pytest.raises(phase4_registry.IntegrityError, match="G2"):
+            run.measure(**changes)
 
     def test_images_of_another_set_are_refused(self, run: _Run) -> None:
         images = dict(run.images)
