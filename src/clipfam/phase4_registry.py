@@ -164,6 +164,8 @@ BOUNDARY_FACTOR = 3
 MIN_CATEGORIES = 10
 PROMINENCE_HIGH = 0.05
 """Minimum `cover` of a `coco-prominent` candidate cell."""
+PROMINENCE_LOW = 0.02
+"""Lower `cover` threshold of memo section 7; not a selection rule."""
 DHASH_MAX_DISTANCE = 4
 PROBE_FOLDS = 5
 AUDIT_PER_COUNT = 10

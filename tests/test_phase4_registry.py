@@ -147,6 +147,7 @@ def test_constants_follow_the_memo():
     assert p4.PROBE_FOLDS == 5
     assert p4.AUDIT_PER_COUNT == 10
     assert p4.PROMINENCE_HIGH == 0.05
+    assert p4.PROMINENCE_LOW == 0.02
     assert p4.FETCH_CONNECT_TIMEOUT_S == 10
     assert p4.FETCH_TIMEOUT_S == 20
     assert p4.FETCH_MAX_BYTES == 10_000_000
