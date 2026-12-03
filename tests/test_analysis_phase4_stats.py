@@ -1,3 +1,5 @@
+import hashlib
+
 import numpy as np
 import pytest
 from scipy import special
@@ -436,3 +438,158 @@ def test_told_support_refuses_two_projections_on_one_image():
 def test_bootstrap_constant_carries_the_memo_name():
     assert ps.BOOTSTRAP == 2000
     assert not hasattr(ps, "BOOTSTRAP_REPLICATES")
+
+
+@pytest.mark.parametrize("bad", [np.nan, np.inf, -np.inf])
+def test_auc_refuses_a_non_finite_score(bad):
+    with pytest.raises(ValueError, match="finite"):
+        ps.auc([bad], [1.0, 2.0])
+    with pytest.raises(ValueError, match="finite"):
+        ps.auc([1.0], [bad, 2.0])
+
+
+@pytest.mark.parametrize("bad", [np.nan, np.inf])
+def test_items_refuse_a_non_finite_score_or_control(bad):
+    with pytest.raises(ValueError, match="finite"):
+        ps.Items(
+            score=[1.0, bad], count=[2, 3], category=["a"] * 2, image=[1, 2]
+        )
+    with pytest.raises(ValueError, match="finite"):
+        ps.Items(
+            score=[1.0, 2.0],
+            count=[2, 3],
+            category=["a"] * 2,
+            image=[1, 2],
+            controls=[[0.0], [bad]],
+        )
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"score": 1.0},
+        {"score": [[1.0, 2.0]]},
+        {"count": [[2, 3]]},
+        {"category": [["a", "a"]]},
+        {"image": [[1, 2]]},
+        {"controls": [0.0, 1.0]},
+        {"controls": [[[0.0]], [[1.0]]]},
+    ],
+)
+def test_items_refuse_a_wrong_shape(fields):
+    base = {
+        "score": [1.0, 2.0],
+        "count": [2, 3],
+        "category": ["a", "a"],
+        "image": [1, 2],
+    }
+    with pytest.raises(ValueError, match=r"shape|length"):
+        ps.Items(**(base | fields))
+
+
+@pytest.mark.parametrize("quotas", [{}, {"a": 0}, {"a": 3, "b": -1}])
+def test_quotas_must_be_non_empty_and_positive(quotas):
+    items = _sample({"a": 3}, _noisy())
+    with pytest.raises(ValueError, match="quota"):
+        ps.category_weights(quotas, ps.RANKING_ITEMS)
+    with pytest.raises(ValueError, match="quota"):
+        ps.a_adj(items.take(np.flatnonzero(items.category == "z")), quotas)
+
+
+def test_snr_refuses_a_non_positive_count():
+    items = ps.Items(
+        score=[1.0, 2.0, 3.0],
+        count=[0, 3, 4],
+        category=["a"] * 3,
+        image=[1, 2, 3],
+    )
+    with pytest.raises(ValueError, match="count"):
+        ps.snr(items)
+
+
+def test_snr_of_an_exact_fit_has_a_zero_sd_and_no_ratio():
+    count = [2, 3, 4, 5]
+    items = ps.Items(
+        score=np.log2(count),
+        count=count,
+        category=["a"] * 4,
+        image=[1, 2, 3, 4],
+    )
+    assert ps.snr(items) == ps.Snr(snr=None, slope=1.0, sd=0.0)
+
+
+def test_probes_refuse_a_non_positive_count():
+    x, count, image = _embedded()
+    count = count.copy()
+    count[0] = 0
+    with pytest.raises(ValueError, match="count"):
+        ps.probe_scores(x, count, image)
+    with pytest.raises(ValueError, match="count"):
+        ps.cross_probe_scores(x, count, x)
+
+
+@pytest.mark.parametrize("bad", [np.nan, np.inf])
+def test_a_non_finite_replicate_value_is_undefined(bad):
+    defined = [float(v) for v in range(1980)]
+    interval = ps.percentile_interval(defined + [bad] * 20)
+    low, high = np.percentile(np.arange(1980.0), [2.5, 97.5])
+    assert interval == ps.Interval(low=low, high=high, undefined=20)
+    assert ps.percentile_interval(
+        defined[:-1] + [bad] * 20 + [None]
+    ) == ps.Interval(low=None, high=None, undefined=21)
+
+
+_HEX = [hashlib.sha256(bytes([i])).hexdigest() for i in range(3)]
+
+
+@pytest.mark.parametrize(
+    ("args", "message"),
+    [
+        (([[0.1, 0.2]], [2, 3], [1, 2]), "1D"),
+        (([0.1, 0.2], [[2, 3]], [1, 2]), "1D"),
+        (([0.1, 0.2], [2, 3], [[1, 2]]), "1D"),
+        (([], [], []), "empty"),
+        (([0.1, 0.2], [2, 3, 4], [1, 2]), "length"),
+        (([0.1, 0.2], [2, 3], [1, 2, 3]), "length"),
+        (([0.1, np.nan], [2, 3], [1, 2]), "finite"),
+        (([0.1, np.inf], [2, 3], [1, 2]), "finite"),
+    ],
+)
+def test_told_support_checks_its_arrays(args, message):
+    with pytest.raises(ValueError, match=message):
+        ps.told_support(*args, 8.0, 0.5, 0.4)
+
+
+@pytest.mark.parametrize(
+    ("slope", "intercept"), [(np.nan, 0.5), (8.0, np.inf), (np.inf, 0.5)]
+)
+def test_told_support_refuses_a_non_finite_calibration(slope, intercept):
+    with pytest.raises(ValueError, match="finite"):
+        ps.told_support([0.1, 0.2], [2, 3], [1, 2], slope, intercept, 0.4)
+
+
+def test_told_support_checks_one_image_on_the_projection_itself():
+    with pytest.raises(ValueError, match="image"):
+        ps.told_support([0.1, 0.2], [2, 3], [7, 7], 0.0, 0.5, 0.4)
+
+
+@pytest.mark.parametrize(
+    "image_ids",
+    [
+        ["4", "100"],
+        [4, _HEX[0]],
+        [4.0, 100.0],
+        [True, False],
+        [_HEX[0].upper(), _HEX[1]],
+        ["0f", "a2"],
+    ],
+)
+def test_told_support_takes_int_coco_ids_or_lowercase_hex_pixmo_ids(image_ids):
+    with pytest.raises(ValueError, match="identifier"):
+        ps.told_support([0.1, 0.2], [2, 3], image_ids, 8.0, 0.5, 0.4)
+
+
+def test_told_support_accepts_both_identifier_forms():
+    coco = ps.told_support([0.1, 0.2], [2, 3], [100, 4], 8.0, 0.5, 0.4)
+    pixmo = ps.told_support([0.1, 0.2], [2, 3], _HEX[:2], 8.0, 0.5, 0.4)
+    assert coco.constant_mae == pixmo.constant_mae == 3.5

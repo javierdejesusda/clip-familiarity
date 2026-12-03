@@ -10,6 +10,8 @@ from collections.abc import Callable
 from collections.abc import Mapping
 import dataclasses
 import hashlib
+import math
+import re
 from typing import Any
 
 import numpy as np
@@ -38,6 +40,7 @@ PERMUTATION_SEED = (0, 6)
 PERMUTATIONS = 1000
 NULL_PERCENTILE = 5
 CONSTANT_PREDICTION = 6
+_PIXMO_ID = re.compile("[0-9a-f]{64}")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -50,6 +53,10 @@ class Items:
         category: Category of each item.
         image: Manifest image identifier of each item.
         controls: Optional control columns, shape (items, columns).
+
+    Raises:
+        ValueError: A field has the wrong shape or length, or a score or
+            control is not finite.
     """
 
     score: FloatArray
@@ -59,18 +66,25 @@ class Items:
     controls: FloatArray | None = None
 
     def __post_init__(self) -> None:
-        """Converts the fields to arrays and checks their lengths."""
+        """Converts the fields to arrays and checks them."""
         arrays = {
             "score": np.asarray(self.score, dtype=np.float64),
             "count": np.asarray(self.count, dtype=np.int64),
             "category": np.asarray(self.category, dtype=np.str_),
             "image": np.asarray(self.image),
         }
+        if any(v.ndim != 1 for v in arrays.values()):
+            raise ValueError("Item vectors must have shape (items,)")
         if self.controls is not None:
             arrays["controls"] = np.asarray(self.controls, dtype=np.float64)
+            if arrays["controls"].ndim != 2:
+                raise ValueError("Controls must have shape (items, columns)")
         n = len(arrays["score"])
-        if any(v.ndim < 1 or len(v) != n for v in arrays.values()):
+        if any(len(v) != n for v in arrays.values()):
             raise ValueError("Item arrays must share their first length")
+        _check_finite(arrays["score"], "Scores")
+        if self.controls is not None:
+            _check_finite(arrays["controls"], "Controls")
         for name, value in arrays.items():
             object.__setattr__(self, name, value)
 
@@ -91,6 +105,16 @@ class Items:
         )
 
 
+def _check_finite(values: npt.NDArray[Any], what: str) -> None:
+    if not np.all(np.isfinite(values)):
+        raise ValueError(f"{what} must be finite")
+
+
+def _check_positive_counts(count: IntArray) -> None:
+    if np.any(count <= 0):
+        raise ValueError("Every count N must be positive")
+
+
 def category_weights(
     quotas: Mapping[str, int], items_per_quota: int
 ) -> dict[str, float]:
@@ -103,7 +127,12 @@ def category_weights(
 
     Returns:
         items_per_quota * m_c for each category.
+
+    Raises:
+        ValueError: `quotas` is empty or holds a quota below 1.
     """
+    if not quotas or any(m < 1 for m in quotas.values()):
+        raise ValueError("The quotas must be non-empty and positive")
     return {name: float(items_per_quota * m) for name, m in quotas.items()}
 
 
@@ -117,9 +146,14 @@ def auc(above: npt.ArrayLike, below: npt.ArrayLike) -> float | None:
     Returns:
         The share of pairs (i, j) with above_i > below_j plus half the share
         of tied pairs, or None when either side is empty.
+
+    Raises:
+        ValueError: A score is not finite.
     """
     a = np.asarray(above, dtype=np.float64)
     b = np.sort(np.asarray(below, dtype=np.float64))
+    _check_finite(a, "Scores")
+    _check_finite(b, "Scores")
     if a.size == 0 or b.size == 0:
         return None
     lower = np.searchsorted(b, a, side="left")
@@ -302,7 +336,7 @@ class Snr:
             centered log2 N, or None when log2 N has no within-category
             variation.
         sd: Residual standard deviation sqrt(SSE / (n - C - 1)), or None
-            when it has no degrees of freedom or is zero.
+            when it has no degrees of freedom.
     """
 
     snr: float | None
@@ -327,8 +361,13 @@ def snr(items: Items) -> Snr:
     Returns:
         The slope of p on log2 N with both centered inside each category,
         over all items, divided by sqrt(SSE / (n - C - 1)) for n items and
-        C categories, with the slope and the standard deviation.
+        C categories, with the slope and the standard deviation. A zero
+        standard deviation leaves the ratio undefined.
+
+    Raises:
+        ValueError: A count N is not positive.
     """
+    _check_positive_counts(items.count)
     p = _centered(items.score, items.category)
     x = _centered(np.log2(items.count.astype(np.float64)), items.category)
     sxx = float(x @ x)
@@ -336,10 +375,12 @@ def snr(items: Items) -> Snr:
         return Snr(snr=None, slope=None, sd=None)
     slope = float(x @ p) / sxx
     dof = len(p) - len(np.unique(items.category)) - 1
-    residual = p - slope * x
-    sd = float(np.sqrt(residual @ residual / dof)) if dof > 0 else 0.0
-    if sd == 0.0:
+    if dof <= 0:
         return Snr(snr=None, slope=slope, sd=None)
+    residual = p - slope * x
+    sd = float(np.sqrt(residual @ residual / dof))
+    if sd == 0.0:
+        return Snr(snr=None, slope=slope, sd=0.0)
     return Snr(snr=slope / sd, slope=slope, sd=sd)
 
 
@@ -459,9 +500,10 @@ def percentile_interval(
     Returns:
         The interval of the defined replicates (numpy.percentile, default
         interpolation), undefined when more than `max_undefined` replicates
-        are undefined or none is defined.
+        are undefined or none is defined. A non-finite value counts as
+        undefined.
     """
-    defined = [v for v in values if v is not None]
+    defined = [v for v in values if v is not None and math.isfinite(v)]
     undefined = len(values) - len(defined)
     if undefined > max_undefined or not defined:
         return Interval(low=None, high=None, undefined=undefined)
@@ -487,6 +529,12 @@ def probe_folds(image_ids: npt.ArrayLike) -> npt.NDArray[np.int64]:
     )
 
 
+def _log2_counts(count: npt.ArrayLike) -> FloatArray:
+    n = np.asarray(count, dtype=np.int64)
+    _check_positive_counts(n)
+    return np.log2(n.astype(np.float64))
+
+
 def _probe() -> linear_model.RidgeCV:
     return linear_model.RidgeCV(alphas=np.array(PROBE_ALPHAS))
 
@@ -508,9 +556,13 @@ def probe_scores(
     Returns:
         For each fold, a RidgeCV fitted on the unit-normalized embeddings
         and log2 N of the other folds predicts the held-out fold.
+
+    Raises:
+        ValueError: A count N is not positive, or every item falls in one
+            fold.
     """
     x = _unit(image_x)
-    target = np.log2(np.asarray(count, dtype=np.float64))
+    target = _log2_counts(count)
     folds = probe_folds(image_ids)
     scores = np.empty(len(target))
     for fold in np.unique(folds):
@@ -534,8 +586,11 @@ def cross_probe_scores(
 
     Returns:
         The predicted log2 N of each scored item.
+
+    Raises:
+        ValueError: A training count N is not positive.
     """
-    target = np.log2(np.asarray(train_count, dtype=np.float64))
+    target = _log2_counts(train_count)
     model = _probe().fit(_unit(train_x), target)
     return np.asarray(model.predict(_unit(test_x)), dtype=np.float64)
 
@@ -586,6 +641,22 @@ def _told_mae(l_hat: FloatArray, count: IntArray, sigma: float) -> float:
     return float(np.mean(np.abs(prediction - count)))
 
 
+def _image_ids(image_ids: npt.ArrayLike) -> npt.NDArray[np.generic]:
+    image = np.asarray(image_ids)
+    if image.ndim != 1:
+        raise ValueError("image_ids must be 1D")
+    if image.dtype.kind in "iu":
+        return image
+    if image.dtype.kind == "U" and all(
+        _PIXMO_ID.fullmatch(i) for i in image.tolist()
+    ):
+        return image
+    raise ValueError(
+        "An image identifier must be an int COCO id or a lowercase hex "
+        "PixMo image_sha256, all of one kind"
+    )
+
+
 def told_support(
     projection: npt.ArrayLike,
     count: npt.ArrayLike,
@@ -599,7 +670,10 @@ def told_support(
     Args:
         projection: Projection p of each ranking item on w.
         count: Ground-truth count N of each item.
-        image_ids: Manifest image identifier of each item.
+        image_ids: Manifest image identifier of each item (section 6): COCO
+            ids as integers or PixMo image_sha256 values as 64-character
+            lowercase hex strings, never a mix, so that the ascending order
+            behind the permutation null is the memo's.
         slope: Committed R0 slope.
         intercept: Committed R0 intercept.
         sigma: Committed R0 residual standard deviation.
@@ -611,15 +685,28 @@ def told_support(
         image i takes the l_hat of image perm[i].
 
     Raises:
-        ValueError: Items of one image carry different projections.
+        ValueError: The arrays are not 1D, empty or of unequal length; the
+            projection, slope or intercept is not finite; an image
+            identifier breaks the contract above; or items of one image
+            carry different projections.
     """
     p = np.asarray(projection, dtype=np.float64)
     n_true = np.asarray(count, dtype=np.int64)
-    ids, index = np.unique(np.asarray(image_ids), return_inverse=True)
-    per_image = np.empty(len(ids))
-    per_image[index] = slope * p + intercept
-    if not np.array_equal(per_image[index], slope * p + intercept):
+    if p.ndim != 1 or n_true.ndim != 1:
+        raise ValueError("projection and count must be 1D")
+    if len(p) == 0:
+        raise ValueError("told_support needs at least one item, not empty")
+    image = _image_ids(image_ids)
+    if not len(p) == len(n_true) == len(image):
+        raise ValueError("projection, count and image_ids differ in length")
+    _check_finite(p, "Projections")
+    _check_finite(np.array([slope, intercept]), "Slope and intercept")
+    ids, index = np.unique(image, return_inverse=True)
+    per_image_p = np.empty(len(ids))
+    per_image_p[index] = p
+    if not np.array_equal(per_image_p[index], p):
         raise ValueError("Items of one image must share their projection")
+    per_image = slope * per_image_p + intercept
     rng = np.random.default_rng(list(PERMUTATION_SEED))
     null = [
         _told_mae(per_image[rng.permutation(len(ids))][index], n_true, sigma)
