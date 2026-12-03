@@ -92,21 +92,32 @@ PIXMO_COUNT = phase3_registry.RepoPin(
     "allenai/pixmo-count", "ebf51cf70e45d12374e64d475862e4f8d21d31d0"
 )
 """Official PixMo-Count, the identity reference of rules F2 and F3."""
+PIXMO_COUNT_TRAIN = phase3_registry.HubFile(
+    PIXMO_COUNT.repo_id,
+    PIXMO_COUNT.revision,
+    "data/train-00000-of-00001.parquet",
+    5_117_597,
+    None,
+    "dataset",
+)
+"""The PixMo-Count train split; test and validation are pinned in Phase 3."""
 
 
 @dataclasses.dataclass(frozen=True)
 class ReferenceFile:
-    """A reference table pinned by size and content hash only.
+    """A reference table pinned by its source URL, size and content hash.
 
     Attributes:
         name: File name.
         size: Expected size in bytes.
         sha256: Expected SHA-256 hex digest of the file.
+        url: Source URL that serves exactly these bytes.
     """
 
     name: str
     size: int
     sha256: str
+    url: str
 
 
 REFERENCE_FILES = (
@@ -114,11 +125,15 @@ REFERENCE_FILES = (
         "image_data.json.zip",
         1_780_854,
         "b87a94918cb2ff4d952cf1dfeca0b9cf6cd6fd204c2f8704645653be1163681a",
+        "https://homes.cs.washington.edu/~ranjay/visualgenome/data/dataset/"
+        "image_data.json.zip",
     ),
     ReferenceFile(
         "tallyqa.zip",
         5_691_198,
         "e805199fa25c91d2f9df964920c6c36ce8d6cb941c970176f38a92f971bab5ea",
+        "https://raw.githubusercontent.com/manoja328/TallyQA_dataset/"
+        "7985e2aab34a056fa90dd601d2009c0287a1db91/tallyqa.zip",
     ),
 )
 """Visual Genome image data and the original TallyQA archive (F1, F2)."""
@@ -679,12 +694,12 @@ class IntegrityError(RuntimeError):
 
 RangeReader = Callable[[int, int], bytes]
 """Reads `length` bytes at byte offset `start` of one remote file."""
-RANGE_TIMEOUT_S = 60
+COCO_RANGE_TIMEOUT_S = 60
 """Socket timeout of one COCO range request (content is pinned)."""
 
 
 def http_range_reader(
-    url: str, *, timeout: float = RANGE_TIMEOUT_S
+    url: str, *, timeout: float = COCO_RANGE_TIMEOUT_S
 ) -> RangeReader:
     """Returns a reader of byte ranges of a remote file over HTTP.
 

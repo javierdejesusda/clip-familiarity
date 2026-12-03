@@ -6,6 +6,7 @@ import pathlib
 import re
 import threading
 import time
+import urllib.request
 import zipfile
 
 import huggingface_hub
@@ -72,6 +73,23 @@ def test_pins_copy_the_memo_values():
         ("image_data.json.zip", 1_780_854),
         ("tallyqa.zip", 5_691_198),
     ]
+    assert [ref.url for ref in p4.REFERENCE_FILES] == [
+        "https://homes.cs.washington.edu/~ranjay/visualgenome/data/dataset/"
+        "image_data.json.zip",
+        "https://raw.githubusercontent.com/manoja328/TallyQA_dataset/"
+        "7985e2aab34a056fa90dd601d2009c0287a1db91/tallyqa.zip",
+    ]
+    assert (
+        p3.HubFile(
+            "allenai/pixmo-count",
+            "ebf51cf70e45d12374e64d475862e4f8d21d31d0",
+            "data/train-00000-of-00001.parquet",
+            5_117_597,
+            None,
+            "dataset",
+        )
+        == p4.PIXMO_COUNT_TRAIN
+    )
 
 
 def test_constants_follow_the_memo():
@@ -89,6 +107,7 @@ def test_constants_follow_the_memo():
     assert p4.FETCH_CONCURRENCY == 16
     assert p4.FETCH_PER_HOST == 2
     assert p4.COCO_RANGE_ATTEMPTS == 3
+    assert p4.COCO_RANGE_TIMEOUT_S == 60
     assert p4.FETCH_HEADERS == {
         "User-Agent": "Mozilla/5.0 (compatible; image-dataset-fetch/1.0)",
         "Accept": "*/*",
@@ -788,6 +807,25 @@ def test_hub_metadata_matches_the_pins():
         count.repo_id, revision=count.revision, repo_type="dataset"
     )
     assert info.sha == count.revision
+    train = p4.PIXMO_COUNT_TRAIN
+    (entry,) = api.get_paths_info(
+        train.repo_id,
+        [train.filename],
+        revision=train.revision,
+        repo_type="dataset",
+    )
+    assert entry.size == train.size
+
+
+@pytest.mark.network
+@pytest.mark.parametrize(
+    "reference", p4.REFERENCE_FILES, ids=lambda reference: reference.name
+)
+def test_reference_urls_serve_the_pinned_bytes(reference):
+    with urllib.request.urlopen(reference.url, timeout=60) as response:
+        data = response.read()
+    assert len(data) == reference.size
+    assert hashlib.sha256(data).hexdigest() == reference.sha256
 
 
 @pytest.mark.network
