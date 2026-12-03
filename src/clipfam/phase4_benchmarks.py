@@ -42,7 +42,7 @@ _FETCH_FAILURES = frozenset(
         "blocked_address",
     }
 )
-_HTTP_FAILURE = re.compile(r"http_[0-9]{3}")
+_HTTP_FAILURE = re.compile(r"http_([0-9]{3})")
 _SHA256_HEX = re.compile(r"[0-9a-f]{64}")
 _DHASH_HEX = re.compile(r"[0-9a-f]{16}")
 
@@ -705,6 +705,33 @@ def _json_id(item: p4.Phase4Item) -> int | str:
     )
 
 
+def _is_fetch_failure(outcome: object) -> bool:
+    """Tells whether an outcome is a failure the alias fetcher can produce.
+
+    The fetcher never yields 'http_200' (200 is its success branch) nor a
+    status below 101: '100 Continue' is skipped by `http.client` and a
+    shorter status line is a connection error.
+
+    Args:
+        outcome: The outcome of one alias attempt or of a PixMo image.
+
+    Returns:
+        True for 'timeout', 'too_large', 'redirect_limit',
+        'connection_error', 'hash_mismatch', 'blocked_address', or
+        'http_<status>' with three digits, 101 <= status <= 999 and
+        status != 200.
+    """
+    if not isinstance(outcome, str):
+        return False
+    if outcome in _FETCH_FAILURES:
+        return True
+    match = _HTTP_FAILURE.fullmatch(outcome)
+    if match is None:
+        return False
+    status = int(match[1])
+    return 101 <= status <= 999 and status != 200
+
+
 def _is_failure(source: str, outcome: str) -> bool:
     """Tells whether an outcome may stand without byte facts.
 
@@ -720,10 +747,7 @@ def _is_failure(source: str, outcome: str) -> bool:
     """
     if outcome == "decode_error":
         return True
-    return source == "pixmo" and (
-        outcome in _FETCH_FAILURES
-        or _HTTP_FAILURE.fullmatch(outcome) is not None
-    )
+    return source == "pixmo" and _is_fetch_failure(outcome)
 
 
 def _check_finite(name: str, values: Mapping[str, object]) -> None:
@@ -1014,6 +1038,48 @@ def _logged_facts(line: Mapping[str, Any]) -> ImageFacts:
     return ImageFacts(sha, size, int(dhash, 16), gradient, bpp)
 
 
+def _check_attempts(
+    outcome: str,
+    facts: ImageFacts | None,
+    attempts: Sequence[p4.AliasAttempt],
+) -> None:
+    """Checks that a PixMo line's attempts agree with its outcome.
+
+    Replay cannot prove availability offline, but the fetcher stops at the
+    first 'ok' attempt and an unfetchable image takes the outcome of its
+    first attempt (A10), so a line breaking either is refused.
+
+    Args:
+        outcome: The logged outcome of the image.
+        facts: The logged byte facts, if any.
+        attempts: The logged alias attempts.
+
+    Raises:
+        ValueError: The attempts and the outcome disagree.
+    """
+    if not attempts:
+        raise ValueError("a PixMo line has no alias attempt")
+    for index, attempt in enumerate(attempts):
+        if attempt.index != index:
+            raise ValueError(f"attempt {index} has index {attempt.index!r}")
+    if not all(_is_fetch_failure(a.outcome) for a in attempts[:-1]):
+        raise ValueError("a non-final attempt is not a fetch failure")
+    last = attempts[-1]
+    fetched = last.outcome == "ok" and last.status == 200
+    if facts is not None:
+        consistent = fetched and last.received == facts.size
+    elif outcome == "decode_error":
+        consistent = fetched
+    else:
+        consistent = (
+            _is_fetch_failure(outcome)
+            and _is_fetch_failure(last.outcome)
+            and outcome == attempts[0].outcome
+        )
+    if not consistent:
+        raise ValueError(f"outcome {outcome!r} disagrees with its attempts")
+
+
 def _recorded(log: str) -> dict[tuple[str, str], Obtained]:
     recorded: dict[tuple[str, str], Obtained] = {}
     for raw in log.splitlines():
@@ -1034,6 +1100,8 @@ def _recorded(log: str) -> dict[tuple[str, str], Obtained]:
                 image[0], outcome
             ):
                 raise ValueError(f"outcome {outcome!r} without byte facts")
+            if image[0] == "pixmo":
+                _check_attempts(outcome, facts, attempts)
             recorded[image] = Obtained(
                 outcome, facts, attempts, line.get("range_attempts")
             )
