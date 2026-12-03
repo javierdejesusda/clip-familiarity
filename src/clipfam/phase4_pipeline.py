@@ -979,7 +979,7 @@ def check_prominent_tables(
     """
     table = phase4_benchmarks.pre_eligible(candidates)
     quotas = {name: row.quota for name, row in table.items()}
-    ranking = (p4.COUNT_MAX - 1) * sum(quotas.values())
+    ranking = len(st.RANKING_COUNTS) * sum(quotas.values())
     categories = p4.PRE_ELIGIBLE_CATEGORIES[p4.COCO_PROMINENT]
     if len(quotas) != categories or ranking != PROMINENT_RANKING_ITEMS:
         raise p4.IntegrityError(
