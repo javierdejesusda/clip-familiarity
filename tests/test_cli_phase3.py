@@ -303,7 +303,9 @@ def test_top_level_help_adds_the_two_phase3_commands(
     text = capsys.readouterr().out
     for command in [*_EXISTING, "covariates", "phase3"]:
         assert command in text
-    names = list(_subcommands())
+    names = [
+        n for n in _subcommands() if n not in ("phase4-reference", "phase4")
+    ]
     assert names[-2:] == ["covariates", "phase3"]
     assert sorted(names[:-2]) == _EXISTING
 

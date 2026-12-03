@@ -579,6 +579,85 @@ Disclosures:
   stored hash, count and label, not on the image bytes. The repository does
   not establish why the bytes differ.
 
+## Phase 4: one versus many
+
+Phase 4 asks whether the projection on the frozen caption direction ranks
+object counts of 2 to 10 within categories on two fresh, count-balanced
+benchmarks, and where images of one object fall. The primary benchmarks are
+`coco-fresh` (COCO 2017 images read from the pinned zips) and
+`pixmo-points` (PixMo-Points images, pointing annotations only); the
+secondary sets `coco-prominent` and `pixmo-mixed` are reported outside the
+formal claims. Its rule and constants live in
+`src/clipfam/analysis/phase4_decision.py` and
+`src/clipfam/phase4_registry.py`, committed before any of its data was
+fetched. The run uses the 18 Phase 3 decision checkpoints at seed 0. A
+failed gate stops the command with an error and never counts as a failed
+claim.
+
+The run sequence, each step resumable:
+
+1. `clipfam phase4-reference` exports the reference directions of the 18
+   checkpoints to `results/phase4-reference/` (`directions.npz` and the
+   sidecar `directions.json`), which are committed before any Phase 4 data
+   is fetched. A checkpoint takes Route A when its Phase 3 caption cache in
+   `cache/<checkpoint>/` matches the pinned digest (`verified`), otherwise
+   Route B embeds the captions again (`reconstructed`); either way its eight
+   scalars must equal those of the committed `results/phase3/<checkpoint>.json`.
+   Nothing is written unless all 18 succeed. Options: `--device`,
+   `--batch-size`.
+2. `clipfam fetch --phase4` reads the pinned tables (COCO annotations,
+   Visual Genome image data, PixMo-Count and PixMo-Points, with the reference
+   files kept in `data/phase4/reference/`), builds the reference inventory of
+   the images Phase 3 embedded and checks that it covers the committed Phase
+   3 records, then walks the cells: COCO images by range from the pinned
+   zips, PixMo images from their URLs, one request per alias and no retry.
+   Image bytes and one record per fetch go to `data/phase4/`, so an
+   interrupted fetch resumes without repeating a recorded attempt. It writes
+   to `results/phase4-fetch/` the selection log, one manifest per set, the
+   reference inventory and the 100 items of the PixMo audit
+   (`audit_sample.json`; the rater's judgments go to `audit.json`).
+3. After the audit, `clipfam fetch --phase4 --replay` rebuilds every
+   manifest from the pinned tables, the committed log and the committed
+   inventory, without network access or image bytes, and applies gates G1
+   and G4. It removes an earlier `freshness.json` first, and only when both
+   gates pass does it write a new one, bound to the hashes of the four
+   manifests. `results/phase4-fetch/` is then committed
+   and no selection parameter can change.
+4. `clipfam phase4 --model all --device cuda` embeds the manifest images of
+   every available set per checkpoint, measures it and writes
+   `results/phase4/<checkpoint>.json`. Options: `--model` (one of the 18
+   checkpoints, default `all`), `--device`, `--run` (default `phase4`),
+   `--batch-size`. Once all 18 records exist at seed 0 on the same manifests
+   and settings it writes `decision.json`. The earlier `decision.json` and
+   `summary.md` are removed before the first record is written, so a
+   stopped run or a missing checkpoint leaves no verdict. With a decision,
+   `summary.md` opens with the verdict, lists every failed condition with
+   its numbers and names every checkpoint whose reference was
+   reconstructed (Route B). A stopped run resumes from the per-checkpoint
+   and per-set caches; an interrupted fetch resumes from the records in
+   `data/phase4/` without repeating a recorded fetch.
+
+`--phase4` refuses every other `fetch` option set away from its default
+(`--run`, `--seed`, `--model` and `--device` included) and `--replay` requires `--phase4`. Both are left out of `fetch --help`, so the help of every
+earlier command is unchanged.
+
+| Gate | Where | Requirement |
+| --- | --- | --- |
+| G1 (selection) | `fetch --phase4 --replay`; `phase4` before embedding | The pre-eligible categories and quota tables are reproduced from the pinned tables, each primary manifest has at least 10 categories and exact balance, every covariate is finite, and the replay reproduces every committed manifest byte for byte. |
+| G2 (bytes) | `phase4` | The SHA-256 and length of every image at embedding time equal its manifest entry; an embedding cache is keyed by the set, the manifest hash, the ordered byte hashes, the checkpoint pin and the preprocessing identifier. |
+| G3 (directions) | `phase4` | The committed reference exists for all 18 checkpoints and each recomputed direction has a cosine of at least `1 - 1e-6` with it. |
+| G4 (freshness) | `fetch --phase4 --replay`; `phase4` checks its record | The inventory passed its coverage check, the drop counts of F1 to F6 are recorded, and a recheck finds no manifest image matching F1 to F4 and no two different images across the four manifests that are byte-identical or within difference-hash distance 4. The record states "no detected overlap under F1 to F6". |
+| G5 (models) | `phase4` | All 18 checkpoints were measured at seed 0 on both primary benchmarks; `decision.json` is never written from fewer. |
+
+`freshness.json` holds the statement, the coverage result, the drop counts
+of F1 to F6 (`phase4` refuses a record that lacks any of them), the table drops per source, the manifest hashes and the image
+counts. "No detected overlap" is the limit of what F1 to F6 can show, not a
+proof that no image was ever seen in training.
+
+Phase 4 storage and time (planning estimates, on one Colab L4): about 26 to
+29 GB of downloads, 3.5 to 6 hours of wall time, and 8 to 14 compute units
+for the whole sequence. The URL fetch needs no GPU.
+
 ## Storage and time
 
 The full input set is about 11 GB: 0.4 MB of count and class-list files, 6.1 GB

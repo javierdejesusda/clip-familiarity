@@ -1,0 +1,62 @@
+{
+  "count_kind": null,
+  "git_dirty": false,
+  "git_sha": "deadbeef",
+  "inputs": {
+    "batch_size": null,
+    "covariates_run": "phase3-covariates",
+    "device": "cpu",
+    "shards": {
+      "countbench": [
+        "countbench.parquet"
+      ],
+      "pixmo-test": [
+        "pixmo-test.parquet"
+      ],
+      "pixmo-val": [
+        "pixmo-val.parquet"
+      ],
+      "tallyqa-simple": [
+        "tallyqa-simple.parquet"
+      ]
+    },
+    "stimuli_root": "data"
+  },
+  "metrics": {
+    "model": "b32-openai",
+    "rho": [
+      0.125,
+      -0.5,
+      1e-09
+    ],
+    "seed": 0,
+    "settings": "Settings(null_samples=1000, bootstrap=2000, kshot_draws=100, thinning_subsamples=200)"
+  },
+  "model_spec": {
+    "architecture": "ViT-B-32",
+    "filename": "open_clip_model.safetensors",
+    "name": "b32-openai",
+    "pretrained_tag": "openai",
+    "repo_id": "timm/vit_base_patch32_clip_224.openai",
+    "revision": "a6f597a30f7b82c51704746581f9a4e41421e878",
+    "samples_seen": 0
+  },
+  "package_versions": {
+    "clipfam": "0.1.0",
+    "huggingface-hub": "2.5.0",
+    "nltk": "3.10.4",
+    "numpy": "2.5.5",
+    "open-clip-torch": "4.2.2",
+    "pandas": "3.1.1",
+    "pillow": "13.0.0",
+    "pyarrow": "26.0.1",
+    "python": "3.12.6",
+    "scikit-learn": "1.9.1",
+    "scipy": "1.18.1",
+    "torch": "2.14.1+cu130",
+    "transformers": "5.24.1"
+  },
+  "seeds": {
+    "seed": 0
+  }
+}

@@ -1,0 +1,17 @@
+usage: clipfam ladder [-h] [--run RUN] [--device DEVICE] [--seed SEED]
+                      [--batch-size BATCH_SIZE]
+                      [--grouping {dataset,supersense}]
+
+Compare text exposure across all four checkpoints.
+
+options:
+  -h, --help            show this help message and exit
+  --run RUN             Result directory name (default: ladder).
+  --device DEVICE       Torch device, for example cpu, cuda or cuda:0.
+  --seed SEED           Seed for sampling, splits and nulls.
+  --batch-size BATCH_SIZE
+                        Override the encoder batch size (text: 256; images:
+                        64).
+  --grouping {dataset,supersense}
+                        Grouping for held-out text analyses and nulls. Unknown
+                        supersenses do not contribute to within-group means.

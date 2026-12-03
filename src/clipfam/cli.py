@@ -40,6 +40,10 @@ from clipfam import letitwag
 from clipfam import models
 from clipfam import phase3_pipeline
 from clipfam import phase3_registry
+from clipfam import phase4_benchmarks
+from clipfam import phase4_pipeline
+from clipfam import phase4_registry
+from clipfam import phase4_run
 from clipfam import report
 from clipfam.analysis import _arrays
 from clipfam.analysis import controls
@@ -87,6 +91,11 @@ _CACHE_VERSION = 2
 """Bump whenever embed or models.load_model changes embedding computation."""
 _DETECTOR_BATCH = 4
 """OWLv2 images per forward pass, about 4 GB of GPU memory (memo 8)."""
+_PHASE4_DATA = Path("data/phase4")
+"""Image bytes and fetch records of the Phase 4 walk."""
+_PHASE4_TABLES = _PHASE4_DATA / "reference"
+"""The reference files of Phase 4 memo section 2.1."""
+_PHASE4_FETCH = "clipfam fetch --phase4 [--replay]"
 
 
 def _run_name(value: str) -> str:
@@ -281,6 +290,12 @@ def _parser() -> argparse.ArgumentParser:
                     "then run their integrity gates."
                 ),
             )
+            step.add_argument(
+                "--phase4", action="store_true", help=argparse.SUPPRESS
+            )
+            step.add_argument(
+                "--replay", action="store_true", help=argparse.SUPPRESS
+            )
     description = "Write the number axis image stimuli and their manifest."
     step = commands.add_parser(
         "stimuli", help=description, description=description
@@ -391,6 +406,62 @@ def _parser() -> argparse.ArgumentParser:
             "(default: %(default)s)."
         ),
     )
+
+    description = (
+        "Export the frozen Phase 4 reference directions of the 18 decision "
+        f"checkpoints (run sequence step 1); {_PHASE4_FETCH} then fetches "
+        "and replays the Phase 4 benchmarks."
+    )
+    step = commands.add_parser(
+        "phase4-reference", help=description, description=description
+    )
+    step.add_argument(
+        "--device",
+        default="cpu",
+        help="Torch device, for example cpu, cuda or cuda:0.",
+    )
+    step.add_argument(
+        "--batch-size",
+        type=_positive_int,
+        help="Override the caption embedding batch size.",
+    )
+    step.set_defaults(seed=0)
+
+    description = (
+        "Measure Phase 4 checkpoints on the manifests that "
+        f"{_PHASE4_FETCH} wrote and checked; once all 18 decision "
+        "checkpoints have run, apply the pre-registered decision."
+    )
+    step = commands.add_parser(
+        "phase4", help=description, description=description
+    )
+    step.add_argument(
+        "--model",
+        choices=(*phase4_pipeline.CHECKPOINTS, "all"),
+        default="all",
+        metavar="MODEL",
+        help=(
+            "One of the 18 decision checkpoints, or all of them (default: "
+            "%(default)s)."
+        ),
+    )
+    step.add_argument(
+        "--device",
+        default="cpu",
+        help="Torch device, for example cpu, cuda or cuda:0.",
+    )
+    step.add_argument(
+        "--run",
+        type=_run_name,
+        default=phase4_run.RUN,
+        help="Result directory name (default: %(default)s).",
+    )
+    step.add_argument(
+        "--batch-size",
+        type=_positive_int,
+        help="Override the text and image embedding batch size.",
+    )
+    step.set_defaults(seed=0)
     return parser
 
 
@@ -2199,6 +2270,131 @@ def _phase3(args: argparse.Namespace) -> None:
         )
 
 
+def _phase4_spec(name: str) -> models.ModelSpec:
+    spec = phase3_registry.PHASE3_MODEL_SPECS.get(name)
+    if spec is None:
+        return _any_number_spec(name)
+    phase3_registry.fetch_model_files(spec)
+    return spec
+
+
+def _phase4_reference(args: argparse.Namespace) -> None:
+    _check_device(args.device)
+
+    def embedder(
+        name: str,
+    ) -> Callable[[tuple[str, ...]], npt.NDArray[Any]]:
+        run = _Run(args, _phase4_spec(name))
+        return _Phase3Encoder(run, Path("data")).embed_texts
+
+    out_dir = args.results_dir / phase4_run.REFERENCE_RUN
+    try:
+        references = phase4_run.export_references(
+            results_dir=args.results_dir,
+            cache_dir=_CACHE_DIR,
+            out_dir=out_dir,
+            embedder=embedder,
+        )
+    except phase3_pipeline.CheckpointError as error:
+        raise ValueError(
+            f"a checkpoint could not be loaded or embedded: {error}"
+        ) from error
+    routes = Counter(reference.route for reference in references.values())
+    _LOG.info("Wrote the reference directions to %s: %s", out_dir, routes)
+
+
+def _phase4_fetch(args: argparse.Namespace) -> None:
+    fetch_dir = args.results_dir / phase4_run.FETCH_RUN
+    prepared = phase4_run.prepare(phase4_run.load_pinned_tables(_PHASE4_TABLES))
+    coverage = phase4_run.load_coverage(args.results_dir)
+    if args.replay:
+        phase4_run.replay_fetch(
+            prepared, coverage=coverage, fetch_dir=fetch_dir
+        )
+        _LOG.info(
+            "Gates G1 and G4 passed; wrote %s", fetch_dir / phase4_run.FRESHNESS
+        )
+        return
+    inventory = phase4_benchmarks.build_inventory(phase4_run.phase3_images())
+    obtain = phase4_run.obtainer(
+        prepared,
+        phase4_run.ImageStore(_PHASE4_DATA),
+        read_coco=phase4_run.coco_reader(prepared),
+        fetch_pixmo_many=phase4_registry.fetch_images,
+    )
+    selection = phase4_run.fetch(
+        prepared,
+        inventory=inventory,
+        coverage=coverage,
+        obtain=obtain,
+        out_dir=fetch_dir,
+    )
+    _LOG.info("Wrote %s: %s", fetch_dir, selection.status)
+
+
+def _phase4(args: argparse.Namespace) -> phase4_run.Summary | None:
+    """Measures the checkpoints, then decides once all 18 have a record.
+
+    The earlier decision and summary are removed before the first record is
+    written, so a stopped run leaves neither next to changed records.
+
+    Returns:
+        The verdict block of `summary.md`, or None while a checkpoint has
+        no record.
+    """
+    _check_device(args.device)
+    fetch_dir = args.results_dir / phase4_run.FETCH_RUN
+    manifests = phase4_pipeline.load_manifests(fetch_dir)
+    phase4_run.check_freshness(fetch_dir, manifests)
+    references = phase4_pipeline.load_references(
+        args.results_dir / phase4_run.REFERENCE_RUN
+    )
+    store = phase4_run.ImageStore(_PHASE4_DATA)
+    run_dir = args.results_dir / args.run
+    names = (
+        phase4_pipeline.CHECKPOINTS if args.model == "all" else (args.model,)
+    )
+    (run_dir / phase4_run.DECISION).unlink(missing_ok=True)
+    (run_dir / "summary.md").unlink(missing_ok=True)
+    for name in names:
+        committed = phase4_pipeline.committed_scalars(
+            json.loads(
+                (
+                    args.results_dir / phase3_pipeline.RUN / f"{name}.json"
+                ).read_text(encoding="utf-8")
+            )
+        )
+        spec = _phase4_spec(name)
+        run = _Run(args, spec)
+        _LOG.info("Measuring %s", name)
+        try:
+            metrics = phase4_run.run_checkpoint(
+                _Phase3Encoder(run, Path("data")),
+                checkpoint=name,
+                references=references,
+                manifests=manifests,
+                committed=committed,
+                read_image=store.read,
+                cache_dir=_CACHE_DIR / name,
+                checkpoint_pin=phase4_run.checkpoint_pin(spec),
+                preprocess=phase4_run.preprocess_id(run.open_clip_version),
+            )
+        except phase3_pipeline.CheckpointError as error:
+            raise ValueError(
+                f"{name} could not be loaded or embedded: {error}"
+            ) from error
+        run_dir.mkdir(parents=True, exist_ok=True)
+        staging = run_dir / f"{name}.json.tmp"
+        staging.write_bytes(phase4_pipeline.metrics_json(metrics).encode())
+        staging.replace(run_dir / f"{name}.json")
+        _LOG.info("Wrote %s", run_dir / f"{name}.json")
+    decided = phase4_run.update_decision(run_dir, manifests)
+    if decided is None:
+        return None
+    _LOG.info("Wrote %s", run_dir / phase4_run.DECISION)
+    return phase4_run.summary(decided, references)
+
+
 def _write_stimuli(args: argparse.Namespace) -> None:
     out: Path = args.out
     out.mkdir(parents=True, exist_ok=True)
@@ -2235,6 +2431,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Runs a command and returns its process exit code."""
     parser = _parser()
     args = parser.parse_args(argv)
+    if args.command == "fetch" and args.replay and not args.phase4:
+        parser.error("--replay requires --phase4")
+    if args.command == "fetch" and args.phase4:
+        alone = ["fetch", "--phase4", *(["--replay"] if args.replay else [])]
+        if vars(args) != vars(parser.parse_args(alone)):
+            parser.error("--phase4 takes no other option")
     args.results_dir = Path(os.environ.get("CLIPFAM_RESULTS_DIR", _RESULTS_DIR))
     logging.basicConfig(level=logging.WARNING, format="%(message)s")
     _LOG.setLevel(logging.INFO)
@@ -2247,6 +2449,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             results_root = args.results or args.results_dir
             written = figures.generate_figures(results_root, args.out)
             _LOG.info("Wrote %d figure files to %s", len(written), args.out)
+            return 0
+        if args.command == "phase4-reference":
+            _phase4_reference(args)
+            return 0
+        if args.command == "fetch" and args.phase4:
+            _phase4_fetch(args)
             return 0
         if args.command == "fetch":
             _fetch_inputs(args)
@@ -2266,10 +2474,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             _covariates(args)
         elif args.command == "phase3":
             _phase3(args)
+        elif args.command == "phase4":
+            decision = _phase4(args)
         else:
             decision = _Run(args, models.MODEL_SPECS[args.model]).run()
         report.write_summary(args.results_dir, args.run, decision)
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, phase4_registry.IntegrityError) as error:
         print(f"clipfam {args.command}: {error}", file=sys.stderr)
         return 1
     return 0

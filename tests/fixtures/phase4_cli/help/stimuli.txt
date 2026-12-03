@@ -1,0 +1,8 @@
+usage: clipfam stimuli [-h] [--seed SEED] [--out OUT]
+
+Write the number axis image stimuli and their manifest.
+
+options:
+  -h, --help   show this help message and exit
+  --seed SEED  Global seed of the stimulus set (default: 0).
+  --out OUT    Output directory for PNGs and manifest (default: data\stimuli).
