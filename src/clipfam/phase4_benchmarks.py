@@ -43,6 +43,8 @@ _FETCH_FAILURES = frozenset(
     }
 )
 _HTTP_FAILURE = re.compile(r"http_[0-9]{3}")
+_SHA256_HEX = re.compile(r"[0-9a-f]{64}")
+_DHASH_HEX = re.compile(r"[0-9a-f]{16}")
 
 
 def flickr_photo_id(url: str) -> int | None:
@@ -602,6 +604,44 @@ def inventory_json(inventory: Iterable[InventoryEntry]) -> str:
     return _canonical({"entries": entries})
 
 
+def load_inventory(text: str) -> tuple[InventoryEntry, ...]:
+    """Parses `reference_inventory.json`, the inverse of `inventory_json`.
+
+    Args:
+        text: Text of the committed inventory.
+
+    Returns:
+        The entries, sorted by benchmark and byte hash.
+
+    Raises:
+        IntegrityError: The text is malformed, holds a duplicate image or
+            is not the canonical rendering of its entries.
+    """
+    try:
+        entries = []
+        for row in json.loads(text)["entries"]:
+            benchmark, sha, dhash = (
+                row["benchmark"],
+                row["sha256"],
+                row["dhash"],
+            )
+            if not isinstance(benchmark, str):
+                raise ValueError(f"benchmark {benchmark!r} is not a string")
+            if not isinstance(sha, str) or not _SHA256_HEX.fullmatch(sha):
+                raise ValueError(f"sha256 {sha!r} is not 64 hex digits")
+            if not isinstance(dhash, str) or not _DHASH_HEX.fullmatch(dhash):
+                raise ValueError(f"dhash {dhash!r} is not 16 hex digits")
+            entries.append(InventoryEntry(benchmark, sha, int(dhash, 16)))
+    except (KeyError, TypeError, ValueError) as e:
+        raise p4.IntegrityError(f"Malformed reference inventory: {e}") from e
+    inventory = tuple(entries)
+    if len({(e.benchmark, e.sha256) for e in inventory}) != len(inventory):
+        raise p4.IntegrityError("The reference inventory repeats an image")
+    if inventory_json(inventory) != text:
+        raise p4.IntegrityError("The reference inventory is not canonical")
+    return inventory
+
+
 @dataclasses.dataclass(frozen=True)
 class References:
     """The images every candidate is checked against by F3 and F4.
@@ -652,7 +692,11 @@ class _HashIndex:
 
 
 def _source(set_name: str) -> str:
-    return "coco" if set_name in p4.COCO_SETS else "pixmo"
+    if set_name in p4.COCO_SETS:
+        return "coco"
+    if set_name in p4.PIXMO_SETS:
+        return "pixmo"
+    raise ValueError(f"Unknown set {set_name!r}")
 
 
 def _json_id(item: p4.Phase4Item) -> int | str:
@@ -934,10 +978,6 @@ def select(
             break
     log = "".join(line + "\n" for line in walker.lines)
     return Selection(log, manifests, status)
-
-
-_SHA256_HEX = re.compile(r"[0-9a-f]{64}")
-_DHASH_HEX = re.compile(r"[0-9a-f]{16}")
 
 
 def _is_real(value: object) -> bool:

@@ -1386,6 +1386,53 @@ def test_reference_inventory_entries_and_coverage():
     }
 
 
+def test_load_inventory_round_trips_and_refuses_bad_text():
+    first = (_FIXTURES / "dhash.png").read_bytes()
+    second = _png(_fixture_image().transpose(Image.Transpose.FLIP_TOP_BOTTOM))
+    inventory = bench.build_inventory(
+        [("pixmo-val", second), ("countbench", first), ("pixmo-val", first)]
+    )
+    text = bench.inventory_json(inventory)
+    assert bench.load_inventory(text) == inventory
+    assert bench.load_inventory(bench.inventory_json(())) == ()
+    entries = json.loads(text)["entries"]
+
+    def render(rows):
+        return json.dumps(
+            {"entries": rows}, sort_keys=True, indent=1, ensure_ascii=True
+        )
+
+    bad = [
+        render(entries) + " ",
+        render(entries[::-1]) + "\n",
+        render([*entries, entries[0]]) + "\n",
+        render([{**entries[0], "dhash": entries[0]["dhash"].upper()}]) + "\n",
+        render([{**entries[0], "dhash": "0" * 17}]) + "\n",
+        render([{**entries[0], "sha256": "0" * 63}]) + "\n",
+        render([{k: v for k, v in entries[0].items() if k != "sha256"}]) + "\n",
+        render([{**entries[0], "extra": 1}]) + "\n",
+        render([{**entries[0], "benchmark": 3}]) + "\n",
+        "[]\n",
+        "not json",
+    ]
+    for text in bad:
+        with pytest.raises(p4.IntegrityError, match="inventory"):
+            bench.load_inventory(text)
+
+
+def test_an_unknown_set_name_is_refused():
+    log = json.dumps({"set": "coco-stale", "image_id": 1, "outcome": "F3"})
+    with pytest.raises(ValueError, match="coco-stale"):
+        bench.drop_counts(log + "\n")
+    candidates, overrides, references, _ = _planted()
+    selection = _select(candidates, _Obtain(overrides), references)
+    edited = selection.log.replace(p4.COCO_FRESH, "coco-stale", 1)
+    with pytest.raises(p4.IntegrityError, match="replay"):
+        bench.replay(
+            candidates, edited, references, **_expect(candidates, references)
+        )
+
+
 def test_inventory_coverage_mismatch_stops_the_fetch():
     first = (_FIXTURES / "dhash.png").read_bytes()
     inventory = bench.build_inventory(
