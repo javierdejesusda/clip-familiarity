@@ -797,7 +797,7 @@ class _StubEncoder:
         return 100.0
 
 
-def _all_fixtures() -> dict[str, _Fixture]:
+def _all_fixtures(mixed: str = "unavailable") -> dict[str, _Fixture]:
     return {
         phase4_registry.COCO_FRESH: _Fixture(phase4_registry.COCO_FRESH),
         phase4_registry.PIXMO_POINTS: _Fixture(
@@ -807,7 +807,7 @@ def _all_fixtures() -> dict[str, _Fixture]:
             phase4_registry.COCO_PROMINENT, seed=2
         ),
         phase4_registry.PIXMO_MIXED: _Fixture(
-            phase4_registry.PIXMO_MIXED, status="unavailable", seed=3
+            phase4_registry.PIXMO_MIXED, status=mixed, seed=3
         ),
     }
 
@@ -1338,8 +1338,8 @@ _NULL = 10
 class _Run:
     """One stubbed end-to-end run over synthetic manifests and images."""
 
-    def __init__(self, root: pathlib.Path) -> None:
-        self.fixtures = _all_fixtures()
+    def __init__(self, root: pathlib.Path, mixed: str = "unavailable") -> None:
+        self.fixtures = _all_fixtures(mixed)
         fetch = root / "fetch"
         for fixture in self.fixtures.values():
             fixture.write(fetch)
@@ -1390,6 +1390,99 @@ def run(tmp_path_factory: pytest.TempPathFactory) -> _Run:
 @pytest.fixture(scope="module")
 def metrics(run: _Run) -> dict:
     return run.measure()
+
+
+def _projection(run: _Run, set_name: str, vector: np.ndarray) -> np.ndarray:
+    """The projection of every manifest item of a set on vector."""
+    images = run.images[set_name]
+    row = {image_id: i for i, image_id in enumerate(images.ids.tolist())}
+    items = run.manifests[set_name].items
+    rows = np.array([row[item["image_id"]] for item in items])
+    return images.x[rows] @ vector
+
+
+def _ranking_items(
+    run: _Run, set_name: str, score: np.ndarray, controls: list[str]
+) -> phase4_stats.Items:
+    items = [i for i in run.manifests[set_name].items if i["ranking"]]
+    mask = np.array([i["ranking"] for i in run.manifests[set_name].items])
+    columns = [
+        [
+            float(item["method"] == "counting")
+            if name == "method_counting"
+            else float(item[name])
+            for name in controls
+        ]
+        for item in items
+    ]
+    return phase4_stats.Items(
+        score=score[mask],
+        count=np.array([i["count"] for i in items]),
+        category=np.array([i["category"] for i in items]),
+        image=np.array([i["image_id"] for i in items]),
+        controls=np.asarray(columns, dtype=np.float64),
+    )
+
+
+@pytest.fixture(scope="module")
+def mixed(tmp_path_factory: pytest.TempPathFactory) -> tuple[_Run, dict]:
+    run = _Run(tmp_path_factory.mktemp("mixed"), mixed="available")
+    return run, run.measure()
+
+
+class TestMixedMethods:
+    """S7 on an available `pixmo-mixed` (memo section 7)."""
+
+    def test_s7_record(self, mixed) -> None:
+        run, metrics = mixed
+        record = metrics["sets"]["pixmo-mixed"]
+        controls = [
+            "n_labels_other",
+            "mean_gradient",
+            "jpeg_bpp",
+            "method_counting",
+        ]
+        assert record["controls"] == controls
+        assert record["status"] == "available"
+        assert record["cache_key"] == run.images["pixmo-mixed"].key
+        assert set(record) == {
+            "status",
+            "manifest_sha256",
+            "cache_key",
+            "items",
+            "directions",
+            "a_adj",
+            "partial_wc",
+            "controls",
+        }
+        w = run.references["b32-openai"].directions["w"]
+        items = _ranking_items(
+            run, "pixmo-mixed", _projection(run, "pixmo-mixed", w), controls
+        )
+        quotas = run.manifests["pixmo-mixed"].quotas
+        assert record["a_adj"]["value"] == pytest.approx(
+            phase4_stats.a_adj(items, quotas), abs=1e-12
+        )
+        assert record["partial_wc"]["value"] == pytest.approx(
+            phase4_stats.partial_wc(items, quotas), abs=1e-12
+        )
+        without_method = dataclasses.replace(
+            items, controls=items.controls[:, :3]
+        )
+        assert record["partial_wc"]["value"] != pytest.approx(
+            phase4_stats.partial_wc(without_method, quotas), abs=1e-9
+        )
+        for key in ("a_adj", "partial_wc"):
+            estimate = record[key]
+            assert estimate["low"] <= estimate["value"] <= estimate["high"]
+            assert estimate["undefined"] == 0
+        direction = record["directions"]["w"]
+        assert set(record["directions"]) == {"w"}
+        assert direction["rho_wc"] == pytest.approx(
+            phase4_stats.rho_wc(items, quotas), abs=1e-12
+        )
+        assert set(direction["null_q95"]) == set(phase4_decision.NULL_BANDS)
+        assert direction["t1"] == (direction["rho_wc"] >= 0.30)
 
 
 class TestMeasure:
@@ -1589,17 +1682,69 @@ class TestMeasure:
         assert coco.plural_rho_wc == record["plural"]["rho_wc"]["value"]
         assert coco.a12_upper == record["q2"]["a12"]["high"]
         assert coco.d_lower == record["q2"]["d"]["low"]
+        rng = np.random.default_rng(3)
+        inputs = {}
+        for bench, result in results.items():
+            inputs[bench] = {}
+            for name in _NAMES:
+                shift = rng.normal(scale=0.01, size=3)
+                directions = {
+                    key: dataclasses.replace(
+                        value, rho_wc=value.rho_wc + shift[0]
+                    )
+                    for key, value in result.directions.items()
+                }
+                inputs[bench][name] = dataclasses.replace(
+                    result,
+                    directions=directions,
+                    a12=result.a12 + shift[1],
+                    a12_plural=result.a12_plural + shift[2],
+                )
         decision = phase4_decision.decide_phase4(
-            {
-                bench: {name: results[bench] for name in _NAMES}
-                for bench in results
-            },
-            settings=phase4_decision.preregistered_settings(),
+            inputs, settings=phase4_decision.preregistered_settings()
+        )
+        assert decision.random_intercepts
+        assert all(
+            fit is not None for fit in decision.random_intercepts.values()
         )
         assert decision.transfer in (
             phase4_decision.BOTH_BENCHMARKS,
+            phase4_decision.PIXMO_POINTS_ONLY,
+            phase4_decision.COCO_FRESH_ONLY,
             phase4_decision.NOT_REPLICATED,
         )
+
+    def test_projections_use_the_committed_vector(self, run: _Run) -> None:
+        recomputed = run.references["b32-openai"].directions["w"]
+        rng = np.random.default_rng(7)
+        other = rng.normal(size=recomputed.shape)
+        other -= (other @ recomputed) * recomputed
+        bent = recomputed + 1e-4 * other / np.linalg.norm(other)
+        bent /= np.linalg.norm(bent)
+        reference = run.references["b32-openai"]
+        directions = dict(reference.directions, w=bent)
+        references = dict(run.references)
+        references["b32-openai"] = dataclasses.replace(
+            reference, directions=directions
+        )
+        metrics = run.measure(references=references)
+        cosine = metrics["reference"]["cosines"]["w"]
+        assert pipe.G3_MIN_COSINE <= cosine < 1 - 1e-12
+        items = run.manifests["coco-fresh"].items
+        ones = np.array([i["boundary"] and i["count"] == 1 for i in items])
+        committed = _projection(run, "coco-fresh", bent)[ones].mean()
+        fresh = _projection(run, "coco-fresh", recomputed)[ones].mean()
+        curve = metrics["sets"]["coco-fresh"]["q2"]["curve"]["1"]
+        assert curve == pytest.approx(committed, rel=1e-12)
+        assert curve != pytest.approx(fresh, rel=1e-9)
+
+    def test_default_settings_are_preregistered(self) -> None:
+        import inspect
+
+        parameters = inspect.signature(pipe.measure_checkpoint).parameters
+        settings = phase4_decision.preregistered_settings()
+        assert parameters["replicates"].default == settings["bootstrap"]
+        assert parameters["null_samples"].default == settings["null_samples"]
 
     def test_missing_reference_fails_g3(self, run: _Run) -> None:
         references = dict(run.references)
