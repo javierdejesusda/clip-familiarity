@@ -1,0 +1,1046 @@
+import hashlib
+import io
+import json
+import math
+import pathlib
+import random
+
+from PIL import Image
+import pytest
+
+from clipfam import covariates
+from clipfam import phase4_benchmarks as bench
+from clipfam import phase4_registry as p4
+
+_FIXTURES = pathlib.Path(__file__).parent / "fixtures" / "phase4"
+_FULL = {1: 30, 2: 30, **{n: 10 for n in range(3, 11)}}
+_NO_REFS = bench.References(inventory=(), pixmo_count_sha256=frozenset())
+
+
+def _sha(text):
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def _pixmo_id(number):
+    return _sha(f"pixmo-image:{number}")
+
+
+def _facts(image_id, **changes):
+    values = {
+        "sha256": _sha(f"bytes:{image_id}"),
+        "size": 1000 + len(str(image_id)),
+        "dhash": int(_sha(f"dhash:{image_id}")[:16], 16),
+        "mean_gradient": 0.125,
+        "jpeg_bpp": 1.5,
+    }
+    values.update(changes)
+    return bench.ImageFacts(**values)
+
+
+def _candidate(set_name, image_id, category, count):
+    item = p4.Phase4Item(set_name, str(image_id), category, count)
+    if set_name in p4.COCO_SETS:
+        covariates = {
+            "item_area": 0.01,
+            "n_other": 2,
+            "cover": 0.1,
+            "has_crowd": False,
+        }
+    else:
+        covariates = {"n_labels_other": 3}
+        if set_name == p4.PIXMO_MIXED:
+            covariates["method"] = "pointing"
+    return bench.Candidate(item, covariates)
+
+
+class _Ids:
+    def __init__(self, start=1):
+        self.next = start
+
+    def take(self, set_name):
+        number = self.next
+        self.next += 1
+        if set_name in p4.COCO_SETS:
+            return str(number)
+        return _pixmo_id(number)
+
+
+def _category(set_name, category, ids, sizes=None):
+    sizes = _FULL if sizes is None else sizes
+    return [
+        _candidate(set_name, ids.take(set_name), category, count)
+        for count, size in sizes.items()
+        for _ in range(size)
+    ]
+
+
+def _categories(set_name, names, ids, sizes=None):
+    candidates = []
+    for name in names:
+        candidates += _category(set_name, name, ids, sizes)
+    return candidates
+
+
+def _names(prefix, number=10):
+    return [f"{prefix}{index:02d}" for index in range(number)]
+
+
+def _pixmo_names(number=10):
+    return list(p4.PIXMO_ALLOWLIST[:number])
+
+
+class _Obtain:
+    def __init__(self, overrides=None):
+        self.calls = []
+        self.overrides = overrides or {}
+
+    def __call__(self, item):
+        self.calls.append(item.image_id)
+        if item.image_id in self.overrides:
+            return self.overrides[item.image_id]
+        return _ok(item, _facts(item.image_id))
+
+
+def _ok(item, facts):
+    if item.benchmark in p4.COCO_SETS:
+        return bench.Obtained("ok", facts, range_attempts=1)
+    attempt = p4.AliasAttempt(
+        0, _sha(f"url:{item.image_id}"), "ok", 200, facts.size
+    )
+    return bench.Obtained("ok", facts, attempts=(attempt,))
+
+
+def _expect(candidates):
+    tables = {
+        name: bench.pre_eligible(cells) for name, cells in candidates.items()
+    }
+    return {
+        "expected_categories": {name: len(t) for name, t in tables.items()},
+        "expected_tables": tables,
+    }
+
+
+def _select(candidates, obtain=None, references=_NO_REFS):
+    return bench.select(
+        candidates,
+        obtain or _Obtain(),
+        references,
+        **_expect(candidates),
+    )
+
+
+def _log(selection):
+    return [json.loads(line) for line in selection.log.splitlines()]
+
+
+def _manifest(selection, set_name):
+    return json.loads(selection.manifests[set_name])
+
+
+def _items(manifest, category=None, count=None):
+    return [
+        item
+        for item in manifest["items"]
+        if (category is None or item["category"] == category)
+        and (count is None or item["count"] == count)
+    ]
+
+
+def _outcome(selection, image_id):
+    found = {
+        line["outcome"]
+        for line in _log(selection)
+        if str(line["image_id"]) == str(image_id)
+    }
+    assert len(found) == 1, (image_id, found)
+    return found.pop()
+
+
+def _key_sorted(candidates, category, count):
+    return sorted(
+        (
+            c
+            for c in candidates
+            if c.item.category == category and c.item.count == count
+        ),
+        key=lambda c: c.item.key,
+    )
+
+
+def _coco_tables(images, annotations, categories, **ids):
+    instances = [
+        {"images": images, "annotations": annotations, "categories": categories}
+    ]
+    return bench.coco_tables(
+        instances,
+        vg_coco_ids=ids.get("vg_coco_ids", frozenset()),
+        flickr=ids.get("flickr", bench.FlickrIds()),
+    )
+
+
+def _image(image_id, url=None, width=100, height=50):
+    return {
+        "id": image_id,
+        "width": width,
+        "height": height,
+        "flickr_url": url
+        or f"http://farm1.staticflickr.com/1/9{image_id}_ab.jpg",
+    }
+
+
+def _annotation(image_id, category_id, area, crowd=0):
+    return {
+        "image_id": image_id,
+        "category_id": category_id,
+        "area": area,
+        "iscrowd": crowd,
+    }
+
+
+_CATEGORIES = [{"id": 1, "name": "cup"}, {"id": 2, "name": "wine glass"}]
+
+
+def _by_cell(candidates):
+    return {
+        (c.item.image_id, c.item.category): (c.item.count, dict(c.covariates))
+        for c in candidates
+    }
+
+
+def test_coco_crowd_cells_are_excluded_and_flagged():
+    annotations = [
+        _annotation(1, 1, 50),
+        _annotation(1, 1, 100, crowd=1),
+        _annotation(1, 2, 500),
+        _annotation(1, 2, 1000),
+        _annotation(2, 2, 250),
+    ]
+    tables = _coco_tables([_image(1), _image(2)], annotations, _CATEGORIES)
+    cells = _by_cell(tables.candidates[p4.COCO_FRESH])
+    assert ("1", "cup") not in cells
+    assert cells[("1", "wine glass")] == (
+        2,
+        {"item_area": 0.15, "n_other": 1, "cover": 0.3, "has_crowd": True},
+    )
+    assert cells[("2", "wine glass")][1]["has_crowd"] is False
+
+
+def test_coco_cell_covariates_counts_and_prominence():
+    annotations = [_annotation(1, 1, area) for area in (100, 200, 900)]
+    annotations += [_annotation(1, 2, 25), _annotation(1, 2, 75, crowd=1)]
+    annotations += [_annotation(2, 1, 10) for _ in range(11)]
+    annotations += [_annotation(3, 1, 249)]
+    annotations += [_annotation(4, 1, 250)]
+    images = [_image(i) for i in (1, 2, 3, 4)]
+    tables = _coco_tables(images, annotations, _CATEGORIES)
+    fresh = _by_cell(tables.candidates[p4.COCO_FRESH])
+    assert fresh[("1", "cup")] == (
+        3,
+        {"item_area": 0.04, "n_other": 1, "cover": 0.24, "has_crowd": True},
+    )
+    assert ("1", "wine glass") not in fresh
+    assert ("2", "cup") not in fresh
+    assert set(fresh) == {("1", "cup"), ("3", "cup"), ("4", "cup")}
+    prominent = _by_cell(tables.candidates[p4.COCO_PROMINENT])
+    assert set(prominent) == {("1", "cup"), ("4", "cup")}
+    assert all(
+        c.item.benchmark == p4.COCO_PROMINENT
+        for c in tables.candidates[p4.COCO_PROMINENT]
+    )
+
+
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        (
+            "http://farm4.staticflickr.com/3170/2902340542_c3a4b8f2b1_z.jpg",
+            2902340542,
+        ),
+        ("https://live.staticflickr.com/65535/123_abc.png", 123),
+        ("https://live.staticflickr.com/65535/123_ABC_B.JPG", 123),
+        ("http://example.com/photo.jpg", None),
+        ("http://example.com/12_ab.gif", None),
+    ],
+)
+def test_flickr_photo_id_pattern(url, expected):
+    assert bench.flickr_photo_id(url) == expected
+
+
+def test_coco_f1_and_f2_drop_images_before_the_walk():
+    images = [
+        _image(1),
+        _image(2, "http://farm1.staticflickr.com/1/777_ab.jpg"),
+        _image(3, "http://farm1.staticflickr.com/1/888_ab.jpg"),
+        _image(4, "http://example.com/no-id.jpg"),
+        _image(5, "http://farm1.staticflickr.com/1/777_cd.jpg"),
+    ]
+    annotations = [_annotation(i, 1, 10) for i in (1, 2, 3, 4, 5)]
+    flickr = bench.FlickrIds(
+        visual_genome=frozenset({777}), pixmo_count=frozenset({888})
+    )
+    tables = _coco_tables(
+        images,
+        annotations,
+        _CATEGORIES,
+        vg_coco_ids=frozenset({1, 5}),
+        flickr=flickr,
+    )
+    kept = {c.item.image_id for c in tables.candidates[p4.COCO_FRESH]}
+    assert kept == {"4"}
+    assert tables.drops == {"F1": 2, "F2": 2}
+
+
+def _row(sha, label, points, method="pointing", url=None):
+    return {
+        "image_sha256": sha,
+        "image_url": url or f"https://example.com/{sha[:8]}.jpg",
+        "label": label,
+        "points": [{"x": 1.0, "y": 2.0}] * points,
+        "collection_method": method,
+    }
+
+
+def test_pixmo_labels_grouping_and_conflicts():
+    a, b, c, d = (_pixmo_id(i) for i in range(4))
+    rows = [
+        _row(a, " People ", 3),
+        _row(a, "person", 3, url="https://example.com/other.jpg"),
+        _row(a, "Persons", 2),
+        _row(a, "tree", 0),
+        _row(a, "sky", 1),
+        _row(a, "Sky ", 1, method="counting"),
+        _row(a, "fishes", 1),
+        _row(b, "fish", 2),
+        _row(b, "fish", 4),
+        _row(b, "shoe", 11),
+        _row(b, "hat", 0),
+        _row(c, "cars", 5, method="counting"),
+        _row(d, "dog", 1),
+        _row(d, "dog", 1, method="counting"),
+    ]
+    tables = bench.pixmo_tables(rows, flickr=bench.FlickrIds())
+    points = _by_cell(tables.candidates[p4.PIXMO_POINTS])
+    assert points == {
+        (a, "person"): (3, {"n_labels_other": 3}),
+        (a, "fish"): (1, {"n_labels_other": 4}),
+        (d, "dog"): (1, {"n_labels_other": 0}),
+    }
+    mixed = _by_cell(tables.candidates[p4.PIXMO_MIXED])
+    assert mixed == {
+        (a, "person"): (3, {"n_labels_other": 3, "method": "pointing"}),
+        (a, "fish"): (1, {"n_labels_other": 4, "method": "pointing"}),
+        (c, "car"): (5, {"n_labels_other": 0, "method": "counting"}),
+    }
+    assert tables.aliases[a] == (
+        f"https://example.com/{a[:8]}.jpg",
+        "https://example.com/other.jpg",
+    )
+    assert tables.drops == {"F2": 0}
+
+
+def test_pixmo_f2_drops_an_image_by_any_alias():
+    a, b, c, d = (_pixmo_id(i) for i in range(4))
+    flickr = bench.FlickrIds(
+        visual_genome=frozenset({11}),
+        pixmo_count=frozenset({22}),
+        coco=frozenset({33}),
+    )
+    rows = [
+        _row(a, "tree", 2),
+        _row(a, "tree", 2, url="https://live.staticflickr.com/1/11_ab.jpg"),
+        _row(b, "tree", 2, url="https://live.staticflickr.com/1/22_ab.jpg"),
+        _row(c, "tree", 2, url="https://live.staticflickr.com/1/33_ab.jpg"),
+        _row(d, "tree", 2, url="https://live.staticflickr.com/1/44_ab.jpg"),
+    ]
+    tables = bench.pixmo_tables(rows, flickr=flickr)
+    for set_name in (p4.PIXMO_POINTS, p4.PIXMO_MIXED):
+        kept = {c.item.image_id for c in tables.candidates[set_name]}
+        assert kept == {d}
+    assert tables.drops == {"F2": 3}
+
+
+def test_flickr_ids_from_urls():
+    urls = ["https://live.staticflickr.com/1/5_ab.jpg", "http://x.org/a.jpg"]
+    assert bench.flickr_ids(urls) == frozenset({5})
+
+
+def test_quota_rule_and_pre_eligibility():
+    assert bench.quota_of((90, 90, *[30] * 8)) == 30
+    assert bench.quota_of((300, 300, *[40] * 8)) == 30
+    assert bench.quota_of((45, 300, 15, *[40] * 7)) == 15
+    assert bench.quota_of((300, 36, *[40] * 8)) == 12
+    assert bench.quota_of((29, 300, *[40] * 8)) == 9
+    ids = _Ids()
+    candidates = _category(p4.COCO_FRESH, "a", ids)
+    candidates += _category(p4.COCO_FRESH, "b", ids, {**_FULL, 7: 9})
+    candidates += _category(p4.COCO_FRESH, "c", ids, {**_FULL, 1: 60, 2: 90})
+    table = bench.pre_eligible(candidates)
+    assert list(table) == ["a", "c"]
+    assert table["a"] == p4.QuotaRow(10, (30, 30, *[10] * 8))
+    assert table["c"] == p4.QuotaRow(10, (60, 90, *[10] * 8))
+
+
+def test_pre_eligible_mismatch_stops_the_fetch():
+    ids = _Ids()
+    candidates = {p4.COCO_FRESH: _categories(p4.COCO_FRESH, _names("c"), ids)}
+    expect = _expect(candidates)
+    wrong_count = {p4.COCO_FRESH: 11}
+    with pytest.raises(p4.IntegrityError, match="pre-eligible"):
+        bench.select(
+            candidates,
+            _Obtain(),
+            _NO_REFS,
+            expected_categories=wrong_count,
+            expected_tables=expect["expected_tables"],
+        )
+    table = dict(expect["expected_tables"][p4.COCO_FRESH])
+    table["c00"] = p4.QuotaRow(11, table["c00"].available)
+    obtain = _Obtain()
+    with pytest.raises(p4.IntegrityError, match="quota table"):
+        bench.select(
+            candidates,
+            obtain,
+            _NO_REFS,
+            expected_categories=expect["expected_categories"],
+            expected_tables={p4.COCO_FRESH: table},
+        )
+    assert obtain.calls == []
+
+
+def test_registry_tables_are_the_default_expectation():
+    ids = _Ids()
+    candidates = {p4.COCO_FRESH: _categories(p4.COCO_FRESH, _names("c"), ids)}
+    with pytest.raises(p4.IntegrityError, match="pre-eligible"):
+        bench.select(candidates, _Obtain(), _NO_REFS)
+
+
+def test_quotas_and_exact_balance():
+    ids = _Ids()
+    names = _names("c")
+    candidates = _categories(p4.COCO_FRESH, names[:8], ids)
+    candidates += _category(
+        p4.COCO_FRESH,
+        names[8],
+        ids,
+        {1: 200, 2: 200, **{n: 50 for n in range(3, 11)}},
+    )
+    candidates += _category(
+        p4.COCO_FRESH,
+        names[9],
+        ids,
+        {1: 60, 2: 51, **{n: 25 for n in range(3, 11)}},
+    )
+    selection = _select({p4.COCO_FRESH: candidates})
+    manifest = _manifest(selection, p4.COCO_FRESH)
+    assert selection.status == {p4.COCO_FRESH: "available"}
+    assert manifest["status"] == "available"
+    quotas = {name: 10 for name in names[:8]}
+    quotas[names[8]] = 30
+    quotas[names[9]] = 17
+    assert manifest["quotas"] == quotas
+    for name, quota in quotas.items():
+        for count in range(1, 11):
+            items = _items(manifest, name, count)
+            ranking = [i for i in items if i["ranking"]]
+            boundary = [i for i in items if i["boundary"]]
+            if count >= 3:
+                assert len(items) == len(ranking) == quota
+                assert not boundary
+            elif count == 2:
+                assert len(boundary) == 3 * quota
+                assert len(ranking) == quota
+                assert ranking == boundary[:quota]
+            else:
+                assert len(boundary) == len(items) == 3 * quota
+                assert not ranking
+            expected = _key_sorted(candidates, name, count)[: len(items)]
+            assert [i["key"] for i in items] == [c.item.key for c in expected]
+    lines = _log(selection)
+    reached = [line for line in lines if line["category"] == names[8]]
+    per_count = {
+        n: sum(line["count"] == n for line in reached) for n in range(1, 11)
+    }
+    assert per_count == {1: 90, 2: 90, **{n: 30 for n in range(3, 11)}}
+
+
+def test_key_order_drives_the_walk_and_the_manifest():
+    ids = _Ids()
+    names = ["Zebra", "apple", "wine glass", "wine", *_names("m", 7)]
+    candidates = _categories(p4.COCO_FRESH, names, ids)
+    random.Random(4).shuffle(candidates)
+    selection = _select({p4.COCO_FRESH: candidates})
+    lines = _log(selection)
+    walked = []
+    for line in lines:
+        cell = (line["category"], line["count"])
+        if not walked or walked[-1] != cell:
+            walked.append(cell)
+    assert walked == [
+        (name, count)
+        for name in sorted(names, key=lambda n: n.encode())
+        for count in range(10, 0, -1)
+    ]
+    for name, count in walked:
+        keys = [
+            line["key"]
+            for line in lines
+            if (line["category"], line["count"]) == (name, count)
+        ]
+        assert keys == [
+            c.item.key for c in _key_sorted(candidates, name, count)
+        ]
+        ranks = [
+            line["rank"]
+            for line in lines
+            if (line["category"], line["count"]) == (name, count)
+        ]
+        assert ranks == list(range(1, len(keys) + 1))
+    items = _manifest(selection, p4.COCO_FRESH)["items"]
+    assert [(i["category"], i["count"], i["key"]) for i in items] == sorted(
+        (i["category"], i["count"], i["key"]) for i in items
+    )
+
+
+def test_short_cell_abandons_its_category_and_keeps_accepted_images():
+    ids = _Ids()
+    short = _category(p4.COCO_FRESH, "aaa", ids)
+    names = _names("c")
+    rest = _categories(p4.COCO_FRESH, names, ids, {**_FULL, 10: 11})
+    first_accepted = _key_sorted(short, "aaa", 10)[0].item.image_id
+    broken = _key_sorted(short, "aaa", 3)[4].item.image_id
+    late = _key_sorted(rest, names[0], 10)[0].item.image_id
+    near = _facts(late, dhash=_facts(first_accepted).dhash ^ 0b101)
+    obtain = _Obtain(
+        {
+            late: bench.Obtained("ok", near, range_attempts=1),
+            broken: bench.Obtained("decode_error", range_attempts=1),
+        }
+    )
+    selection = _select({p4.COCO_FRESH: short + rest}, obtain)
+    manifest = _manifest(selection, p4.COCO_FRESH)
+    assert "aaa" not in manifest["quotas"]
+    assert not _items(manifest, "aaa")
+    walked = {
+        line["count"] for line in _log(selection) if line["category"] == "aaa"
+    }
+    assert walked == set(range(3, 11))
+    assert _outcome(selection, first_accepted) == "available"
+    assert _outcome(selection, late) == "F6"
+    assert manifest["quotas"][names[0]] == 10
+
+
+def test_an_unavailable_candidate_shrinks_the_quota_uniformly():
+    ids = _Ids()
+    sizes = {1: 45, 2: 45, **{n: 15 for n in range(3, 11)}}
+    target = _category(p4.COCO_FRESH, "ccc", ids, sizes)
+    rest = _categories(p4.COCO_FRESH, _names("d", 9), ids)
+    lost = [c.item.image_id for c in _key_sorted(target, "ccc", 7)[2:5]]
+    failed = bench.Obtained("http_404", range_attempts=1)
+    obtain = _Obtain({image_id: failed for image_id in lost})
+    selection = _select({p4.COCO_FRESH: target + rest}, obtain)
+    manifest = _manifest(selection, p4.COCO_FRESH)
+    assert manifest["quotas"]["ccc"] == 12
+    for count in range(3, 11):
+        assert len(_items(manifest, "ccc", count)) == 12
+    assert len(_items(manifest, "ccc", 1)) == 36
+    assert len(_items(manifest, "ccc", 2)) == 36
+    kept = [i["image_id"] for i in _items(manifest, "ccc", 7)]
+    expected = [
+        int(c.item.image_id)
+        for c in _key_sorted(target, "ccc", 7)
+        if c.item.image_id not in lost
+    ][:12]
+    assert kept == expected
+    for image_id in lost:
+        assert _outcome(selection, image_id) == "http_404"
+
+
+def test_an_image_past_the_stop_point_is_never_accepted():
+    ids = _Ids()
+    long = _category(p4.COCO_FRESH, "ddd", ids, {**_FULL, 10: 35})
+    rest = _categories(p4.COCO_FRESH, _names("e", 9), ids)
+    queue = _key_sorted(long, "ddd", 10)
+    beyond = [c.item.image_id for c in queue[30:]]
+    later = _key_sorted(rest, "e00", 10)[0].item.image_id
+    near = _facts(later, dhash=_facts(beyond[0]).dhash ^ 1)
+    obtain = _Obtain({later: bench.Obtained("ok", near, range_attempts=1)})
+    selection = _select({p4.COCO_FRESH: long + rest}, obtain)
+    assert not set(beyond) & set(obtain.calls)
+    logged = {str(line["image_id"]) for line in _log(selection)}
+    assert not set(beyond) & logged
+    assert _outcome(selection, later) == "available"
+    assert len(_items(_manifest(selection, p4.COCO_FRESH), "ddd", 10)) == 10
+
+
+def _planted():
+    ids = _Ids()
+    roomy = {1: 32, 2: 32, **{n: 12 for n in range(3, 10)}, 10: 16}
+    coco = _categories(p4.COCO_FRESH, _names("c"), ids, roomy)
+    pixmo = _categories(p4.PIXMO_POINTS, _pixmo_names(), ids, roomy)
+    first = _key_sorted(coco, "c00", 10)
+    second = _key_sorted(coco, "c01", 10)
+    pix = _key_sorted(pixmo, "book", 10)
+    pix2 = _key_sorted(pixmo, "building", 10)
+    keep, kept_pixmo = first[0].item.image_id, pix[0].item.image_id
+    keep_facts, pixmo_facts = _facts(keep), _facts(kept_pixmo)
+    official = _sha("official pixmo-count image")
+    inventory = (
+        bench.InventoryEntry("countbench", _sha("cb"), 0x0F0F0F0F0F0F0F0F),
+        bench.InventoryEntry("pixmo-test", _sha("pt"), 0x0F0F0F0F0F0F0F0E),
+        bench.InventoryEntry("tallyqa-simple", _sha("tq"), 0x123456789ABCDEF0),
+    )
+    references = bench.References(inventory, frozenset({official}))
+    plants = {
+        "F3 official": (first[1], {"sha256": official}),
+        "F3 inventory": (first[2], {"sha256": _sha("tq")}),
+        "F4:tallyqa-simple": (first[3], {"dhash": 0x123456789ABCDEF3}),
+        "F4:countbench": (first[4], {"dhash": 0x0F0F0F0F0F0F0F1E}),
+        "F6 coco": (second[0], {"dhash": keep_facts.dhash ^ 0b1111}),
+        "F5 bytes": (pix[1], {"sha256": keep_facts.sha256}),
+        "F5 near": (pix[2], {"dhash": keep_facts.dhash ^ 0b11}),
+        "F6 pixmo": (pix2[0], {"dhash": pixmo_facts.dhash ^ 0b1}),
+    }
+    overrides = {
+        c.item.image_id: _ok(c.item, _facts(c.item.image_id, **v))
+        for c, v in plants.values()
+    }
+    attempt = p4.AliasAttempt(
+        0, _sha("https://example.com/x.jpg"), "http_404", 404, 12
+    )
+    failed_id, broken_id = pix[3].item.image_id, pix[4].item.image_id
+    overrides[failed_id] = bench.Obtained("http_404", attempts=(attempt,))
+    overrides[broken_id] = bench.Obtained(
+        "decode_error", attempts=(p4.AliasAttempt(0, _sha("u"), "ok", 200, 9),)
+    )
+    overrides[first[5].item.image_id] = bench.Obtained(
+        "ok", _facts(first[5].item.image_id), range_attempts=2
+    )
+    candidates = {p4.COCO_FRESH: coco, p4.PIXMO_POINTS: pixmo}
+    plants["http_404"] = (pix[3], {})
+    plants["decode_error"] = (pix[4], {})
+    return candidates, overrides, references, plants
+
+
+def test_planted_duplicates_are_dropped_with_the_right_outcome():
+    candidates, overrides, references, plants = _planted()
+    selection = _select(candidates, _Obtain(overrides), references)
+    expected = {
+        "F3 official": "F3",
+        "F3 inventory": "F3",
+        "F4:tallyqa-simple": "F4:tallyqa-simple",
+        "F4:countbench": "F4:countbench",
+        "F6 coco": "F6",
+        "F5 bytes": "F5",
+        "F5 near": "F5",
+        "F6 pixmo": "F6",
+        "http_404": "http_404",
+        "decode_error": "decode_error",
+    }
+    manifest_ids = {
+        str(item["image_id"])
+        for name in (p4.COCO_FRESH, p4.PIXMO_POINTS)
+        for item in _manifest(selection, name)["items"]
+    }
+    for label, outcome in expected.items():
+        image_id = plants[label][0].item.image_id
+        assert _outcome(selection, image_id) == outcome, label
+        assert image_id not in manifest_ids, label
+    assert selection.status == {
+        p4.COCO_FRESH: "available",
+        p4.PIXMO_POINTS: "available",
+    }
+    assert bench.drop_counts(selection.log) == {
+        "F3": 2,
+        "F4": 2,
+        "F5": 2,
+        "F6": 2,
+    }
+
+
+def test_log_lines_record_attempts_and_byte_facts_without_urls():
+    candidates, overrides, references, plants = _planted()
+    selection = _select(candidates, _Obtain(overrides), references)
+    lines = {str(line["image_id"]): line for line in _log(selection)}
+    failed = lines[plants["http_404"][0].item.image_id]
+    assert failed["attempts"] == [
+        {
+            "index": 0,
+            "url_sha256": _sha("https://example.com/x.jpg"),
+            "outcome": "http_404",
+            "status": 404,
+            "received": 12,
+        }
+    ]
+    assert "sha256" not in failed
+    assert "example.com" not in selection.log
+    broken = lines[plants["decode_error"][0].item.image_id]
+    assert broken["outcome"] == "decode_error"
+    assert set(broken) == {
+        "set",
+        "category",
+        "count",
+        "rank",
+        "image_id",
+        "key",
+        "outcome",
+        "attempts",
+    }
+    coco_line = next(
+        line for line in _log(selection) if line["set"] == p4.COCO_FRESH
+    )
+    facts = _facts(str(coco_line["image_id"]))
+    assert isinstance(coco_line["image_id"], int)
+    assert coco_line["range_attempts"] == 1
+    assert coco_line["sha256"] == facts.sha256
+    assert coco_line["size"] == facts.size
+    assert coco_line["dhash"] == f"{facts.dhash:016x}"
+    assert coco_line["mean_gradient"] == facts.mean_gradient
+    assert coco_line["jpeg_bpp"] == facts.jpeg_bpp
+    retried = next(i for i, o in overrides.items() if o.range_attempts == 2)
+    assert lines[retried]["range_attempts"] == 2
+    pixmo_line = next(
+        line for line in _log(selection) if line["set"] == p4.PIXMO_POINTS
+    )
+    assert isinstance(pixmo_line["image_id"], str)
+    assert selection.log.endswith("\n")
+    for raw in selection.log.splitlines():
+        parsed = json.loads(raw)
+        assert raw == json.dumps(
+            parsed, sort_keys=True, ensure_ascii=True, separators=(",", ":")
+        )
+
+
+def test_an_image_reached_again_repeats_its_outcome_without_a_new_fetch():
+    ids = _Ids()
+    names = _names("c")
+    candidates = _categories(p4.COCO_FRESH, names, ids)
+    shared = _key_sorted(candidates, names[0], 10)[0].item.image_id
+    candidates.append(_candidate(p4.COCO_FRESH, shared, names[1], 1))
+    prominent = [
+        _candidate(
+            p4.COCO_PROMINENT, c.item.image_id, c.item.category, c.item.count
+        )
+        for c in candidates
+    ]
+    obtain = _Obtain()
+    selection = _select(
+        {p4.COCO_FRESH: candidates, p4.COCO_PROMINENT: prominent}, obtain
+    )
+    assert obtain.calls.count(shared) == 1
+    assert len(obtain.calls) == len(set(obtain.calls))
+    shared_lines = [
+        line for line in _log(selection) if str(line["image_id"]) == shared
+    ]
+    assert len(shared_lines) == 4
+    strip = ("set", "category", "count", "rank", "key")
+    values = [
+        {k: v for k, v in line.items() if k not in strip}
+        for line in shared_lines
+    ]
+    assert values[0] == values[1] == values[2] == values[3]
+    assert values[0]["outcome"] == "available"
+    assert _manifest(selection, p4.COCO_PROMINENT)["status"] == "available"
+
+
+def test_manifest_format_is_canonical():
+    ids = _Ids()
+    coco = _categories(p4.COCO_FRESH, _names("c"), ids)
+    mixed = _categories(p4.PIXMO_MIXED, _pixmo_names(), ids)
+    selection = _select({p4.COCO_FRESH: coco, p4.PIXMO_MIXED: mixed})
+    for name in (p4.COCO_FRESH, p4.PIXMO_MIXED):
+        text = selection.manifests[name]
+        parsed = json.loads(text)
+        assert (
+            text
+            == json.dumps(parsed, sort_keys=True, indent=1, ensure_ascii=True)
+            + "\n"
+        )
+        assert parsed["set"] == name
+        assert "url" not in text
+    coco_item = _manifest(selection, p4.COCO_FRESH)["items"][0]
+    facts = _facts(str(coco_item["image_id"]))
+    assert coco_item == {
+        "image_id": coco_item["image_id"],
+        "category": "c00",
+        "count": 1,
+        "key": p4.coco_key(coco_item["image_id"], "c00"),
+        "ranking": False,
+        "boundary": True,
+        "sha256": facts.sha256,
+        "size": facts.size,
+        "dhash": f"{facts.dhash:016x}",
+        "item_area": 0.01,
+        "n_other": 2,
+        "cover": 0.1,
+        "has_crowd": False,
+        "mean_gradient": 0.125,
+        "jpeg_bpp": 1.5,
+    }
+    assert isinstance(coco_item["image_id"], int)
+    mixed_item = _manifest(selection, p4.PIXMO_MIXED)["items"][0]
+    assert isinstance(mixed_item["image_id"], str)
+    assert mixed_item["method"] == "pointing"
+    assert mixed_item["n_labels_other"] == 3
+    assert "item_area" not in mixed_item
+
+
+def test_a_non_finite_covariate_stops_the_fetch():
+    ids = _Ids()
+    candidates = _categories(p4.COCO_FRESH, _names("c"), ids)
+    image_id = _key_sorted(candidates, "c03", 5)[0].item.image_id
+    bad = bench.Obtained(
+        "ok", _facts(image_id, mean_gradient=math.nan), range_attempts=1
+    )
+    with pytest.raises(p4.IntegrityError, match="finite"):
+        _select({p4.COCO_FRESH: candidates}, _Obtain({image_id: bad}))
+
+
+def test_fewer_than_ten_categories_gives_unavailable():
+    ids = _Ids()
+    candidates = _categories(p4.COCO_FRESH, _names("c", 10), ids)
+    short = _categories(p4.PIXMO_POINTS, _pixmo_names(10), ids)
+    lost = _key_sorted(short, "book", 10)[0].item.image_id
+    obtain = _Obtain({lost: bench.Obtained("timeout")})
+    selection = _select(
+        {p4.COCO_FRESH: candidates, p4.PIXMO_POINTS: short}, obtain
+    )
+    assert selection.status == {
+        p4.COCO_FRESH: "available",
+        p4.PIXMO_POINTS: "unavailable",
+    }
+    manifest = _manifest(selection, p4.PIXMO_POINTS)
+    assert manifest["status"] == "unavailable"
+    assert len(manifest["quotas"]) == 9
+
+
+def test_replay_reproduces_every_manifest_byte_for_byte():
+    candidates, overrides, references, _ = _planted()
+    selection = _select(candidates, _Obtain(overrides), references)
+    replayed = bench.replay(
+        candidates, selection.log, references, **_expect(candidates)
+    )
+    assert replayed.manifests == selection.manifests
+    assert replayed.log == selection.log
+    assert replayed.status == selection.status
+
+
+def _edited(log, image_id, **changes):
+    lines = []
+    for raw in log.splitlines():
+        line = json.loads(raw)
+        if str(line["image_id"]) == str(image_id):
+            line.update(changes)
+            for key in [k for k, v in changes.items() if v is None]:
+                del line[key]
+        lines.append(
+            json.dumps(
+                line, sort_keys=True, ensure_ascii=True, separators=(",", ":")
+            )
+        )
+    return "\n".join(lines) + "\n"
+
+
+def test_replay_fails_on_an_edited_log():
+    candidates, overrides, references, plants = _planted()
+    selection = _select(candidates, _Obtain(overrides), references)
+    expect = _expect(candidates)
+    available = next(
+        line["image_id"]
+        for line in _log(selection)
+        if line["outcome"] == "available"
+    )
+    dropped = plants["F6 coco"][0].item.image_id
+    keep = _key_sorted(candidates[p4.COCO_FRESH], "c00", 10)[0].item.image_id
+    lines = selection.log.splitlines(keepends=True)
+    edits = [
+        _edited(selection.log, dropped, outcome="available"),
+        _edited(selection.log, keep, dhash=f"{_facts(dropped).dhash:016x}"),
+        _edited(
+            selection.log,
+            available,
+            outcome="http_404",
+            sha256=None,
+            size=None,
+            dhash=None,
+            mean_gradient=None,
+            jpeg_bpp=None,
+        ),
+        "".join(lines[:-1]),
+        selection.log + lines[-1],
+        "".join([lines[1], lines[0], *lines[2:]]),
+    ]
+    for log in edits:
+        with pytest.raises(p4.IntegrityError, match="replay"):
+            bench.replay(candidates, log, references, **expect)
+
+
+def test_drop_counts_count_distinct_images_per_rule():
+    log = "".join(
+        json.dumps({"set": s, "image_id": i, "outcome": o}) + "\n"
+        for s, i, o in [
+            (p4.COCO_FRESH, 1, "F3"),
+            (p4.COCO_PROMINENT, 1, "F3"),
+            (p4.COCO_FRESH, 2, "F4:countbench"),
+            (p4.PIXMO_POINTS, "a" * 64, "F4:pixmo-val"),
+            (p4.PIXMO_POINTS, "b" * 64, "F6"),
+            (p4.PIXMO_POINTS, "c" * 64, "available"),
+            (p4.PIXMO_POINTS, "d" * 64, "timeout"),
+        ]
+    )
+    assert bench.drop_counts(log) == {"F3": 1, "F4": 2, "F5": 0, "F6": 1}
+
+
+def _png(image):
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def _fixture_image():
+    with Image.open(_FIXTURES / "dhash.png") as image:
+        return image.convert("RGB")
+
+
+def test_inspect_image_facts():
+    data = (_FIXTURES / "dhash.png").read_bytes()
+    facts = bench.inspect_image(data)
+    image = p4.decode_rgb(data)
+    assert facts.sha256 == hashlib.sha256(data).hexdigest()
+    assert facts.size == len(data)
+    assert facts.dhash == p4.difference_hash(image)
+    stats = covariates.image_statistics(image)
+    assert facts.mean_gradient == stats.mean_gradient
+    assert facts.jpeg_bpp == stats.jpeg_bpp
+    assert bench.inspect_image(b"not an image") is None
+
+
+def test_obtain_pixmo_maps_fetch_results():
+    data = (_FIXTURES / "dhash.png").read_bytes()
+    sha = hashlib.sha256(data).hexdigest()
+    ok = p4.AliasAttempt(1, _sha("b"), "ok", 200, len(data))
+    miss = p4.AliasAttempt(0, _sha("a"), "timeout", None, 0)
+    blocked = p4.AliasAttempt(1, _sha("b"), "blocked_address", None, 0)
+    results = {
+        sha: p4.ImageFetch(sha, (miss, ok), data),
+        _pixmo_id(1): p4.ImageFetch(_pixmo_id(1), (miss, blocked), None),
+        _pixmo_id(2): p4.ImageFetch(_pixmo_id(2), (ok,), b"garbage"),
+    }
+    obtain = bench.obtain_images(
+        read_coco=lambda image_id: pytest.fail("no COCO read"),
+        fetch_pixmo=results.__getitem__,
+    )
+    got = obtain(p4.Phase4Item(p4.PIXMO_POINTS, sha, "tree", 2))
+    assert got == bench.Obtained(
+        "ok", bench.inspect_image(data), attempts=(miss, ok)
+    )
+    failed = obtain(p4.Phase4Item(p4.PIXMO_MIXED, _pixmo_id(1), "tree", 2))
+    assert failed == bench.Obtained("timeout", attempts=(miss, blocked))
+    broken = obtain(p4.Phase4Item(p4.PIXMO_POINTS, _pixmo_id(2), "tree", 2))
+    assert broken == bench.Obtained("decode_error", attempts=(ok,))
+
+
+def test_obtain_coco_records_range_attempts_and_stops_on_integrity():
+    data = (_FIXTURES / "dhash.png").read_bytes()
+
+    def read(image_id):
+        if image_id == 7:
+            return data, 2
+        raise p4.IntegrityError("unreadable")
+
+    obtain = bench.obtain_images(
+        read_coco=read, fetch_pixmo=lambda sha: pytest.fail("no PixMo fetch")
+    )
+    got = obtain(p4.Phase4Item(p4.COCO_FRESH, "7", "cup", 2))
+    assert got == bench.Obtained(
+        "ok", bench.inspect_image(data), range_attempts=2
+    )
+    with pytest.raises(p4.IntegrityError):
+        obtain(p4.Phase4Item(p4.COCO_PROMINENT, "8", "cup", 2))
+
+
+def test_reference_inventory_entries_and_coverage():
+    image = _fixture_image()
+    first = (_FIXTURES / "dhash.png").read_bytes()
+    second = _png(image.transpose(Image.Transpose.FLIP_LEFT_RIGHT))
+    inventory = bench.build_inventory(
+        [("pixmo-val", second), ("countbench", first), ("pixmo-val", first)]
+    )
+    hashes = [hashlib.sha256(d).hexdigest() for d in (first, second)]
+    assert inventory == tuple(
+        sorted(
+            [
+                bench.InventoryEntry(
+                    "countbench", hashes[0], bench.inspect_image(first).dhash
+                ),
+                bench.InventoryEntry(
+                    "pixmo-val", hashes[0], bench.inspect_image(first).dhash
+                ),
+                bench.InventoryEntry(
+                    "pixmo-val", hashes[1], bench.inspect_image(second).dhash
+                ),
+            ]
+        )
+    )
+    bench.check_coverage(
+        inventory, {"countbench": frozenset({hashes[0]}), "pixmo-val": 2}
+    )
+    text = bench.inventory_json(inventory)
+    parsed = json.loads(text)
+    assert (
+        text
+        == json.dumps(parsed, sort_keys=True, indent=1, ensure_ascii=True)
+        + "\n"
+    )
+    assert parsed["entries"][0] == {
+        "benchmark": "countbench",
+        "sha256": hashes[0],
+        "dhash": f"{inventory[0].dhash:016x}",
+    }
+
+
+def test_inventory_coverage_mismatch_stops_the_fetch():
+    first = (_FIXTURES / "dhash.png").read_bytes()
+    inventory = bench.build_inventory(
+        [("countbench", first), ("pixmo-val", first)]
+    )
+    digest = hashlib.sha256(first).hexdigest()
+    wrong = [
+        {"countbench": frozenset({digest, "f" * 64}), "pixmo-val": 1},
+        {"countbench": frozenset(), "pixmo-val": 1},
+        {"countbench": frozenset({digest}), "pixmo-val": 2},
+        {"countbench": frozenset({digest})},
+        {"countbench": frozenset({digest}), "pixmo-val": 1, "pixmo-test": 0},
+    ]
+    for expected in wrong:
+        with pytest.raises(p4.IntegrityError, match="coverage"):
+            bench.check_coverage(inventory, expected)
+    with pytest.raises(p4.IntegrityError, match="undecodable"):
+        bench.build_inventory([("countbench", b"not an image")])
+
+
+def test_covariate_hashes_reads_the_committed_image_keys(tmp_path):
+    path = tmp_path / "countbench.json"
+    path.write_text(
+        json.dumps({"metrics": {"images": {"a" * 64: {}, "b" * 64: {}}}}),
+        encoding="utf-8",
+    )
+    assert bench.covariate_hashes(path) == frozenset({"a" * 64, "b" * 64})
+
+
+def test_audit_sample_takes_ten_per_count_in_audit_key_order():
+    ids = _Ids()
+    candidates = _categories(p4.PIXMO_POINTS, _pixmo_names(), ids)
+    selection = _select({p4.PIXMO_POINTS: candidates})
+    manifest = _manifest(selection, p4.PIXMO_POINTS)
+    sample = bench.audit_sample(selection.manifests[p4.PIXMO_POINTS])
+    assert len(sample) == 10 * 10
+    for count in range(1, 11):
+        chosen = [item for item in sample if item["count"] == count]
+        pool = [
+            item
+            for item in _items(manifest, count=count)
+            if item["boundary" if count == 1 else "ranking"]
+        ]
+        pool.sort(key=lambda i: p4.audit_key(i["image_id"], i["category"]))
+        assert chosen == pool[:10]
+    assert [i["count"] for i in sample] == sorted(i["count"] for i in sample)
