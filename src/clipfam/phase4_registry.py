@@ -970,16 +970,60 @@ def pixmo_aliases(urls: Iterable[str]) -> tuple[str, ...]:
     return tuple(sorted(set(urls), key=lambda url: url.encode("utf-8")))
 
 
-def _remaining(deadline: float) -> float:
-    left = deadline - time.monotonic()
-    if left <= 0:
-        raise TimeoutError("Attempt deadline passed")
-    return left
+def _shutdown(sock: socket.socket) -> None:
+    # The base method skips the TLS layer, whose shutdown would mutate state
+    # under a reader blocked in another thread.
+    with contextlib.suppress(OSError):
+        socket.socket.shutdown(sock, socket.SHUT_RDWR)
+
+
+class _Deadline:
+    """The time cap of one alias attempt, enforced by a watchdog.
+
+    A per-read socket timeout does not bound a server that drips bytes, so
+    when the cap passes the watchdog shuts the watched socket down, which
+    ends any blocked read.
+    """
+
+    def __init__(self, seconds: float) -> None:
+        self._end = time.monotonic() + seconds
+        self._lock = threading.Lock()
+        self._sock: socket.socket | None = None
+        self._timer = threading.Timer(seconds, self._expire)
+        self._timer.daemon = True
+        self.expired = False
+
+    def __enter__(self) -> "_Deadline":
+        self._timer.start()
+        return self
+
+    def __exit__(self, *exc_info: object) -> None:
+        self._timer.cancel()
+
+    def remaining(self) -> float:
+        """Returns the seconds left, raising TimeoutError when none are."""
+        left = self._end - time.monotonic()
+        if left <= 0:
+            raise TimeoutError("Attempt deadline passed")
+        return left
+
+    def watch(self, sock: socket.socket) -> None:
+        """Makes `sock` the socket shut down when the cap passes."""
+        with self._lock:
+            self._sock = sock
+            if self.expired:
+                _shutdown(sock)
+
+    def _expire(self) -> None:
+        with self._lock:
+            self.expired = True
+            if self._sock is not None:
+                _shutdown(self._sock)
 
 
 def _open(
-    url: str, limits: FetchLimits, deadline: float
-) -> tuple[http.client.HTTPConnection, http.client.HTTPResponse, socket.socket]:
+    url: str, limits: FetchLimits, deadline: _Deadline
+) -> tuple[http.client.HTTPConnection, http.client.HTTPResponse]:
     parts = urllib.parse.urlsplit(url)
     if parts.scheme not in _CONNECTIONS or not parts.hostname:
         raise ValueError(f"Unsupported URL scheme or host: {parts.scheme!r}")
@@ -989,60 +1033,40 @@ def _open(
     connection = _CONNECTIONS[parts.scheme](
         parts.hostname,
         parts.port,
-        timeout=min(limits.connect_timeout, _remaining(deadline)),
+        timeout=min(limits.connect_timeout, deadline.remaining()),
     )
     try:
         connection.connect()
-        sock = connection.sock
-        sock.settimeout(_remaining(deadline))
+        deadline.watch(connection.sock)
+        connection.sock.settimeout(deadline.remaining())
         connection.putrequest("GET", target, skip_accept_encoding=True)
         for name, value in FETCH_HEADERS.items():
             connection.putheader(name, value)
         connection.endheaders()
-        return connection, connection.getresponse(), sock
+        return connection, connection.getresponse()
     except BaseException:
         connection.close()
         raise
 
 
 def _read_body(
-    sock: socket.socket,
-    response: http.client.HTTPResponse,
-    limits: FetchLimits,
-    deadline: float,
-    body: bytearray,
+    response: http.client.HTTPResponse, limits: FetchLimits, body: bytearray
 ) -> None:
     while len(body) <= limits.max_bytes and not response.isclosed():
-        sock.settimeout(_remaining(deadline))
         body += response.read1(min(_CHUNK, limits.max_bytes + 1 - len(body)))
     if response.isclosed() and response.length:
         raise http.client.IncompleteRead(bytes(body), response.length)
 
 
-def fetch_alias(
-    url: str, expected_sha256: str, *, limits: FetchLimits = FetchLimits()
+def _attempt(
+    url: str, expected_sha256: str, limits: FetchLimits, deadline: _Deadline
 ) -> AliasFetch:
-    """Makes exactly one GET of one alias, following redirects, no retry.
-
-    Only http and https are requested; any other scheme, also as a redirect
-    target, is a connection error. Only the Host header and FETCH_HEADERS
-    are sent, and no cookies are kept.
-
-    Args:
-        url: Alias URL.
-        expected_sha256: The table's `image_sha256` the body must match.
-        limits: Time, size and redirect limits.
-
-    Returns:
-        The outcome, with the body only when the outcome is 'ok'.
-    """
-    deadline = time.monotonic() + limits.timeout
     status: int | None = None
     body = bytearray()
     try:
         for _ in range(limits.max_redirects + 1):
             status = None
-            connection, response, sock = _open(url, limits, deadline)
+            connection, response = _open(url, limits, deadline)
             try:
                 status = response.status
                 location = response.getheader("Location")
@@ -1051,7 +1075,7 @@ def fetch_alias(
                     continue
                 if status != 200:
                     return AliasFetch(f"http_{status}", status, 0)
-                _read_body(sock, response, limits, deadline, body)
+                _read_body(response, limits, body)
             finally:
                 response.close()
                 connection.close()
@@ -1066,6 +1090,31 @@ def fetch_alias(
         return AliasFetch("timeout", status, len(body))
     except (OSError, ValueError, http.client.HTTPException):
         return AliasFetch("connection_error", status, len(body))
+
+
+def fetch_alias(
+    url: str, expected_sha256: str, *, limits: FetchLimits = FetchLimits()
+) -> AliasFetch:
+    """Makes exactly one GET of one alias, following redirects, no retry.
+
+    Only http and https are requested; any other scheme, also as a redirect
+    target, is a connection error. Only the Host header and FETCH_HEADERS
+    are sent, and no cookies are kept. The time cap covers the whole
+    attempt, header parsing and redirects included.
+
+    Args:
+        url: Alias URL.
+        expected_sha256: The table's `image_sha256` the body must match.
+        limits: Time, size and redirect limits.
+
+    Returns:
+        The outcome, with the body only when the outcome is 'ok'.
+    """
+    with _Deadline(limits.timeout) as deadline:
+        result = _attempt(url, expected_sha256, limits, deadline)
+    if deadline.expired:
+        return AliasFetch("timeout", result.status, result.received)
+    return result
 
 
 class _HostSlots:

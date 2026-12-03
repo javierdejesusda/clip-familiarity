@@ -504,6 +504,13 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         self.wfile.flush()
         time.sleep(2)
 
+    def _route_drip(self):
+        head = b"HTTP/1.0 200 OK\r\nX-Pad: " + b"p" * 60 + b"\r\n"
+        response = head + b"Content-Length: 13\r\n\r\n" + _IMAGE_A
+        for value in response:
+            self.wfile.write(bytes([value]))
+            time.sleep(0.05)
+
     def _route_short(self):
         self.send_response(200)
         self.send_header("Content-Length", "100")
@@ -680,6 +687,13 @@ def test_alias_timeout_while_streaming_the_body(base):
     attempt = p4.fetch_alias(f"{base}/stall", _sha(_IMAGE_A), limits=_FAST)
     assert (attempt.outcome, attempt.status) == ("timeout", 200)
     assert attempt.received == 10
+
+
+def test_alias_deadline_covers_a_dripped_header(base):
+    start = time.monotonic()
+    attempt = p4.fetch_alias(f"{base}/drip", _sha(_IMAGE_A), limits=_FAST)
+    assert (attempt.outcome, attempt.status) == ("timeout", None)
+    assert time.monotonic() - start < 1.5
 
 
 def test_alias_truncated_body_is_a_connection_error(base):
