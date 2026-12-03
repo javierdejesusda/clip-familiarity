@@ -96,18 +96,6 @@ _PHASE4_DATA = Path("data/phase4")
 _PHASE4_TABLES = _PHASE4_DATA / "reference"
 """The reference files of Phase 4 memo section 2.1."""
 _PHASE4_FETCH = "clipfam fetch --phase4 [--replay]"
-_FETCH_INPUTS = (
-    "counts",
-    "weights",
-    "let_it_wag",
-    "cifar100",
-    "all",
-    "gates",
-    "number",
-    "replication",
-    "countbench",
-    "phase3",
-)
 
 
 def _run_name(value: str) -> str:
@@ -2300,12 +2288,17 @@ def _phase4_reference(args: argparse.Namespace) -> None:
         return _Phase3Encoder(run, Path("data")).embed_texts
 
     out_dir = args.results_dir / phase4_run.REFERENCE_RUN
-    references = phase4_run.export_references(
-        results_dir=args.results_dir,
-        cache_dir=_CACHE_DIR,
-        out_dir=out_dir,
-        embedder=embedder,
-    )
+    try:
+        references = phase4_run.export_references(
+            results_dir=args.results_dir,
+            cache_dir=_CACHE_DIR,
+            out_dir=out_dir,
+            embedder=embedder,
+        )
+    except phase3_pipeline.CheckpointError as error:
+        raise ValueError(
+            f"a checkpoint could not be loaded or embedded: {error}"
+        ) from error
     routes = Counter(reference.route for reference in references.values())
     _LOG.info("Wrote the reference directions to %s: %s", out_dir, routes)
 
@@ -2339,7 +2332,16 @@ def _phase4_fetch(args: argparse.Namespace) -> None:
     _LOG.info("Wrote %s: %s", fetch_dir, selection.status)
 
 
-def _phase4(args: argparse.Namespace) -> None:
+def _phase4(args: argparse.Namespace) -> phase4_run.Summary | None:
+    """Measures the checkpoints, then decides once all 18 have a record.
+
+    The earlier decision and summary are removed before the first record is
+    written, so a stopped run leaves neither next to changed records.
+
+    Returns:
+        The verdict block of `summary.md`, or None while a checkpoint has
+        no record.
+    """
     _check_device(args.device)
     fetch_dir = args.results_dir / phase4_run.FETCH_RUN
     manifests = phase4_pipeline.load_manifests(fetch_dir)
@@ -2352,6 +2354,8 @@ def _phase4(args: argparse.Namespace) -> None:
     names = (
         phase4_pipeline.CHECKPOINTS if args.model == "all" else (args.model,)
     )
+    (run_dir / phase4_run.DECISION).unlink(missing_ok=True)
+    (run_dir / "summary.md").unlink(missing_ok=True)
     for name in names:
         committed = phase4_pipeline.committed_scalars(
             json.loads(
@@ -2385,8 +2389,10 @@ def _phase4(args: argparse.Namespace) -> None:
         staging.replace(run_dir / f"{name}.json")
         _LOG.info("Wrote %s", run_dir / f"{name}.json")
     decided = phase4_run.update_decision(run_dir, manifests)
-    if decided is not None:
-        _LOG.info("Wrote %s", run_dir / phase4_run.DECISION)
+    if decided is None:
+        return None
+    _LOG.info("Wrote %s", run_dir / phase4_run.DECISION)
+    return phase4_run.summary(decided, references)
 
 
 def _write_stimuli(args: argparse.Namespace) -> None:
@@ -2427,12 +2433,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "fetch" and args.replay and not args.phase4:
         parser.error("--replay requires --phase4")
-    if (
-        args.command == "fetch"
-        and args.phase4
-        and any(getattr(args, name) for name in _FETCH_INPUTS)
-    ):
-        parser.error("--phase4 takes no other input")
+    if args.command == "fetch" and args.phase4:
+        alone = ["fetch", "--phase4", *(["--replay"] if args.replay else [])]
+        if vars(args) != vars(parser.parse_args(alone)):
+            parser.error("--phase4 takes no other option")
     args.results_dir = Path(os.environ.get("CLIPFAM_RESULTS_DIR", _RESULTS_DIR))
     logging.basicConfig(level=logging.WARNING, format="%(message)s")
     _LOG.setLevel(logging.INFO)
@@ -2471,7 +2475,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         elif args.command == "phase3":
             _phase3(args)
         elif args.command == "phase4":
-            _phase4(args)
+            decision = _phase4(args)
         else:
             decision = _Run(args, models.MODEL_SPECS[args.model]).run()
         report.write_summary(args.results_dir, args.run, decision)

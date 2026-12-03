@@ -141,7 +141,8 @@ uv run --no-sync clipfam fetch --phase4 --replay         # step 3: after the aud
 uv run --no-sync clipfam phase4 --model all --device cuda  # step 4: gates G2, G3 and G5
 ```
 
-`fetch --phase4` takes no other fetch option, and its two options are not
+`fetch --phase4` takes no other fetch option (not even `--run`, `--seed`,
+`--model` or `--device`), and its two options are not
 listed by `fetch --help`. `phase4` refuses to run until the replay has
 written `results/phase4-fetch/freshness.json` for the committed manifests,
 and it writes `decision.json` only once all 18 decision checkpoints have a

@@ -619,19 +619,26 @@ The run sequence, each step resumable:
 3. After the audit, `clipfam fetch --phase4 --replay` rebuilds every
    manifest from the pinned tables, the committed log and the committed
    inventory, without network access or image bytes, and applies gates G1
-   and G4. Only when both pass does it write `freshness.json`, bound to the
-   hashes of the four manifests. `results/phase4-fetch/` is then committed
+   and G4. It removes an earlier `freshness.json` first, and only when both
+   gates pass does it write a new one, bound to the hashes of the four
+   manifests. `results/phase4-fetch/` is then committed
    and no selection parameter can change.
 4. `clipfam phase4 --model all --device cuda` embeds the manifest images of
    every available set per checkpoint, measures it and writes
    `results/phase4/<checkpoint>.json`. Options: `--model` (one of the 18
    checkpoints, default `all`), `--device`, `--run` (default `phase4`),
    `--batch-size`. Once all 18 records exist at seed 0 on the same manifests
-   and settings it writes `decision.json`; a stale `decision.json` is
-   removed first, so a missing checkpoint leaves none.
+   and settings it writes `decision.json`. The earlier `decision.json` and
+   `summary.md` are removed before the first record is written, so a
+   stopped run or a missing checkpoint leaves no verdict. With a decision,
+   `summary.md` opens with the verdict, lists every failed condition with
+   its numbers and names every checkpoint whose reference was
+   reconstructed (Route B). A stopped run resumes from the per-checkpoint
+   and per-set caches; an interrupted fetch resumes from the records in
+   `data/phase4/` without repeating a recorded fetch.
 
-`--phase4` takes no other `fetch` option and `--replay` requires
-`--phase4`. Both are left out of `fetch --help`, so the help of every
+`--phase4` takes no other `fetch` option (also not `--run`, `--seed`,
+`--model` or `--device`) and `--replay` requires `--phase4`. Both are left out of `fetch --help`, so the help of every
 earlier command is unchanged.
 
 | Gate | Where | Requirement |
@@ -643,7 +650,7 @@ earlier command is unchanged.
 | G5 (models) | `phase4` | All 18 checkpoints were measured at seed 0 on both primary benchmarks; `decision.json` is never written from fewer. |
 
 `freshness.json` holds the statement, the coverage result, the drop counts
-of F1 to F6, the table drops per source, the manifest hashes and the image
+of F1 to F6 (`phase4` refuses a record that lacks any of them), the table drops per source, the manifest hashes and the image
 counts. "No detected overlap" is the limit of what F1 to F6 can show, not a
 proof that no image was ever seen in training.
 

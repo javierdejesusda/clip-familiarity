@@ -337,8 +337,21 @@ def test_a_failed_replay_exits_1_with_the_gate_message(
     ("argv", "message"),
     [
         (["fetch", "--replay"], "--replay requires --phase4"),
-        (["fetch", "--phase4", "--counts"], "--phase4 takes no other input"),
-        (["fetch", "--phase4", "--all"], "--phase4 takes no other input"),
+        (["fetch", "--phase4", "--counts"], "--phase4 takes no other option"),
+        (["fetch", "--phase4", "--all"], "--phase4 takes no other option"),
+        (["fetch", "--phase4", "--run", "x"], "--phase4 takes no other option"),
+        (
+            ["fetch", "--phase4", "--seed", "1"],
+            "--phase4 takes no other option",
+        ),
+        (
+            ["fetch", "--phase4", "--replay", "--model", "all"],
+            "--phase4 takes no other option",
+        ),
+        (
+            ["fetch", "--phase4", "--device", "cuda"],
+            "--phase4 takes no other option",
+        ),
     ],
 )
 def test_fetch_refuses_a_replay_or_mix_outside_phase4(
@@ -488,3 +501,152 @@ def test_a_checkpoint_that_fails_to_embed_stops_the_run(
         capsys.readouterr().err
     )
     assert not Path("results/phase4/b32-openai.json").exists()
+
+
+def test_phase4_reference_reports_a_checkpoint_error_in_one_line(
+    workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def export(**kwargs: Any) -> dict[str, Any]:
+        with phase3_pipeline.checkpoint_errors():
+            raise KeyError("visual.proj")
+
+    monkeypatch.setattr(cli.phase4_run, "export_references", export)
+    monkeypatch.setattr(cli, "_check_device", lambda device: None)
+
+    assert cli.main(["phase4-reference"]) == 1
+
+    err = capsys.readouterr().err
+    assert err.startswith("clipfam phase4-reference: ")
+    assert "could not be loaded or embedded" in err
+    assert err.count("\n") == 1
+    assert not Path("results/phase4-reference").exists()
+
+
+def _references(reconstructed: tuple[str, ...]) -> dict[str, Any]:
+    return {
+        name: SimpleNamespace(
+            route="reconstructed" if name in reconstructed else "verified"
+        )
+        for name in phase4_pipeline.CHECKPOINTS
+    }
+
+
+def test_phase4_writes_the_verdict_and_the_reconstructed_checkpoints(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[Any] = []
+    _stub_phase4(monkeypatch, calls)
+    _phase3_result("b32-openai")
+    rebuilt = phase4_pipeline.CHECKPOINTS[4:6]
+    monkeypatch.setattr(
+        cli.phase4_pipeline, "load_references", lambda f: _references(rebuilt)
+    )
+    decided = SimpleNamespace(
+        decision="HOLD",
+        reasons=("P1: 9 of 18 checkpoints pass", "P3: undefined"),
+    )
+    monkeypatch.setattr(
+        cli.phase4_run, "update_decision", lambda folder, found: decided
+    )
+
+    assert cli.main(["phase4", "--model", "b32-openai"]) == 0
+
+    text = Path("results/phase4/summary.md").read_text("utf-8")
+    assert "Decision: **HOLD**" in text
+    assert "- P1: 9 of 18 checkpoints pass\n- P3: undefined\n" in text
+    assert (
+        "- Reconstructed reference directions (Route B): "
+        f"{rebuilt[0]}, {rebuilt[1]}\n"
+    ) in text
+
+
+def test_a_partial_phase4_run_keeps_no_earlier_verdict(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[Any] = []
+    _stub_phase4(monkeypatch, calls)
+    _phase3_result("b32-openai")
+    run_dir = Path("results/phase4")
+    run_dir.mkdir(parents=True)
+    (run_dir / "summary.md").write_text(
+        "# Run: phase4\n\nDecision: **CONTINUE**\n\n- old\n", "utf-8"
+    )
+
+    assert cli.main(["phase4", "--model", "b32-openai"]) == 0
+
+    text = (run_dir / "summary.md").read_text("utf-8")
+    assert "Decision:" not in text
+    assert "- [b32-openai.json](b32-openai.json)" in text
+
+
+def test_a_failed_checkpoint_removes_the_earlier_decision_first(
+    workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[Any] = []
+    _stub_phase4(monkeypatch, calls)
+    _phase3_result("b32-openai")
+    run_dir = Path("results/phase4")
+    run_dir.mkdir(parents=True)
+    (run_dir / phase4_run.DECISION).write_text("{}", "utf-8")
+    (run_dir / "summary.md").write_text(
+        "# Run: phase4\n\nDecision: **CONTINUE**\n", "utf-8"
+    )
+    (run_dir / "b32-openai.json").write_text("{}", "utf-8")
+
+    def run_checkpoint(encoder: Any, **kwargs: Any) -> dict[str, Any]:
+        with phase3_pipeline.checkpoint_errors():
+            raise KeyError("visual.proj")
+
+    monkeypatch.setattr(cli.phase4_run, "run_checkpoint", run_checkpoint)
+
+    assert cli.main(["phase4", "--model", "b32-openai"]) == 1
+
+    assert not (run_dir / phase4_run.DECISION).exists()
+    assert not (run_dir / "summary.md").exists()
+
+
+def test_phase4_all_stopped_at_a_checkpoint_resumes_with_the_same_records(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[Any] = []
+    _stub_phase4(monkeypatch, calls)
+    for name in phase4_pipeline.CHECKPOINTS:
+        _phase3_result(name)
+    stops = [phase4_pipeline.CHECKPOINTS[7]]
+
+    def run_checkpoint(encoder: Any, **kwargs: Any) -> dict[str, Any]:
+        name = kwargs["checkpoint"]
+        if name in stops:
+            stops.remove(name)
+            with phase3_pipeline.checkpoint_errors():
+                raise RuntimeError("out of memory")
+        return {"checkpoint": name, "seed": 0, "x": len(name) / 10}
+
+    monkeypatch.setattr(cli.phase4_run, "run_checkpoint", run_checkpoint)
+    stops.clear()
+    assert cli.main(["phase4", "--run", "straight"]) == 0
+    stops.append(phase4_pipeline.CHECKPOINTS[7])
+    calls.clear()
+
+    assert cli.main(["phase4", "--run", "resumed"]) == 1
+    written = sorted(p.stem for p in Path("results/resumed").glob("*.json"))
+    assert written == sorted(phase4_pipeline.CHECKPOINTS[:7])
+    assert (
+        "decision",
+        Path("results/resumed"),
+        {"coco-fresh": "manifest"},
+    ) not in calls
+    assert cli.main(["phase4", "--run", "resumed"]) == 0
+
+    for name in phase4_pipeline.CHECKPOINTS:
+        assert Path(f"results/resumed/{name}.json").read_bytes() == (
+            Path(f"results/straight/{name}.json").read_bytes()
+        )
+    assert (
+        "decision",
+        Path("results/resumed"),
+        {"coco-fresh": "manifest"},
+    ) in calls
