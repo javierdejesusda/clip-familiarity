@@ -936,6 +936,44 @@ def select(
     return Selection(log, manifests, status)
 
 
+_SHA256_HEX = re.compile(r"[0-9a-f]{64}")
+_DHASH_HEX = re.compile(r"[0-9a-f]{16}")
+
+
+def _is_real(value: object) -> bool:
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+    )
+
+
+def _logged_facts(line: Mapping[str, Any]) -> ImageFacts:
+    """Reads the byte facts of a log line.
+
+    Args:
+        line: A parsed log line.
+
+    Returns:
+        The facts.
+
+    Raises:
+        KeyError: A fact is missing.
+        ValueError: A fact has the wrong type or form.
+    """
+    sha, size, dhash = line["sha256"], line["size"], line["dhash"]
+    gradient, bpp = line["mean_gradient"], line["jpeg_bpp"]
+    if not isinstance(sha, str) or not _SHA256_HEX.fullmatch(sha):
+        raise ValueError(f"sha256 {sha!r} is not 64 lowercase hex digits")
+    if not isinstance(dhash, str) or not _DHASH_HEX.fullmatch(dhash):
+        raise ValueError(f"dhash {dhash!r} is not 16 lowercase hex digits")
+    if not isinstance(size, int) or isinstance(size, bool):
+        raise ValueError(f"size {size!r} is not an integer")
+    if not _is_real(gradient) or not _is_real(bpp):
+        raise ValueError("mean_gradient and jpeg_bpp must be finite reals")
+    return ImageFacts(sha, size, int(dhash, 16), gradient, bpp)
+
+
 def _recorded(log: str) -> dict[tuple[str, str], Obtained]:
     recorded: dict[tuple[str, str], Obtained] = {}
     for raw in log.splitlines():
@@ -950,9 +988,7 @@ def _recorded(log: str) -> dict[tuple[str, str], Obtained]:
             facts = None
             outcome = line["outcome"]
             if any(key in line for key in _FACTS):
-                values = {key: line[key] for key in _FACTS}
-                values["dhash"] = int(values["dhash"], 16)
-                facts = ImageFacts(**values)
+                facts = _logged_facts(line)
                 outcome = "ok"
             elif not isinstance(outcome, str) or not _is_failure(
                 image[0], outcome

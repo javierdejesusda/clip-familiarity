@@ -1224,6 +1224,44 @@ def test_select_refuses_an_outcome_without_byte_facts(set_name, outcome):
         _select({set_name: candidates}, obtain)
 
 
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("dhash", "1" + "0" * 16),
+        ("dhash", "0" * 15),
+        ("dhash", "ABCDEF0123456789"),
+        ("dhash", "0x00000000000001"),
+        ("dhash", 12),
+        ("sha256", "A" * 64),
+        ("sha256", "0" * 63),
+        ("size", True),
+        ("size", 1000.0),
+        ("size", "1000"),
+        ("mean_gradient", True),
+        ("mean_gradient", "0.125"),
+        ("mean_gradient", math.nan),
+        ("jpeg_bpp", math.inf),
+        ("jpeg_bpp", False),
+        ("jpeg_bpp", None),
+    ],
+)
+def test_replay_refuses_malformed_byte_facts(key, value):
+    candidates, overrides, references, _ = _planted()
+    selection = _select(candidates, _Obtain(overrides), references)
+    image_id = _tamper_targets(candidates)["coco in manifest"]
+    lines = []
+    for raw in selection.log.splitlines():
+        line = json.loads(raw)
+        if str(line["image_id"]) == image_id:
+            line[key] = value
+        lines.append(json.dumps(line, sort_keys=True, separators=(",", ":")))
+    log = "\n".join(lines) + "\n"
+    with pytest.raises(p4.IntegrityError, match="replay"):
+        bench.replay(
+            candidates, log, references, **_expect(candidates, references)
+        )
+
+
 def test_drop_counts_count_distinct_images_per_rule():
     log = "".join(
         json.dumps({"set": s, "image_id": i, "outcome": o}) + "\n"
