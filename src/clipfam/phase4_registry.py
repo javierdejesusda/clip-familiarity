@@ -24,6 +24,7 @@ import threading
 import time
 from types import MappingProxyType
 from typing import Any
+from typing import cast
 import urllib.parse
 import urllib.request
 import warnings
@@ -1084,6 +1085,63 @@ class _Deadline:
                 _shutdown(self._sock)
 
 
+class _DeadlineReader(io.RawIOBase):
+    """Reads a socket, re-arming its timeout to the time left before each read.
+
+    The watchdog alone may not wake a blocked read on every platform, so
+    each read is also bounded by what remains of the cap.
+    """
+
+    def __init__(self, sock: socket.socket, deadline: _Deadline) -> None:
+        super().__init__()
+        self._sock = sock
+        self._deadline = deadline
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, buffer: Any) -> int:
+        self._sock.settimeout(self._deadline.remaining())
+        return self._sock.recv_into(buffer)
+
+
+class _ResponseSocket:
+    """The only socket method HTTPResponse calls, over a _DeadlineReader."""
+
+    def __init__(self, sock: socket.socket, deadline: _Deadline) -> None:
+        self._sock = sock
+        self._deadline = deadline
+
+    def makefile(self, mode: str) -> io.BufferedReader:
+        return io.BufferedReader(_DeadlineReader(self._sock, self._deadline))
+
+
+def _resolve(
+    host: str, port: int, deadline: _Deadline
+) -> list[tuple[Any, ...]]:
+    # getaddrinfo has no timeout, so it runs in a daemon thread that the
+    # attempt stops waiting for when the cap passes.
+    found: list[list[tuple[Any, ...]]] = []
+    failed: list[Exception] = []
+
+    def lookup() -> None:
+        try:
+            found.append(
+                socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+            )
+        except Exception as e:
+            failed.append(e)
+
+    thread = threading.Thread(target=lookup, daemon=True)
+    thread.start()
+    thread.join(deadline.remaining())
+    if failed:
+        raise failed[0]
+    if not found:
+        raise TimeoutError(f"Lookup of {host!r} passed the deadline")
+    return found[0]
+
+
 class _SocketConnection(http.client.HTTPConnection):
     """An HTTP connection over a socket that is already connected."""
 
@@ -1107,7 +1165,7 @@ def _connect(
 ) -> socket.socket:
     # Every resolved address is checked first, then the socket connects to
     # a checked address, so a second lookup cannot swap in another one.
-    infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    infos = _resolve(host, port, deadline)
     for *_, sockaddr in infos:
         check_address(str(sockaddr[0]), allow_loopback=allow_loopback)
     error: OSError = OSError(f"No address for {host!r}")
@@ -1152,7 +1210,12 @@ def _open(
         for name, value in FETCH_HEADERS.items():
             connection.putheader(name, value)
         connection.endheaders()
-        return connection, connection.getresponse()
+        response = http.client.HTTPResponse(
+            cast(socket.socket, _ResponseSocket(sock, deadline)),
+            method="GET",
+        )
+        response.begin()
+        return connection, response
     except BaseException:
         connection.close()
         raise

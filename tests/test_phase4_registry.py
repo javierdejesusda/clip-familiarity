@@ -511,6 +511,16 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             self.wfile.write(bytes([value]))
             time.sleep(0.05)
 
+    def _route_late(self):
+        self.send_response(200)
+        self.send_header("Content-Length", "100")
+        self.end_headers()
+        self.wfile.flush()
+        time.sleep(0.3)
+        self.wfile.write(b"y" * 10)
+        self.wfile.flush()
+        time.sleep(2)
+
     def _route_short(self):
         self.send_response(200)
         self.send_header("Content-Length", "100")
@@ -719,6 +729,31 @@ def test_alias_deadline_covers_a_dripped_header(base):
     )
     assert (attempt.outcome, attempt.status) == ("timeout", None)
     assert time.monotonic() - start < 1.5
+
+
+def test_alias_deadline_covers_a_late_body_stall(base):
+    start = time.monotonic()
+    attempt = p4.fetch_alias(
+        f"{base}/late", _sha(_IMAGE_A), limits=_FAST, allow_loopback=True
+    )
+    assert (attempt.outcome, attempt.status, attempt.received) == (
+        "timeout",
+        200,
+        10,
+    )
+    assert time.monotonic() - start < _FAST.timeout + 0.2
+
+
+def test_alias_deadline_covers_a_slow_resolver(monkeypatch):
+    def slow_lookup(*args, **kwargs):
+        time.sleep(2)
+        raise OSError("resolver gave up")
+
+    monkeypatch.setattr(p4.socket, "getaddrinfo", slow_lookup)
+    start = time.monotonic()
+    attempt = p4.fetch_alias("http://slow.test/x", _sha(_IMAGE_A), limits=_FAST)
+    assert (attempt.outcome, attempt.status) == ("timeout", None)
+    assert time.monotonic() - start < _FAST.timeout + 0.2
 
 
 def test_alias_truncated_body_is_a_connection_error(base):
