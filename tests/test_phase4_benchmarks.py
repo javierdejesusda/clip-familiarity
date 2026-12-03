@@ -1432,3 +1432,23 @@ def test_audit_sample_takes_ten_per_count_in_audit_key_order():
         pool.sort(key=lambda i: p4.audit_key(i["image_id"], i["category"]))
         assert chosen == pool[:10]
     assert [i["count"] for i in sample] == sorted(i["count"] for i in sample)
+
+
+@pytest.mark.parametrize("count", [1, 2, 10])
+def test_audit_sample_refuses_a_short_or_unavailable_manifest(count):
+    ids = _Ids()
+    candidates = _categories(p4.PIXMO_POINTS, _pixmo_names(), ids)
+    selection = _select({p4.PIXMO_POINTS: candidates})
+    manifest = _manifest(selection, p4.PIXMO_POINTS)
+    unavailable = dict(manifest, status="unavailable")
+    with pytest.raises(ValueError, match="available"):
+        bench.audit_sample(json.dumps(unavailable))
+    role = "boundary" if count == 1 else "ranking"
+    pool = [i for i in manifest["items"] if i["count"] == count and i[role]]
+    pool.sort(key=lambda i: p4.audit_key(i["image_id"], i["category"]))
+    dropped = {id(i) for i in pool[9:]}
+    short = dict(
+        manifest, items=[i for i in manifest["items"] if id(i) not in dropped]
+    )
+    with pytest.raises(ValueError, match=f"count {count}"):
+        bench.audit_sample(json.dumps(short))

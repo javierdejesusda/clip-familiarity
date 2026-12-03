@@ -1089,15 +1089,24 @@ def audit_sample(manifest: str) -> list[dict[str, Any]]:
         N = 2..10; ordered by count, then audit key.
 
     Raises:
-        ValueError: The manifest is not that of `pixmo-points`.
+        ValueError: The manifest is not that of an available
+            `pixmo-points`, or a count holds fewer than `AUDIT_PER_COUNT`
+            items of its role.
     """
     data = json.loads(manifest)
     if data["set"] != p4.PIXMO_POINTS:
         raise ValueError(f"Audit needs {p4.PIXMO_POINTS}, got {data['set']}")
+    if data["status"] != "available":
+        raise ValueError(f"Audit needs an available set, got {data['status']}")
     sample = []
     for count in range(1, p4.COUNT_MAX + 1):
         role = "boundary" if count == 1 else "ranking"
         pool = [i for i in data["items"] if i["count"] == count and i[role]]
+        if len(pool) < p4.AUDIT_PER_COUNT:
+            raise ValueError(
+                f"Audit needs {p4.AUDIT_PER_COUNT} {role} items at count "
+                f"{count}, got {len(pool)}"
+            )
         pool.sort(key=lambda i: p4.audit_key(i["image_id"], i["category"]))
         sample += pool[: p4.AUDIT_PER_COUNT]
     return sample
