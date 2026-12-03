@@ -646,6 +646,137 @@ def test_p3_needs_twelve_stable_positives_without_a_lineage_rule(stable, holds):
     assert result.decision == (d.CONTINUE if holds else d.HOLD)
 
 
+def _flat_inputs():
+    """Returns inputs whose 18 checkpoints are identical, without jitter."""
+    result = d.BenchmarkResult(
+        directions={direction: _direction() for direction in d.DIRECTIONS},
+        a_adj_lower=0.52,
+        partial_lower=0.1,
+        plural_rho_wc=0.2,
+        a12=0.40,
+        a12_lower=0.38,
+        a12_upper=0.42,
+        a12_plural=0.72,
+        a12_plural_lower=0.70,
+        d_lower=0.25,
+    )
+    return {bench: dict.fromkeys(_NAMES, result) for bench in _BENCHES}
+
+
+@pytest.mark.parametrize(
+    "key",
+    [f"P1_{_COCO}", f"P2_{_COCO}_plural", f"P2_{_COCO}_d"],
+    ids=["all-0.4", "all-0.22", "all-0.32"],
+)
+def test_a_contrast_without_spread_fails_unfitted(monkeypatch, key):
+    calls = _spy_reml(monkeypatch)
+    result = _decide(_flat_inputs())
+    assert key in result.failed
+    assert result.random_intercepts[key] is None
+    detail = next(item.detail for item in result.conditions if item.name == key)
+    assert "no spread" in detail
+    assert calls == []
+    assert result.decision == d.KILL
+
+
+def test_a_contrast_constant_within_each_lineage_fails_without_raising():
+    inputs = _inputs()
+    labels = sorted(set(phase3_registry.PHASE3_LINEAGES.values()))
+    for name, label in phase3_registry.PHASE3_LINEAGES.items():
+        rho = 0.5 + 0.01 * labels.index(label)
+        _set_direction(inputs, _COCO, [name], "w", rho=rho)
+    result = _decide(inputs)
+    key = f"P1_{_COCO}"
+    assert key in result.failed
+    assert result.random_intercepts[key] is None
+    assert result.transfer == d.PIXMO_POINTS_ONLY
+
+
+def _fixed_fit(**overrides):
+    """Returns a fit that answers every call with the given fields."""
+
+    def fake(values, lineages=phase3_registry.PHASE3_LINEAGES, *, alternative):
+        sign = 1.0 if alternative == "greater" else -1.0
+        fields = {
+            "mu": sign * 0.1,
+            "se": 0.01,
+            "t": sign * 10.0,
+            "df": 6,
+            "p": 0.001,
+            "var_lineage": 0.0,
+            "var_residual": 0.0,
+            "n_models": 18,
+            "n_lineages": 7,
+            "alternative": alternative,
+            "converged": True,
+            "message": "fake",
+        }
+        fields.update(overrides)
+        return crossmodel.RandomIntercept(**fields)
+
+    return fake
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"p": math.nan},
+        {"mu": math.nan},
+        {"se": math.nan},
+        {"se": math.inf},
+        {"converged": False},
+        {"p": None, "mu": None, "se": None, "converged": False},
+    ],
+    ids=["p-nan", "mu-nan", "se-nan", "se-inf", "not-converged", "no-fit"],
+)
+def test_a_fit_that_is_not_finite_or_not_converged_fails(
+    monkeypatch, overrides
+):
+    monkeypatch.setattr(
+        crossmodel, "random_intercept_test", _fixed_fit(**overrides)
+    )
+    result = _decide()
+    for bench in _BENCHES:
+        assert f"P1_{bench}" in result.failed
+        assert f"P2_{bench}_d" in result.failed
+    assert result.decision == d.KILL
+    assert result.one_vs_many == d.PARTIAL
+
+
+@pytest.mark.parametrize(
+    "error", [ZeroDivisionError, OverflowError, ValueError, FloatingPointError]
+)
+def test_a_fit_that_raises_fails_its_condition(monkeypatch, error):
+    def broken(
+        values, lineages=phase3_registry.PHASE3_LINEAGES, *, alternative
+    ):
+        raise error("math domain error")
+
+    monkeypatch.setattr(crossmodel, "random_intercept_test", broken)
+    result = _decide()
+    key = f"P1_{_COCO}"
+    assert key in result.failed
+    assert result.random_intercepts[key] is None
+    detail = next(item.detail for item in result.conditions if item.name == key)
+    assert error.__name__ in detail
+    assert result.decision == d.KILL
+
+
+def test_a_positive_mean_is_never_inverted(monkeypatch):
+    def fake(values, lineages=phase3_registry.PHASE3_LINEAGES, *, alternative):
+        return _fixed_fit(mu=0.1, t=10.0)(
+            values, lineages, alternative=alternative
+        )
+
+    monkeypatch.setattr(crossmodel, "random_intercept_test", fake)
+    result = _decide()
+    assert dict(result.labels) == dict.fromkeys(_BENCHES, d.DISSOCIATED)
+    assert dict(result.sub_labels) == dict.fromkeys(
+        _BENCHES, d.INVERSION_NOT_ESTABLISHED
+    )
+    assert all(f"P2_{bench}_inverted" in result.failed for bench in _BENCHES)
+
+
 def test_reasons_carry_the_numbers():
     inputs = _inputs()
     _fail_p1(inputs, _COCO, _NAMES[:7])

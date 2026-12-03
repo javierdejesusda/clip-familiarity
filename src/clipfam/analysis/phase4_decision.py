@@ -67,6 +67,9 @@ _SETTINGS = (
     "PERMUTATIONS",
     "PROMINENCE_LOW",
 )
+_NO_SPREAD = 1e-9
+"""Spread of the 18 values, relative to their largest magnitude, at or below
+which a random-intercept test is not fitted."""
 
 DECISION_BENCHMARKS = ("coco-fresh", "pixmo-points")
 DIRECTIONS = ("w", "w_AA", "w_BB")
@@ -425,7 +428,12 @@ def _reml_condition(
     fits: dict[str, crossmodel.RandomIntercept | None],
     signs: dict[str, crossmodel.SignTest],
 ) -> gates.Condition:
-    """Runs one random-intercept test over all 18 checkpoints."""
+    """Runs one random-intercept test over all 18 checkpoints.
+
+    The condition fails without a fit when a value is undefined or the 18
+    values have no spread, and fails when the fit raises, does not converge
+    or returns a mu, se or p that is undefined or not finite.
+    """
     clean = {name: _value(value) for name, value in values.items()}
     signs[key] = crossmodel.lineage_sign_test(
         clean, phase3_registry.PHASE3_LINEAGES, alternative=alternative
@@ -441,25 +449,53 @@ def _reml_condition(
             f"random-intercept test of {label} not fitted: undefined value "
             f"for {_names(undefined)}; no subset is fitted.",
         )
-    fit = crossmodel.random_intercept_test(
-        clean, phase3_registry.PHASE3_LINEAGES, alternative=alternative
-    )
+    defined = [value for value in clean.values() if value is not None]
+    spread = max(defined) - min(defined)
+    if not spread > _NO_SPREAD * max(abs(value) for value in defined):
+        fits[key] = None
+        return gates.Condition(
+            gate,
+            key,
+            False,
+            f"random-intercept test of {label} not fitted: no spread in the "
+            f"18 values (max minus min {spread:.3g}).",
+        )
+    try:
+        fit = crossmodel.random_intercept_test(
+            clean, phase3_registry.PHASE3_LINEAGES, alternative=alternative
+        )
+    except (
+        ZeroDivisionError,
+        OverflowError,
+        ValueError,
+        FloatingPointError,
+    ) as error:
+        fits[key] = None
+        return gates.Condition(
+            gate,
+            key,
+            False,
+            f"random-intercept test of {label} failed: "
+            f"{type(error).__name__}: {error}.",
+        )
     fits[key] = fit
-    mu = fit.mu
+    mu, se, p = _value(fit.mu), _value(fit.se), _value(fit.p)
+    usable = fit.converged and None not in (mu, se, p)
     holds = (
-        fit.p is not None
+        usable
         and mu is not None
+        and p is not None
         and (mu > 0 if alternative == "greater" else mu < 0)
-        and fit.p < level
+        and p < level
     )
     detail = (
-        f"random-intercept test of {label}: mu = {_fmt(mu)} (se "
+        f"random-intercept test of {label}: mu = {_fmt(fit.mu)} (se "
         f"{_fmt(fit.se)}, {fit.n_models} checkpoints, {fit.n_lineages} "
         f"lineages, df {fit.df}), one-sided p for mu {direction} 0 = "
         f"{_fmt_p(fit.p)} (must be below {level:.3g})"
     )
-    if fit.p is None:
-        detail += f"; {fit.message}"
+    if not usable:
+        detail += f"; no usable fit: {fit.message}"
     return gates.Condition(gate, key, holds, detail + ".")
 
 
