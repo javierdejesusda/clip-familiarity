@@ -14,9 +14,11 @@ import dataclasses
 import hashlib
 import http.client
 import io
+import ipaddress
 import itertools
 import re
 import socket
+import ssl
 import struct
 import threading
 import time
@@ -901,7 +903,8 @@ class AliasFetch:
 
     Attributes:
         outcome: 'ok', 'http_<status>', 'timeout', 'too_large',
-            'redirect_limit', 'connection_error' or 'hash_mismatch'.
+            'redirect_limit', 'connection_error', 'hash_mismatch' or
+            'blocked_address'.
         status: Final HTTP status, if a final answer arrived.
         received: Body bytes received from the final answer.
         data: The body, only when the outcome is 'ok'.
@@ -947,15 +950,64 @@ class ImageFetch:
     data: bytes | None
 
 
-_CONNECTIONS: Mapping[str, type[http.client.HTTPConnection]] = MappingProxyType(
-    {
-        "http": http.client.HTTPConnection,
-        "https": http.client.HTTPSConnection,
-    }
-)
+_DEFAULT_PORTS = MappingProxyType({"http": 80, "https": 443})
 _REDIRECTS = frozenset({301, 302, 303, 307, 308})
 _CHUNK = 1 << 16
 _URL_SAFE = "/:@!$&'()*+,;=%?"
+
+
+class BlockedAddressError(Exception):
+    """A request would reach a non-public address or downgrade to http."""
+
+
+def check_address(address: str, *, allow_loopback: bool = False) -> None:
+    """Refuses an IP address that is not publicly routable.
+
+    Args:
+        address: Resolved IPv4 or IPv6 address, optionally with a zone.
+        allow_loopback: Accept loopback addresses; only local tests set it.
+
+    Raises:
+        BlockedAddressError: The address is loopback (unless allowed), private,
+            link-local, multicast, reserved or unspecified, also when it is
+            an IPv4 address mapped into IPv6.
+    """
+    ip = ipaddress.ip_address(address.split("%")[0])
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    if allow_loopback and ip.is_loopback:
+        return
+    if (
+        ip.is_loopback
+        or ip.is_private
+        or ip.is_link_local
+        or ip.is_multicast
+        or ip.is_reserved
+        or ip.is_unspecified
+    ):
+        raise BlockedAddressError(f"Non-public address: {ip}")
+
+
+def follow_redirect(url: str, location: str) -> str:
+    """Returns the target of a redirect, refusing an https to http downgrade.
+
+    Args:
+        url: URL that answered with the redirect.
+        location: Its Location header.
+
+    Returns:
+        The absolute target URL.
+
+    Raises:
+        BlockedAddressError: The redirect goes from https to http.
+    """
+    target = urllib.parse.urljoin(url, location)
+    if (
+        urllib.parse.urlsplit(url).scheme == "https"
+        and urllib.parse.urlsplit(target).scheme == "http"
+    ):
+        raise BlockedAddressError("Refused https to http redirect")
+    return target
 
 
 def pixmo_aliases(urls: Iterable[str]) -> tuple[str, ...]:
@@ -1021,24 +1073,70 @@ class _Deadline:
                 _shutdown(self._sock)
 
 
+class _SocketConnection(http.client.HTTPConnection):
+    """An HTTP connection over a socket that is already connected."""
+
+    def __init__(
+        self, host: str, port: int, sock: socket.socket, default_port: int
+    ) -> None:
+        super().__init__(host, port)
+        self.sock = sock
+        self.default_port = default_port
+
+    def connect(self) -> None:
+        """Keeps the given socket; it is already connected."""
+
+
+def _connect(
+    host: str,
+    port: int,
+    limits: FetchLimits,
+    deadline: _Deadline,
+    allow_loopback: bool,
+) -> socket.socket:
+    # Every resolved address is checked first, then the socket connects to
+    # a checked address, so a second lookup cannot swap in another one.
+    infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    for *_, sockaddr in infos:
+        check_address(str(sockaddr[0]), allow_loopback=allow_loopback)
+    error: OSError = OSError(f"No address for {host!r}")
+    for family, kind, proto, _, sockaddr in infos:
+        sock = socket.socket(family, kind, proto)
+        deadline.watch(sock)
+        try:
+            sock.settimeout(min(limits.connect_timeout, deadline.remaining()))
+            sock.connect(sockaddr)
+            return sock
+        except OSError as e:
+            sock.close()
+            error = e
+    raise error
+
+
 def _open(
-    url: str, limits: FetchLimits, deadline: _Deadline
+    url: str, limits: FetchLimits, deadline: _Deadline, allow_loopback: bool
 ) -> tuple[http.client.HTTPConnection, http.client.HTTPResponse]:
     parts = urllib.parse.urlsplit(url)
-    if parts.scheme not in _CONNECTIONS or not parts.hostname:
+    if parts.scheme not in _DEFAULT_PORTS or not parts.hostname:
         raise ValueError(f"Unsupported URL scheme or host: {parts.scheme!r}")
     target = urllib.parse.quote(parts.path or "/", safe=_URL_SAFE)
     if parts.query:
         target += "?" + urllib.parse.quote(parts.query, safe=_URL_SAFE)
-    connection = _CONNECTIONS[parts.scheme](
-        parts.hostname,
-        parts.port,
-        timeout=min(limits.connect_timeout, deadline.remaining()),
-    )
+    default_port = _DEFAULT_PORTS[parts.scheme]
+    port = parts.port or default_port
+    sock = _connect(parts.hostname, port, limits, deadline, allow_loopback)
     try:
-        connection.connect()
-        deadline.watch(connection.sock)
-        connection.sock.settimeout(deadline.remaining())
+        sock.settimeout(deadline.remaining())
+        if parts.scheme == "https":
+            sock = ssl.create_default_context().wrap_socket(
+                sock, server_hostname=parts.hostname
+            )
+            deadline.watch(sock)
+    except BaseException:
+        sock.close()
+        raise
+    connection = _SocketConnection(parts.hostname, port, sock, default_port)
+    try:
         connection.putrequest("GET", target, skip_accept_encoding=True)
         for name, value in FETCH_HEADERS.items():
             connection.putheader(name, value)
@@ -1059,19 +1157,23 @@ def _read_body(
 
 
 def _attempt(
-    url: str, expected_sha256: str, limits: FetchLimits, deadline: _Deadline
+    url: str,
+    expected_sha256: str,
+    limits: FetchLimits,
+    deadline: _Deadline,
+    allow_loopback: bool,
 ) -> AliasFetch:
     status: int | None = None
     body = bytearray()
     try:
         for _ in range(limits.max_redirects + 1):
             status = None
-            connection, response = _open(url, limits, deadline)
+            connection, response = _open(url, limits, deadline, allow_loopback)
             try:
                 status = response.status
                 location = response.getheader("Location")
                 if status in _REDIRECTS and location:
-                    url = urllib.parse.urljoin(url, location)
+                    url = follow_redirect(url, location)
                     continue
                 if status != 200:
                     return AliasFetch(f"http_{status}", status, 0)
@@ -1088,30 +1190,42 @@ def _attempt(
         return AliasFetch("redirect_limit", status, 0)
     except TimeoutError:
         return AliasFetch("timeout", status, len(body))
+    except BlockedAddressError:
+        return AliasFetch("blocked_address", status, 0)
     except (OSError, ValueError, http.client.HTTPException):
         return AliasFetch("connection_error", status, len(body))
 
 
 def fetch_alias(
-    url: str, expected_sha256: str, *, limits: FetchLimits = FetchLimits()
+    url: str,
+    expected_sha256: str,
+    *,
+    limits: FetchLimits = FetchLimits(),
+    allow_loopback: bool = False,
 ) -> AliasFetch:
     """Makes exactly one GET of one alias, following redirects, no retry.
 
     Only http and https are requested; any other scheme, also as a redirect
-    target, is a connection error. Only the Host header and FETCH_HEADERS
-    are sent, and no cookies are kept. The time cap covers the whole
-    attempt, header parsing and redirects included.
+    target, is a connection error. Before each connection the host is
+    resolved and every address must pass `check_address`; the socket then
+    connects to a checked address, with Host and TLS SNI on the host name.
+    An https to http redirect is refused. Only the Host header and
+    FETCH_HEADERS are sent, and no cookies are kept. The time cap covers
+    the whole attempt, header parsing and redirects included.
 
     Args:
         url: Alias URL.
         expected_sha256: The table's `image_sha256` the body must match.
         limits: Time, size and redirect limits.
+        allow_loopback: Accept loopback addresses; only local tests set it.
 
     Returns:
         The outcome, with the body only when the outcome is 'ok'.
     """
     with _Deadline(limits.timeout) as deadline:
-        result = _attempt(url, expected_sha256, limits, deadline)
+        result = _attempt(
+            url, expected_sha256, limits, deadline, allow_loopback
+        )
     if deadline.expired:
         return AliasFetch("timeout", result.status, result.received)
     return result
@@ -1141,12 +1255,18 @@ def _fetch_image(
     urls: Iterable[str],
     limits: FetchLimits,
     slots: _HostSlots | None,
+    allow_loopback: bool,
 ) -> ImageFetch:
     _check_sha256(image_sha256)
     attempts = []
     for index, alias in enumerate(pixmo_aliases(urls)):
         with slots.hold(alias) if slots else contextlib.nullcontext():
-            result = fetch_alias(alias, image_sha256, limits=limits)
+            result = fetch_alias(
+                alias,
+                image_sha256,
+                limits=limits,
+                allow_loopback=allow_loopback,
+            )
         attempts.append(
             AliasAttempt(
                 index,
@@ -1166,6 +1286,7 @@ def fetch_image(
     urls: Iterable[str],
     *,
     limits: FetchLimits = FetchLimits(),
+    allow_loopback: bool = False,
 ) -> ImageFetch:
     """Fetches one PixMo image: one GET per alias until the first success.
 
@@ -1173,6 +1294,7 @@ def fetch_image(
         image_sha256: The table's `image_sha256`.
         urls: Every `image_url` of the image's rows.
         limits: Limits of each alias attempt.
+        allow_loopback: Accept loopback addresses; only local tests set it.
 
     Returns:
         Every attempt in alias order and the bytes of the first success.
@@ -1180,7 +1302,7 @@ def fetch_image(
     Raises:
         ValueError: The image hash is malformed.
     """
-    return _fetch_image(image_sha256, urls, limits, None)
+    return _fetch_image(image_sha256, urls, limits, None, allow_loopback)
 
 
 def fetch_images(
@@ -1189,6 +1311,7 @@ def fetch_images(
     limits: FetchLimits = FetchLimits(),
     concurrency: int = FETCH_CONCURRENCY,
     per_host: int = FETCH_PER_HOST,
+    allow_loopback: bool = False,
 ) -> Iterator[ImageFetch]:
     """Fetches many PixMo images in parallel within the request caps.
 
@@ -1200,6 +1323,7 @@ def fetch_images(
         limits: Limits of each alias attempt.
         concurrency: Most requests in flight.
         per_host: Most requests in flight per alias host.
+        allow_loopback: Accept loopback addresses; only local tests set it.
 
     Yields:
         One ImageFetch per image, in completion order.
@@ -1214,7 +1338,12 @@ def fetch_images(
             ):
                 pending.add(
                     pool.submit(
-                        _fetch_image, image_sha256, tuple(urls), limits, slots
+                        _fetch_image,
+                        image_sha256,
+                        tuple(urls),
+                        limits,
+                        slots,
+                        allow_loopback,
                     )
                 )
             if not pending:

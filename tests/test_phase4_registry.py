@@ -525,6 +525,9 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             target = f"/redirect/{int(remaining) - 1}"
             self._send(302, headers=[("Location", target)])
 
+    def _route_to(self, host):
+        self._send(302, headers=[("Location", f"http://{host}/x")])
+
     def _route_ftp(self):
         self._send(302, headers=[("Location", "ftp://127.0.0.1/a")])
 
@@ -617,14 +620,18 @@ def test_http_range_reader_refuses_a_full_answer(base):
 
 
 def test_alias_ok_when_status_200_and_hash_match(base):
-    attempt = p4.fetch_alias(f"{base}/img/a", _sha(_IMAGE_A), limits=_FAST)
+    attempt = p4.fetch_alias(
+        f"{base}/img/a", _sha(_IMAGE_A), limits=_FAST, allow_loopback=True
+    )
     assert (attempt.outcome, attempt.status) == ("ok", 200)
     assert attempt.received == len(_IMAGE_A)
     assert attempt.data == _IMAGE_A
 
 
 def test_alias_sends_only_the_two_pinned_headers(base, stub):
-    p4.fetch_alias(f"{base}/img/a", _sha(_IMAGE_A), limits=_FAST)
+    p4.fetch_alias(
+        f"{base}/img/a", _sha(_IMAGE_A), limits=_FAST, allow_loopback=True
+    )
     ((path, headers),) = stub.requests
     assert path == "/img/a"
     assert {name.lower() for name in headers} == {
@@ -638,7 +645,9 @@ def test_alias_sends_only_the_two_pinned_headers(base, stub):
 
 def test_alias_percent_encodes_non_ascii_and_keeps_escapes(base, stub):
     url = f"{base}/img/a?q=grün x&r=%2F"
-    attempt = p4.fetch_alias(url, _sha(_IMAGE_A), limits=_FAST)
+    attempt = p4.fetch_alias(
+        url, _sha(_IMAGE_A), limits=_FAST, allow_loopback=True
+    )
     assert attempt.outcome == "ok"
     ((path, _),) = stub.requests
     assert path == "/img/a?q=gr%C3%BCn%20x&r=%2F"
@@ -647,14 +656,19 @@ def test_alias_percent_encodes_non_ascii_and_keeps_escapes(base, stub):
 @pytest.mark.parametrize("code", [404, 403, 500])
 def test_alias_http_status_outcome(base, code):
     attempt = p4.fetch_alias(
-        f"{base}/status/{code}", _sha(_IMAGE_A), limits=_FAST
+        f"{base}/status/{code}",
+        _sha(_IMAGE_A),
+        limits=_FAST,
+        allow_loopback=True,
     )
     assert (attempt.outcome, attempt.status) == (f"http_{code}", code)
     assert attempt.data is None
 
 
 def test_alias_hash_mismatch(base):
-    attempt = p4.fetch_alias(f"{base}/img/b", _sha(_IMAGE_A), limits=_FAST)
+    attempt = p4.fetch_alias(
+        f"{base}/img/b", _sha(_IMAGE_A), limits=_FAST, allow_loopback=True
+    )
     assert (attempt.outcome, attempt.status) == ("hash_mismatch", 200)
     assert attempt.received == len(_IMAGE_B)
     assert attempt.data is None
@@ -662,10 +676,15 @@ def test_alias_hash_mismatch(base):
 
 def test_alias_size_cap_is_inclusive(base):
     body = b"x" * _FAST.max_bytes
-    ok = p4.fetch_alias(f"{base}/big/{len(body)}", _sha(body), limits=_FAST)
+    ok = p4.fetch_alias(
+        f"{base}/big/{len(body)}", _sha(body), limits=_FAST, allow_loopback=True
+    )
     assert ok.outcome == "ok"
     large = p4.fetch_alias(
-        f"{base}/big/{len(body) + 500}", _sha(body), limits=_FAST
+        f"{base}/big/{len(body) + 500}",
+        _sha(body),
+        limits=_FAST,
+        allow_loopback=True,
     )
     assert (large.outcome, large.status) == ("too_large", 200)
     assert large.received == _FAST.max_bytes + 1
@@ -674,7 +693,9 @@ def test_alias_size_cap_is_inclusive(base):
 
 def test_alias_timeout_before_the_answer(base):
     start = time.monotonic()
-    attempt = p4.fetch_alias(f"{base}/slow", _sha(_IMAGE_A), limits=_FAST)
+    attempt = p4.fetch_alias(
+        f"{base}/slow", _sha(_IMAGE_A), limits=_FAST, allow_loopback=True
+    )
     assert (attempt.outcome, attempt.status, attempt.received) == (
         "timeout",
         None,
@@ -684,28 +705,38 @@ def test_alias_timeout_before_the_answer(base):
 
 
 def test_alias_timeout_while_streaming_the_body(base):
-    attempt = p4.fetch_alias(f"{base}/stall", _sha(_IMAGE_A), limits=_FAST)
+    attempt = p4.fetch_alias(
+        f"{base}/stall", _sha(_IMAGE_A), limits=_FAST, allow_loopback=True
+    )
     assert (attempt.outcome, attempt.status) == ("timeout", 200)
     assert attempt.received == 10
 
 
 def test_alias_deadline_covers_a_dripped_header(base):
     start = time.monotonic()
-    attempt = p4.fetch_alias(f"{base}/drip", _sha(_IMAGE_A), limits=_FAST)
+    attempt = p4.fetch_alias(
+        f"{base}/drip", _sha(_IMAGE_A), limits=_FAST, allow_loopback=True
+    )
     assert (attempt.outcome, attempt.status) == ("timeout", None)
     assert time.monotonic() - start < 1.5
 
 
 def test_alias_truncated_body_is_a_connection_error(base):
-    attempt = p4.fetch_alias(f"{base}/short", _sha(_IMAGE_A), limits=_FAST)
+    attempt = p4.fetch_alias(
+        f"{base}/short", _sha(_IMAGE_A), limits=_FAST, allow_loopback=True
+    )
     assert (attempt.outcome, attempt.status) == ("connection_error", 200)
     assert attempt.received == 10
 
 
 def test_alias_follows_at_most_five_redirects(base):
-    ok = p4.fetch_alias(f"{base}/redirect/4", _sha(_IMAGE_A), limits=_FAST)
+    ok = p4.fetch_alias(
+        f"{base}/redirect/4", _sha(_IMAGE_A), limits=_FAST, allow_loopback=True
+    )
     assert ok.outcome == "ok"
-    limited = p4.fetch_alias(f"{base}/redirect/5", _sha(_IMAGE_A), limits=_FAST)
+    limited = p4.fetch_alias(
+        f"{base}/redirect/5", _sha(_IMAGE_A), limits=_FAST, allow_loopback=True
+    )
     assert (limited.outcome, limited.status) == ("redirect_limit", 302)
     assert limited.received == 0
 
@@ -713,9 +744,72 @@ def test_alias_follows_at_most_five_redirects(base):
 @pytest.mark.parametrize("path_or_url", ["/ftp", "ftp://127.0.0.1/a", "/drop"])
 def test_alias_connection_error(base, path_or_url):
     url = path_or_url if "://" in path_or_url else f"{base}{path_or_url}"
-    attempt = p4.fetch_alias(url, _sha(_IMAGE_A), limits=_FAST)
+    attempt = p4.fetch_alias(
+        url, _sha(_IMAGE_A), limits=_FAST, allow_loopback=True
+    )
     assert attempt.outcome == "connection_error"
     assert attempt.data is None
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "127.0.0.1",
+        "::1",
+        "10.0.0.1",
+        "172.16.0.1",
+        "192.168.1.1",
+        "169.254.169.254",
+        "fe80::1",
+        "224.0.0.1",
+        "0.0.0.0",
+        "::",
+        "240.0.0.1",
+        "::ffff:127.0.0.1",
+        "::ffff:10.0.0.1",
+    ],
+)
+def test_check_address_refuses_non_public_addresses(address):
+    with pytest.raises(p4.BlockedAddressError):
+        p4.check_address(address)
+
+
+def test_check_address_accepts_public_and_opt_in_loopback():
+    p4.check_address("8.8.8.8")
+    p4.check_address("2001:4860:4860::8888")
+    p4.check_address("127.0.0.1", allow_loopback=True)
+    p4.check_address("::1", allow_loopback=True)
+    with pytest.raises(p4.BlockedAddressError):
+        p4.check_address("10.0.0.1", allow_loopback=True)
+
+
+def test_follow_redirect_refuses_https_to_http():
+    assert p4.follow_redirect("https://a.test/x", "/y") == "https://a.test/y"
+    assert p4.follow_redirect("http://a.test/x", "https://b.test/y") == (
+        "https://b.test/y"
+    )
+    with pytest.raises(p4.BlockedAddressError, match="https to http"):
+        p4.follow_redirect("https://a.test/x", "http://a.test/y")
+
+
+def test_alias_refuses_loopback_by_default(base, stub):
+    attempt = p4.fetch_alias(f"{base}/img/a", _sha(_IMAGE_A), limits=_FAST)
+    assert (attempt.outcome, attempt.status) == ("blocked_address", None)
+    assert stub.requests == []
+
+
+@pytest.mark.parametrize("host", ["10.0.0.1", "169.254.169.254"])
+def test_alias_refuses_a_non_public_target(host):
+    attempt = p4.fetch_alias(f"http://{host}/x", _sha(_IMAGE_A), limits=_FAST)
+    assert attempt.outcome == "blocked_address"
+
+
+@pytest.mark.parametrize("host", ["10.0.0.1", "169.254.169.254"])
+def test_alias_refuses_a_redirect_to_a_non_public_target(base, host):
+    attempt = p4.fetch_alias(
+        f"{base}/to/{host}", _sha(_IMAGE_A), limits=_FAST, allow_loopback=True
+    )
+    assert (attempt.outcome, attempt.status) == ("blocked_address", None)
 
 
 def test_aliases_are_distinct_in_utf8_byte_order():
@@ -736,7 +830,9 @@ def test_fetch_image_tries_aliases_in_order_and_stops_at_the_first_ok(
         f"{base}/img/b",
         f"{base}/redirect/0",
     ]
-    result = p4.fetch_image(_sha(_IMAGE_A), urls, limits=_FAST)
+    result = p4.fetch_image(
+        _sha(_IMAGE_A), urls, limits=_FAST, allow_loopback=True
+    )
     assert result.data == _IMAGE_A
     assert [(a.index, a.outcome) for a in result.attempts] == [
         (0, "hash_mismatch"),
@@ -751,7 +847,9 @@ def test_fetch_image_tries_aliases_in_order_and_stops_at_the_first_ok(
 
 def test_fetch_image_logs_every_failed_alias(base):
     urls = [f"{base}/status/404", f"{base}/status/410", f"{base}/img/b"]
-    result = p4.fetch_image(_sha(_IMAGE_A), urls, limits=_FAST)
+    result = p4.fetch_image(
+        _sha(_IMAGE_A), urls, limits=_FAST, allow_loopback=True
+    )
     assert result.data is None
     assert [
         (a.index, a.url_sha256, a.outcome, a.status) for a in result.attempts
@@ -767,7 +865,11 @@ def test_fetch_images_caps_requests_per_host(base, stub):
     results = {
         result.image_sha256: result
         for result in p4.fetch_images(
-            images.items(), limits=_PATIENT, concurrency=16, per_host=2
+            images.items(),
+            limits=_PATIENT,
+            allow_loopback=True,
+            concurrency=16,
+            per_host=2,
         )
     }
     assert set(results) == set(images)
@@ -780,7 +882,11 @@ def test_fetch_images_caps_requests_in_flight(base, stub):
     images = {_sha(_held(k)): [f"{base}/hold/{k}"] for k in range(6)}
     results = list(
         p4.fetch_images(
-            images.items(), limits=_PATIENT, concurrency=3, per_host=16
+            images.items(),
+            limits=_PATIENT,
+            allow_loopback=True,
+            concurrency=3,
+            per_host=16,
         )
     )
     assert all(result.data is not None for result in results)
