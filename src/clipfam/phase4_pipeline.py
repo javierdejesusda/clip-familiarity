@@ -1,0 +1,555 @@
+"""Phase 4 pipeline: reference directions, integrity gates and metrics.
+
+The frozen design (memo sections 3 to 7) fixes every rule used here. This
+module exports the reference directions of the 18 checkpoints (section 3.1,
+gate G3), binds image embeddings to the committed manifests (gate G2) and
+computes the per-checkpoint statistics of sections 5 and 6 through the
+public functions of `number`, `sensitivity`, `confounds`, `seen`,
+`phase4_stats` and `phase4_decision`. Models, files and image bytes are
+injected, so nothing here downloads data.
+"""
+
+from collections.abc import Callable
+from collections.abc import Mapping
+import dataclasses
+import hashlib
+import io
+import json
+import math
+import pathlib
+from types import MappingProxyType
+from typing import Any
+import zipfile
+
+import numpy as np
+import numpy.typing as npt
+
+from clipfam import captions
+from clipfam import phase3_registry
+from clipfam import phase4_registry as p4
+from clipfam.analysis import _arrays
+from clipfam.analysis import axiscount
+from clipfam.analysis import number
+from clipfam.analysis import sensitivity
+
+CHECKPOINTS = tuple(phase3_registry.PHASE3_LINEAGES)
+"""The 18 decision checkpoints, in the order of PHASE3_LINEAGES."""
+
+CACHE_FILE = "concepts-raw-0915659df0d5bd6a00ac.npz"
+"""Name of the Phase 3 caption cache file of a checkpoint (Route A)."""
+
+CACHE_SHA256: Mapping[str, str] = MappingProxyType(
+    {
+        "b32-openai": (
+            "8baa6eebc230f34583a009531643041bf317b3da10ebb144514b366a2e8d56e8"
+        ),
+        "b16-openai": (
+            "a59b34dd5b93395f2c4cb6ace67fc4d0e529ce0df7e272ac66911271a6dc143e"
+        ),
+        "l14-openai": (
+            "f112fc5ecec717c178ad475a31195ba45b2cc814f9c07836a1e28b2a723a88f2"
+        ),
+        "b32-laion400m-e32": (
+            "c4110c3bf93836d9eead2c3698f5504ce9eaa3b4293aaef64bc23c4d6c4a201c"
+        ),
+        "b32-400m-3b": (
+            "5ec2c22887ab1c8092c2a2c2ea7b3bc929a2e882239b7c83d87bc3acc8a28213"
+        ),
+        "b32-400m-13b": (
+            "c45ecc9a950bd032353d8060a3d1063850dbe8dd77c2a39d85dcd309bf2906ce"
+        ),
+        "b32-400m-34b": (
+            "fb9a6b1f212224257eb4c91db561040b3fa3b329500f8ee44176146106304cbd"
+        ),
+        "b16-laion400m-e32": (
+            "41ffc69decfc1a18b7ca2dbfc53d864e7bd99bc93c01d21e0003f0757933168e"
+        ),
+        "l14-laion400m-e32": (
+            "f5d51eda8e0589d9a4ebc4870e6e814fb64d3f9c179113e11f9d3f2e03408c55"
+        ),
+        "siglip-b16-webli": (
+            "a6e029a921c8264b8b0543a5d8d408c00eff4d63ce5b8110c194ad65b4798446"
+        ),
+        "siglip2-b16-webli": (
+            "64876b5ebb9da84843bfca6396eac0a953f0e695945218db5c1555cf741632e4"
+        ),
+        "siglip2-l16-256-webli": (
+            "8d4506a0aa7955593fe18164d539526c597e981cab37e9e4c827f6fefaaebdb9"
+        ),
+        "metaclip-b16-fullcc": (
+            "f42d1f7b6f0fff5fc666d5d88546ba7913d99a51303e9e1dd66ede242e2be63a"
+        ),
+        "metaclip-l14-fullcc": (
+            "7843b1efa9ebd103e06ce3bb22dd8d5371b43707b977d87d483bab73b4c7002c"
+        ),
+        "dfn-b16-dfn2b": (
+            "697251fa359f4874b4b92c602c09e21494e0ca8f28aa78b7a313227ed588a620"
+        ),
+        "dfn-l14-dfn2b": (
+            "5d931eb87fb06132f8744e1415e858beed95c501afe58a81dff951ab6a9674c4"
+        ),
+        "eva02-b16-merged2b": (
+            "83c8c99c64d640d059ffb5bbb54438a8910e781e95a1475ba024dd9171bc3eee"
+        ),
+        "eva02-l14-merged2b": (
+            "bd0e779052c09863ecd8f0f2a61eb0e65865558f626cb0873bfb2b1716405971"
+        ),
+    }
+)
+"""SHA-256 of the Phase 3 caption cache file per checkpoint (memo 3.1)."""
+
+CAPTION_ORDER_SHA256 = (
+    "66eab982d4a515df8d6ebc69338b7f999d93f2f1e4bea3b5a6ccefc435d1e4f8"
+)
+"""SHA-256 of the 7,512 caption texts joined with a newline, UTF-8."""
+
+DIRECTIONS = (
+    "w",
+    "w_AA",
+    "w_BB",
+    "v_pl",
+    "w_2to10",
+    "w_2to10_AA",
+    "w_2to10_BB",
+)
+"""The seven reference directions of memo section 3.1."""
+
+SCALARS = (
+    "cos_aa_bb",
+    "cos_aa_w",
+    "cos_bb_w",
+    "reading_bb_on_aa",
+    "reading_aa_on_bb",
+    "r0_slope",
+    "r0_intercept",
+    "r0_sigma",
+)
+"""The eight committed Phase 3 scalars an export must reproduce."""
+
+VERIFIED_TOLERANCE = 1e-9
+RECONSTRUCTED_TOLERANCE = 1e-4
+G3_MIN_COSINE = 1 - 1e-6
+VERIFIED = "verified"
+RECONSTRUCTED = "reconstructed"
+REFERENCE_ARRAYS = "directions.npz"
+REFERENCE_SIDECAR = "directions.json"
+
+_DIRECTION_METHOD = "difference_of_means"
+_ZIP_DATE = (1980, 1, 1, 0, 0, 0)
+
+
+def _canonical(obj: object) -> str:
+    """Serializes obj as the canonical JSON of the Phase 4 records."""
+    return (
+        json.dumps(
+            obj, sort_keys=True, indent=1, ensure_ascii=True, allow_nan=False
+        )
+        + "\n"
+    )
+
+
+def _caption_items() -> tuple[captions.Caption, ...]:
+    return (
+        *captions.count_captions(),
+        *captions.readout_captions(),
+        *captions.plural_captions(),
+        *captions.label_captions(),
+    )
+
+
+def caption_texts() -> tuple[str, ...]:
+    """Returns the 7,512 caption texts in the pinned order of memo 3.1.
+
+    Raises:
+        IntegrityError: The texts do not hash to CAPTION_ORDER_SHA256.
+    """
+    texts = tuple(item.text for item in _caption_items())
+    digest = hashlib.sha256("\n".join(texts).encode("utf-8")).hexdigest()
+    if digest != CAPTION_ORDER_SHA256:
+        raise p4.IntegrityError(
+            f"The caption order hashes to {digest}, not the pinned "
+            f"{CAPTION_ORDER_SHA256}"
+        )
+    return texts
+
+
+@dataclasses.dataclass(frozen=True)
+class TextSide:
+    """Directions, caption sets and scalars built from caption embeddings.
+
+    Attributes:
+        directions: Unit vector per name of DIRECTIONS.
+        captions: Caption set behind each count direction (all but v_pl),
+            the input of its null bands.
+        scalars: The eight scalars of SCALARS, None where undefined.
+    """
+
+    directions: Mapping[str, _arrays.FloatArray]
+    captions: Mapping[str, number.Captions]
+    scalars: Mapping[str, float | None]
+
+
+def _subset(
+    data: number.Captions, rows: npt.NDArray[np.bool_]
+) -> number.Captions:
+    return number.Captions(
+        x=data.x[rows],
+        n=data.n[rows],
+        groups=data.groups[rows],
+        nouns=data.nouns[rows],
+    )
+
+
+def text_side(raw: npt.ArrayLike) -> TextSide:
+    """Builds the seven directions and eight scalars from raw embeddings.
+
+    Row i of `raw` embeds text i of caption_texts(). The objects are the
+    1,920 count captions with N in 1..10 and an object noun; w, w_AA and
+    w_BB come from sensitivity.split_half, v_pl from number.plural_direction
+    over the 48 plural-control captions, w_2to10 and its halves from
+    number.count_direction on the captions with N in 2..10, and R0 from
+    axiscount.text_calibration of the objects on w.
+
+    Args:
+        raw: Raw caption embeddings, shape (7512, dim).
+
+    Returns:
+        The text side of one checkpoint.
+
+    Raises:
+        ValueError: `raw` does not hold one row per caption.
+    """
+    items = _caption_items()
+    array = np.asarray(raw, dtype=np.float64)
+    if array.ndim != 2 or len(array) != len(items):
+        raise ValueError(
+            f"Expected {len(items)} caption rows, got shape {array.shape}"
+        )
+    unit = _arrays.unit_rows(array)
+    rows = [
+        index
+        for index, item in enumerate(items)
+        if item.kind == "count"
+        and item.n is not None
+        and 1 <= item.n <= p4.COUNT_MAX
+        and item.noun in captions.OBJECT_NOUNS
+    ]
+    chosen = [items[index] for index in rows]
+    nouns = np.array([item.noun for item in chosen])
+    formats = np.array([item.format for item in chosen])
+    templates = np.array(
+        [captions.COUNT_TEMPLATES.index(item.template) for item in chosen]
+    )
+    objects = number.Captions(
+        x=unit[rows],
+        n=np.array([item.n for item in chosen]),
+        groups=np.array([f"{item.noun}|{item.format}" for item in chosen]),
+        nouns=nouns,
+    )
+    split = sensitivity.split_half(
+        objects.x, objects.n, nouns, formats, templates
+    )
+    half_a = sensitivity.half_rows(
+        nouns, templates, sensitivity.NOUNS_A, sensitivity.TEMPLATES_A
+    )
+    half_b = sensitivity.half_rows(
+        nouns, templates, sensitivity.NOUNS_B, sensitivity.TEMPLATES_B
+    )
+    many = objects.n >= p4.COUNT_MIN
+    sets = {
+        "w": objects,
+        "w_AA": _subset(objects, half_a),
+        "w_BB": _subset(objects, half_b),
+        "w_2to10": _subset(objects, many),
+        "w_2to10_AA": _subset(objects, many & half_a),
+        "w_2to10_BB": _subset(objects, many & half_b),
+    }
+    plural_rows = [i for i, item in enumerate(items) if item.kind == "plural"]
+    singular = [i for i in plural_rows if items[i].format == "singular"]
+    plural = [i for i in plural_rows if items[i].format != "singular"]
+    directions = {
+        "w": split.w,
+        "w_AA": split.w_aa,
+        "w_BB": split.w_bb,
+        "v_pl": number.plural_direction(unit[singular], unit[plural]),
+        **{
+            name: number.count_direction(sets[name], _DIRECTION_METHOD)
+            for name in ("w_2to10", "w_2to10_AA", "w_2to10_BB")
+        },
+    }
+    r0 = axiscount.text_calibration(objects.x @ split.w, objects.n)
+    scalars = {
+        "cos_aa_bb": split.cos_aa_bb,
+        "cos_aa_w": split.cos_aa_w,
+        "cos_bb_w": split.cos_bb_w,
+        "reading_bb_on_aa": split.reading_bb_on_aa,
+        "reading_aa_on_bb": split.reading_aa_on_bb,
+        "r0_slope": r0.slope,
+        "r0_intercept": r0.intercept,
+        "r0_sigma": r0.sigma,
+    }
+    return TextSide(
+        directions={name: directions[name] for name in DIRECTIONS},
+        captions=sets,
+        scalars=scalars,
+    )
+
+
+def committed_scalars(phase3_result: Mapping[str, Any]) -> dict[str, float]:
+    """Reads the eight scalars of a committed Phase 3 checkpoint JSON.
+
+    Args:
+        phase3_result: Parsed `results/phase3/<checkpoint>.json`.
+
+    Returns:
+        The values of SCALARS: `metrics.direction` and
+        `metrics.calibrations.R0`.
+
+    Raises:
+        KeyError: A scalar is missing.
+    """
+    metrics = phase3_result["metrics"]
+    direction = metrics["direction"]
+    r0 = metrics["calibrations"]["R0"]
+    values = {name: direction[name] for name in SCALARS[:5]}
+    values |= {
+        f"r0_{name}": r0[name] for name in ("slope", "intercept", "sigma")
+    }
+    return {name: float(values[name]) for name in SCALARS}
+
+
+@dataclasses.dataclass(frozen=True)
+class Reference:
+    """The frozen reference directions of one checkpoint.
+
+    Attributes:
+        route: VERIFIED (Route A, digest matched) or RECONSTRUCTED (Route B).
+        cache_sha256: The verified cache digest on Route A, else None.
+        scalars: The eight recomputed scalars.
+        directions: Unit vector per name of DIRECTIONS.
+    """
+
+    route: str
+    cache_sha256: str | None
+    scalars: Mapping[str, float]
+    directions: Mapping[str, _arrays.FloatArray]
+
+
+def _sha256_file(path: pathlib.Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def _check_scalars(
+    checkpoint: str,
+    side: TextSide,
+    committed: Mapping[str, float],
+    tolerance: float,
+) -> dict[str, float]:
+    values = {}
+    for name in SCALARS:
+        value = side.scalars[name]
+        if value is None or abs(value - committed[name]) > tolerance:
+            raise p4.IntegrityError(
+                f"{checkpoint}: scalar {name} is {value}, committed "
+                f"{committed[name]} (tolerance {tolerance})"
+            )
+        values[name] = float(value)
+    return values
+
+
+def export_reference(
+    checkpoint: str,
+    phase3_result: Mapping[str, Any],
+    *,
+    cache_path: pathlib.Path | None,
+    embed_captions: Callable[[tuple[str, ...]], npt.NDArray[Any]] | None,
+) -> Reference:
+    """Exports the reference directions of one checkpoint (memo 3.1).
+
+    Route A loads the array `raw` of the Phase 3 caption cache when the file
+    exists and its SHA-256 equals CACHE_SHA256; the eight scalars must then
+    equal the committed ones within VERIFIED_TOLERANCE. Otherwise Route B
+    embeds the captions again with `embed_captions` and needs the scalars
+    within RECONSTRUCTED_TOLERANCE.
+
+    Args:
+        checkpoint: One of CHECKPOINTS.
+        phase3_result: Parsed `results/phase3/<checkpoint>.json`.
+        cache_path: The checkpoint's `cache/<checkpoint>/` CACHE_FILE, or
+            None.
+        embed_captions: Raw embeddings of texts in the given order, for
+            Route B, or None.
+
+    Returns:
+        The reference with its route.
+
+    Raises:
+        ValueError: The checkpoint is not one of the 18.
+        IntegrityError: A recomputed scalar differs from the committed value,
+            or neither route is possible.
+    """
+    if checkpoint not in CHECKPOINTS:
+        raise ValueError(f"Not a decision checkpoint: {checkpoint!r}")
+    committed = committed_scalars(phase3_result)
+    texts = caption_texts()
+    if cache_path is not None and cache_path.is_file():
+        digest = _sha256_file(cache_path)
+        if digest == CACHE_SHA256[checkpoint]:
+            with np.load(cache_path, allow_pickle=False) as data:
+                side = text_side(data["raw"])
+            scalars = _check_scalars(
+                checkpoint, side, committed, VERIFIED_TOLERANCE
+            )
+            return Reference(VERIFIED, digest, scalars, side.directions)
+    if embed_captions is None:
+        raise p4.IntegrityError(
+            f"{checkpoint}: no route; the pinned cache is absent or fails its "
+            "digest and no encoder was given"
+        )
+    side = text_side(embed_captions(texts))
+    scalars = _check_scalars(
+        checkpoint, side, committed, RECONSTRUCTED_TOLERANCE
+    )
+    return Reference(RECONSTRUCTED, None, scalars, side.directions)
+
+
+def _npy(array: _arrays.FloatArray) -> bytes:
+    buffer = io.BytesIO()
+    np.lib.format.write_array(buffer, np.asarray(array, dtype=np.float64))
+    return buffer.getvalue()
+
+
+def write_references(
+    directory: pathlib.Path, references: Mapping[str, Reference]
+) -> None:
+    """Writes `directions.npz` and its sidecar `directions.json`.
+
+    The arrays are float64 under `<checkpoint>/<name>`; the archive is
+    written with sorted members and a fixed timestamp, so equal references
+    give equal bytes. The sidecar records the route, the verified digest and
+    the eight scalars per checkpoint.
+
+    Args:
+        directory: Target directory, created when missing.
+        references: Reference per checkpoint.
+    """
+    directory.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(directory / REFERENCE_ARRAYS, "w") as archive:
+        for name in sorted(references):
+            for key in sorted(DIRECTIONS):
+                info = zipfile.ZipInfo(f"{name}/{key}.npy", _ZIP_DATE)
+                archive.writestr(info, _npy(references[name].directions[key]))
+    sidecar = {
+        "caption_order_sha256": CAPTION_ORDER_SHA256,
+        "directions": list(DIRECTIONS),
+        "checkpoints": {
+            name: {
+                "route": ref.route,
+                "cache_sha256": ref.cache_sha256,
+                "scalars": dict(ref.scalars),
+            }
+            for name, ref in references.items()
+        },
+    }
+    (directory / REFERENCE_SIDECAR).write_text(
+        _canonical(sidecar), encoding="utf-8", newline="\n"
+    )
+
+
+def load_references(directory: pathlib.Path) -> dict[str, Reference]:
+    """Loads the committed reference directions.
+
+    Args:
+        directory: The directory of write_references.
+
+    Returns:
+        Reference per checkpoint, in the order of CHECKPOINTS.
+
+    Raises:
+        IntegrityError: The sidecar names an unknown checkpoint, another
+            caption order, or a direction without a finite unit array.
+    """
+    sidecar = json.loads((directory / REFERENCE_SIDECAR).read_text("utf-8"))
+    if sidecar.get("caption_order_sha256") != CAPTION_ORDER_SHA256:
+        raise p4.IntegrityError(
+            "The references were built on another caption order"
+        )
+    entries = sidecar["checkpoints"]
+    unknown = sorted(set(entries) - set(CHECKPOINTS))
+    if unknown:
+        raise p4.IntegrityError(f"References of unknown checkpoints: {unknown}")
+    references = {}
+    with np.load(directory / REFERENCE_ARRAYS, allow_pickle=False) as data:
+        for name in (n for n in CHECKPOINTS if n in entries):
+            directions = {}
+            for key in DIRECTIONS:
+                member = f"{name}/{key}"
+                if member not in data.files:
+                    raise p4.IntegrityError(f"No reference array {member}")
+                vector = np.asarray(data[member], dtype=np.float64)
+                if not np.all(np.isfinite(vector)) or not math.isclose(
+                    float(np.linalg.norm(vector)), 1.0, abs_tol=1e-9
+                ):
+                    raise p4.IntegrityError(
+                        f"{member} is not a finite unit vector"
+                    )
+                directions[key] = vector
+            entry = entries[name]
+            references[name] = Reference(
+                route=entry["route"],
+                cache_sha256=entry["cache_sha256"],
+                scalars={key: float(entry["scalars"][key]) for key in SCALARS},
+                directions=directions,
+            )
+    return references
+
+
+def check_g3(
+    references: Mapping[str, Reference],
+    checkpoint: str,
+    recomputed: Mapping[str, npt.ArrayLike],
+) -> dict[str, Any]:
+    """Applies gate G3 to the directions recomputed at run time.
+
+    Args:
+        references: The committed references.
+        checkpoint: The checkpoint being run.
+        recomputed: Direction per name of DIRECTIONS, recomputed from the
+            caption embeddings of this run.
+
+    Returns:
+        The route of the checkpoint's reference and the cosine of every
+        recomputed direction with its reference.
+
+    Raises:
+        IntegrityError: A reference of the 18 checkpoints is missing, a
+            direction is missing, or a cosine is below G3_MIN_COSINE.
+    """
+    missing = [name for name in CHECKPOINTS if name not in references]
+    if missing:
+        raise p4.IntegrityError(
+            f"Gate G3: no committed reference for {missing}"
+        )
+    reference = references[checkpoint]
+    cosines = {}
+    for name in DIRECTIONS:
+        if name not in recomputed:
+            raise p4.IntegrityError(
+                f"Gate G3: {checkpoint} has no direction {name}"
+            )
+        vector = np.asarray(recomputed[name], dtype=np.float64)
+        ref = reference.directions[name]
+        cosine = float(
+            vector @ ref / (np.linalg.norm(vector) * np.linalg.norm(ref))
+        )
+        if not cosine >= G3_MIN_COSINE:
+            raise p4.IntegrityError(
+                f"Gate G3: {checkpoint} direction {name} has cosine {cosine} "
+                f"with its reference, below {G3_MIN_COSINE}"
+            )
+        cosines[name] = cosine
+    return {"route": reference.route, "cosines": cosines}
