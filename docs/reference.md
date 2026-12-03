@@ -708,7 +708,7 @@ Why the verdicts follow:
   both benchmarks, so the overall decision is kill. The failing test is T1:
   `rho_wc(p)` ranges from 0.239 to 0.318 on `coco-fresh` (median 0.263; only
   `siglip2-b16-webli` reaches 0.30) and from 0.124 to 0.200 on
-  `pixmo-points` (median 0.152). T2, T4 and T5 fail in no checkpoint on
+  `pixmo-points` (median 0.151). T2, T4 and T5 fail in no checkpoint on
   either benchmark; T3 fails in 2 on `pixmo-points` (`l14-openai`,
   `eva02-b16-merged2b`). Both random-intercept tests pass, but the rule
   requires the count condition as well. Under the rule, the CountBenchQA
@@ -716,11 +716,11 @@ Why the verdicts follow:
   ground-truth data.
 - One versus many is `partial`. On `coco-fresh` the boundary prediction met
   its gates (`dissociated`); the inversion sub-label is not established. On
-  `pixmo-points` the plural direction does not place two above one in
-  enough checkpoints ((b) or (c) fails in 10), so the label is
-  `inconclusive`. (o) holds in no checkpoint on either benchmark. Reported
-  with the label: the lower bound of A12(p) is above 0.5 in 3 checkpoints
-  on `coco-fresh` and in 0 on `pixmo-points`.
+  `pixmo-points` condition (b) or (c) fails in 10 checkpoints, so the count
+  condition is not met (8 of 18) and the label is `inconclusive`. (o) holds
+  in no checkpoint on either benchmark. Reported with the label: the lower
+  bound of A12(p) is above 0.5 in 3 checkpoints on `coco-fresh` and in 0 on
+  `pixmo-points`.
 - P3 fails (0 of 18), from T1 alone. As context, all 18 checkpoints have the
   same T1-and-T2 outcome for the three directions on each benchmark (the
   Phase 3 form of the rule). Under a kill it changes nothing.
