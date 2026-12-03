@@ -880,7 +880,8 @@ def select(
     `cell_floor(N)` abandons its category. Each image is obtained and
     checked once, when the walk first reaches it, and keeps that outcome.
     F4 reports the first Phase 3 benchmark, in ascending name order,
-    holding a near duplicate.
+    holding a near duplicate. A primary set that ends unavailable stops
+    the walk: gate G1 stops the run, so later sets are not walked.
 
     Args:
         candidates: Candidates per set name (a subset of `SET_ORDER`).
@@ -892,7 +893,8 @@ def select(
         expected_tables: Quota tables per set, where the memo has one.
 
     Returns:
-        The selection log, the manifests and the status of every set.
+        The selection log, the manifests and the status of every walked
+        set.
 
     Raises:
         IntegrityError: The inventory coverage or pre-eligibility differs
@@ -928,6 +930,8 @@ def select(
     for set_name, table in tables.items():
         manifests[set_name] = walker.walk(set_name, candidates[set_name], table)
         status[set_name] = json.loads(manifests[set_name])["status"]
+        if set_name in p4.PRIMARY_SETS and status[set_name] == "unavailable":
+            break
     log = "".join(line + "\n" for line in walker.lines)
     return Selection(log, manifests, status)
 

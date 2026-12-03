@@ -875,6 +875,44 @@ def test_fewer_than_ten_categories_gives_unavailable():
     assert len(manifest["quotas"]) == 9
 
 
+@pytest.mark.parametrize("primary", [p4.COCO_FRESH, p4.PIXMO_POINTS])
+def test_an_unavailable_primary_set_stops_the_walk(primary):
+    ids = _Ids()
+    candidates = {
+        p4.COCO_FRESH: _categories(p4.COCO_FRESH, _names("c"), ids),
+        p4.PIXMO_POINTS: _categories(p4.PIXMO_POINTS, _pixmo_names(), ids),
+        p4.COCO_PROMINENT: _categories(p4.COCO_PROMINENT, _names("p"), ids),
+        p4.PIXMO_MIXED: _categories(p4.PIXMO_MIXED, _pixmo_names(), ids),
+    }
+    first = _names("c")[0] if primary == p4.COCO_FRESH else "book"
+    lost = _key_sorted(candidates[primary], first, 10)[0].item.image_id
+    obtain = _Obtain({lost: bench.Obtained("decode_error")})
+    selection = _select(candidates, obtain)
+    walked = p4.SET_ORDER[: p4.SET_ORDER.index(primary) + 1]
+    assert list(selection.manifests) == list(walked)
+    assert selection.status == {
+        name: "unavailable" if name == primary else "available"
+        for name in walked
+    }
+    manifest = _manifest(selection, primary)
+    assert set(manifest) == {"set", "status", "quotas", "items"}
+    assert (manifest["set"], manifest["status"]) == (primary, "unavailable")
+    assert len(manifest["quotas"]) == 9
+    assert manifest["items"]
+    later = {
+        c.item.image_id
+        for name in p4.SET_ORDER
+        if name not in walked
+        for c in candidates[name]
+    }
+    assert not later & set(obtain.calls)
+    assert {line["set"] for line in _log(selection)} == set(walked)
+    replayed = bench.replay(
+        candidates, selection.log, _NO_REFS, **_expect(candidates)
+    )
+    assert replayed.manifests == selection.manifests
+
+
 def test_replay_reproduces_every_manifest_byte_for_byte():
     candidates, overrides, references, _ = _planted()
     selection = _select(candidates, _Obtain(overrides), references)
