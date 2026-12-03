@@ -535,7 +535,7 @@ def test_an_unavailable_candidate_shrinks_the_quota_uniformly():
     target = _category(p4.COCO_FRESH, "ccc", ids, sizes)
     rest = _categories(p4.COCO_FRESH, _names("d", 9), ids)
     lost = [c.item.image_id for c in _key_sorted(target, "ccc", 7)[2:5]]
-    failed = bench.Obtained("http_404", range_attempts=1)
+    failed = bench.Obtained("decode_error", range_attempts=1)
     obtain = _Obtain({image_id: failed for image_id in lost})
     selection = _select({p4.COCO_FRESH: target + rest}, obtain)
     manifest = _manifest(selection, p4.COCO_FRESH)
@@ -552,7 +552,7 @@ def test_an_unavailable_candidate_shrinks_the_quota_uniformly():
     ][:12]
     assert kept == expected
     for image_id in lost:
-        assert _outcome(selection, image_id) == "http_404"
+        assert _outcome(selection, image_id) == "decode_error"
 
 
 def test_an_image_past_the_stop_point_is_never_accepted():
@@ -872,6 +872,107 @@ def test_replay_fails_on_an_edited_log():
     for log in edits:
         with pytest.raises(p4.IntegrityError, match="replay"):
             bench.replay(candidates, log, references, **expect)
+
+
+_NO_FACTS = dict.fromkeys(
+    ("sha256", "size", "dhash", "mean_gradient", "jpeg_bpp")
+)
+
+
+def _tamper_targets(candidates):
+    coco = _key_sorted(candidates[p4.COCO_FRESH], "c02", 10)
+    pixmo = _key_sorted(candidates[p4.PIXMO_POINTS], "building", 10)
+    return {
+        "coco in manifest": coco[0].item.image_id,
+        "coco beyond quota": coco[15].item.image_id,
+        "pixmo in manifest": pixmo[1].item.image_id,
+    }
+
+
+@pytest.mark.parametrize(
+    ("target", "outcome"),
+    [
+        ("coco in manifest", "F3"),
+        ("coco in manifest", "F4:countbench"),
+        ("coco in manifest", "F5"),
+        ("coco in manifest", "F6"),
+        ("coco in manifest", "lost"),
+        ("coco in manifest", "http_404"),
+        ("coco in manifest", "timeout"),
+        ("coco in manifest", "available"),
+        ("coco beyond quota", "available"),
+        ("coco beyond quota", "F3"),
+        ("pixmo in manifest", "F3"),
+        ("pixmo in manifest", "F4:pixmo-test"),
+        ("pixmo in manifest", "F6"),
+        ("pixmo in manifest", "available"),
+        ("pixmo in manifest", "http_4o4"),
+    ],
+)
+def test_replay_refuses_an_outcome_without_byte_facts(target, outcome):
+    candidates, overrides, references, _ = _planted()
+    selection = _select(candidates, _Obtain(overrides), references)
+    image_id = _tamper_targets(candidates)[target]
+    assert _outcome(selection, image_id) == "available"
+    log = _edited(selection.log, image_id, outcome=outcome, **_NO_FACTS)
+    with pytest.raises(p4.IntegrityError, match="replay"):
+        bench.replay(candidates, log, references, **_expect(candidates))
+
+
+@pytest.mark.parametrize(
+    ("set_name", "outcome"),
+    [
+        (p4.COCO_FRESH, "decode_error"),
+        (p4.PIXMO_POINTS, "decode_error"),
+        (p4.PIXMO_POINTS, "http_404"),
+        (p4.PIXMO_POINTS, "timeout"),
+        (p4.PIXMO_POINTS, "too_large"),
+        (p4.PIXMO_POINTS, "redirect_limit"),
+        (p4.PIXMO_POINTS, "connection_error"),
+        (p4.PIXMO_POINTS, "hash_mismatch"),
+        (p4.PIXMO_POINTS, "blocked_address"),
+    ],
+)
+def test_replay_keeps_a_failure_without_byte_facts(set_name, outcome):
+    candidates, overrides, references, _ = _planted()
+    category = "c02" if set_name in p4.COCO_SETS else "building"
+    image_id = _key_sorted(candidates[set_name], category, 10)[3].item.image_id
+    if set_name in p4.COCO_SETS:
+        overrides[image_id] = bench.Obtained(outcome, range_attempts=1)
+    else:
+        attempt = p4.AliasAttempt(0, _sha("alias"), outcome, None, 0)
+        overrides[image_id] = bench.Obtained(outcome, attempts=(attempt,))
+    selection = _select(candidates, _Obtain(overrides), references)
+    assert _outcome(selection, image_id) == outcome
+    replayed = bench.replay(
+        candidates, selection.log, references, **_expect(candidates)
+    )
+    assert replayed.manifests == selection.manifests
+
+
+@pytest.mark.parametrize(
+    ("set_name", "outcome"),
+    [
+        (p4.COCO_FRESH, "F3"),
+        (p4.COCO_FRESH, "F4:countbench"),
+        (p4.COCO_FRESH, "F5"),
+        (p4.COCO_FRESH, "F6"),
+        (p4.COCO_FRESH, "available"),
+        (p4.COCO_FRESH, "http_404"),
+        (p4.COCO_FRESH, "timeout"),
+        (p4.PIXMO_POINTS, "F3"),
+        (p4.PIXMO_POINTS, "available"),
+        (p4.PIXMO_POINTS, "lost"),
+    ],
+)
+def test_select_refuses_an_outcome_without_byte_facts(set_name, outcome):
+    ids = _Ids()
+    names = _names("c") if set_name in p4.COCO_SETS else _pixmo_names()
+    candidates = _categories(set_name, names, ids)
+    image_id = _key_sorted(candidates, names[0], 10)[0].item.image_id
+    obtain = _Obtain({image_id: bench.Obtained(outcome)})
+    with pytest.raises(p4.IntegrityError, match="without byte facts"):
+        _select({set_name: candidates}, obtain)
 
 
 def test_drop_counts_count_distinct_images_per_rule():

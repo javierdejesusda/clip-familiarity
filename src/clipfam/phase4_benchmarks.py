@@ -32,6 +32,17 @@ _FLICKR_ID = re.compile(
 )
 _RULES = ("F3", "F4", "F5", "F6")
 _FACTS = ("sha256", "size", "dhash", "mean_gradient", "jpeg_bpp")
+_FETCH_FAILURES = frozenset(
+    {
+        "timeout",
+        "too_large",
+        "redirect_limit",
+        "connection_error",
+        "hash_mismatch",
+        "blocked_address",
+    }
+)
+_HTTP_FAILURE = re.compile(r"http_[0-9]{3}")
 
 
 def flickr_photo_id(url: str) -> int | None:
@@ -650,6 +661,27 @@ def _json_id(item: p4.Phase4Item) -> int | str:
     )
 
 
+def _is_failure(source: str, outcome: str) -> bool:
+    """Tells whether an outcome may stand without byte facts.
+
+    COCO range failures stop the fetch, so only a decode failure may; a
+    PixMo image may also fail its fetch (`phase4_registry.AliasFetch`).
+
+    Args:
+        source: 'coco' or 'pixmo'.
+        outcome: The outcome of obtaining the image.
+
+    Returns:
+        True for a failure found before F3 to F6 apply.
+    """
+    if outcome == "decode_error":
+        return True
+    return source == "pixmo" and (
+        outcome in _FETCH_FAILURES
+        or _HTTP_FAILURE.fullmatch(outcome) is not None
+    )
+
+
 def _check_finite(name: str, values: Mapping[str, object]) -> None:
     for key, value in values.items():
         if isinstance(value, float) and not math.isfinite(value):
@@ -684,6 +716,10 @@ class _Walker:
     def _check(self, source: str, obtained: Obtained) -> str:
         facts = obtained.facts
         if facts is None:
+            if not _is_failure(source, obtained.outcome):
+                raise p4.IntegrityError(
+                    f"{source}: outcome {obtained.outcome!r} without byte facts"
+                )
             return obtained.outcome
         _check_finite("image", dataclasses.asdict(facts))
         if facts.sha256 in self._known_bytes:
@@ -791,7 +827,10 @@ class _Walker:
                 obtained, _ = self.images[
                     (_source(item.benchmark), item.image_id)
                 ]
-                assert obtained.facts is not None
+                if obtained.facts is None:
+                    raise p4.IntegrityError(
+                        f"{item.key}: an accepted image has no byte facts"
+                    )
                 entry: dict[str, object] = {
                     "image_id": _json_id(item),
                     "category": item.category,
@@ -897,11 +936,15 @@ def _recorded(log: str) -> dict[tuple[str, str], Obtained]:
             )
             facts = None
             outcome = line["outcome"]
-            if "sha256" in line:
+            if any(key in line for key in _FACTS):
                 values = {key: line[key] for key in _FACTS}
                 values["dhash"] = int(values["dhash"], 16)
                 facts = ImageFacts(**values)
                 outcome = "ok"
+            elif not isinstance(outcome, str) or not _is_failure(
+                image[0], outcome
+            ):
+                raise ValueError(f"outcome {outcome!r} without byte facts")
             recorded[image] = Obtained(
                 outcome, facts, attempts, line.get("range_attempts")
             )
