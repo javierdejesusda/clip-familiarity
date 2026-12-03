@@ -1,0 +1,738 @@
+{
+ "above_chance": {
+  "coco-fresh": 3,
+  "pixmo-points": 0
+ },
+ "conditions": [
+  {
+   "detail": "1 of 18 checkpoints pass across 1 of 7 lineages (minimum 12 checkpoints, 5 lineages). Failing: 17 (b32-openai, b16-openai, l14-openai, b32-laion400m-e32, b32-400m-3b, b32-400m-13b, b32-400m-34b, b16-laion400m-e32, l14-laion400m-e32, siglip-b16-webli, siglip2-l16-256-webli, metaclip-b16-fullcc, metaclip-l14-fullcc, dfn-b16-dfn2b, dfn-l14-dfn2b, eva02-b16-merged2b, eva02-l14-merged2b).",
+   "gate": "P1",
+   "name": "P1_coco-fresh_count",
+   "passed": false
+  },
+  {
+   "detail": "random-intercept test of rho_wc(p) - max(null q95): mu = 0.0544 (se 0.0042, 18 checkpoints, 7 lineages, df 6), one-sided p for mu > 0 = 6.41e-06 (must be below 0.025).",
+   "gate": "P1",
+   "name": "P1_coco-fresh",
+   "passed": true
+  },
+  {
+   "detail": "0 of 18 checkpoints pass across 0 of 7 lineages (minimum 12 checkpoints, 5 lineages). Failing: 18 (b32-openai, b16-openai, l14-openai, b32-laion400m-e32, b32-400m-3b, b32-400m-13b, b32-400m-34b, b16-laion400m-e32, l14-laion400m-e32, siglip-b16-webli, siglip2-b16-webli, siglip2-l16-256-webli, metaclip-b16-fullcc, metaclip-l14-fullcc, dfn-b16-dfn2b, dfn-l14-dfn2b, eva02-b16-merged2b, eva02-l14-merged2b).",
+   "gate": "P1",
+   "name": "P1_pixmo-points_count",
+   "passed": false
+  },
+  {
+   "detail": "random-intercept test of rho_wc(p) - max(null q95): mu = 0.0272 (se 0.0029, 18 checkpoints, 7 lineages, df 6), one-sided p for mu > 0 = 4.29e-05 (must be below 0.025).",
+   "gate": "P1",
+   "name": "P1_pixmo-points",
+   "passed": true
+  },
+  {
+   "detail": "16 of 18 checkpoints pass across 7 of 7 lineages (minimum 12 checkpoints, 5 lineages). Failing: 2 (b32-openai, l14-openai).",
+   "gate": "P2",
+   "name": "P2_coco-fresh_count",
+   "passed": true
+  },
+  {
+   "detail": "random-intercept test of 0.55 - A12(p): mu = 0.0524 (se 0.0072, 18 checkpoints, 7 lineages, df 6), one-sided p for mu > 0 = 0.000175 (must be below 0.025).",
+   "gate": "P2",
+   "name": "P2_coco-fresh_margin",
+   "passed": true
+  },
+  {
+   "detail": "random-intercept test of A12(p_pl) - 0.5: mu = 0.1194 (se 0.0076, 18 checkpoints, 7 lineages, df 6), one-sided p for mu > 0 = 2.03e-06 (must be below 0.025).",
+   "gate": "P2",
+   "name": "P2_coco-fresh_plural",
+   "passed": true
+  },
+  {
+   "detail": "random-intercept test of D = A12(p_pl) - A12(p): mu = 0.1220 (se 0.0129, 18 checkpoints, 7 lineages, df 6), one-sided p for mu > 0 = 3.99e-05 (must be below 0.025).",
+   "gate": "P2",
+   "name": "P2_coco-fresh_d",
+   "passed": true
+  },
+  {
+   "detail": "3 of 18 checkpoints pass (minimum 12). Failing: 15 (b32-openai, b16-openai, l14-openai, b32-laion400m-e32, b32-400m-3b, b32-400m-13b, b32-400m-34b, b16-laion400m-e32, l14-laion400m-e32, siglip-b16-webli, metaclip-b16-fullcc, dfn-b16-dfn2b, dfn-l14-dfn2b, eva02-b16-merged2b, eva02-l14-merged2b).",
+   "gate": "P2 inverted",
+   "name": "P2_coco-fresh_inverted_count",
+   "passed": false
+  },
+  {
+   "detail": "random-intercept test of A12(p) - 0.5: mu = -0.0024 (se 0.0072, 18 checkpoints, 7 lineages, df 6), one-sided p for mu < 0 = 0.377 (must be below 0.05).",
+   "gate": "P2 inverted",
+   "name": "P2_coco-fresh_inverted",
+   "passed": false
+  },
+  {
+   "detail": "8 of 18 checkpoints pass across 5 of 7 lineages (minimum 12 checkpoints, 5 lineages). Failing: 10 (b32-openai, b16-openai, l14-openai, b32-laion400m-e32, b32-400m-3b, b32-400m-13b, b32-400m-34b, b16-laion400m-e32, l14-laion400m-e32, metaclip-b16-fullcc).",
+   "gate": "P2",
+   "name": "P2_pixmo-points_count",
+   "passed": false
+  },
+  {
+   "detail": "random-intercept test of 0.55 - A12(p): mu = 0.0585 (se 0.0045, 18 checkpoints, 7 lineages, df 6), one-sided p for mu > 0 = 6.19e-06 (must be below 0.025).",
+   "gate": "P2",
+   "name": "P2_pixmo-points_margin",
+   "passed": true
+  },
+  {
+   "detail": "random-intercept test of A12(p_pl) - 0.5: mu = 0.0416 (se 0.0061, 18 checkpoints, 7 lineages, df 6), one-sided p for mu > 0 = 0.00025 (must be below 0.025).",
+   "gate": "P2",
+   "name": "P2_pixmo-points_plural",
+   "passed": true
+  },
+  {
+   "detail": "random-intercept test of D = A12(p_pl) - A12(p): mu = 0.0503 (se 0.0086, 18 checkpoints, 7 lineages, df 6), one-sided p for mu > 0 = 0.000541 (must be below 0.025).",
+   "gate": "P2",
+   "name": "P2_pixmo-points_d",
+   "passed": true
+  },
+  {
+   "detail": "0 of 18 checkpoints pass (minimum 12). Failing: 18 (b32-openai, b16-openai, l14-openai, b32-laion400m-e32, b32-400m-3b, b32-400m-13b, b32-400m-34b, b16-laion400m-e32, l14-laion400m-e32, siglip-b16-webli, siglip2-b16-webli, siglip2-l16-256-webli, metaclip-b16-fullcc, metaclip-l14-fullcc, dfn-b16-dfn2b, dfn-l14-dfn2b, eva02-b16-merged2b, eva02-l14-merged2b).",
+   "gate": "P3",
+   "name": "P3",
+   "passed": false
+  }
+ ],
+ "decision": "kill",
+ "failed": [
+  "P1_coco-fresh_count",
+  "P1_pixmo-points_count",
+  "P2_coco-fresh_inverted_count",
+  "P2_coco-fresh_inverted",
+  "P2_pixmo-points_count",
+  "P3"
+ ],
+ "failures": {
+  "b16-laion400m-e32": [
+   "coco-fresh T1: rho_wc = 0.2517 (must be at least 0.30).",
+   "pixmo-points T1: rho_wc = 0.1511 (must be at least 0.30).",
+   "pixmo-points P2 (b): lower bound of A12(p_pl) = 0.4882 (must be above 0.5).",
+   "pixmo-points P2 (c): lower bound of D = -0.0175 (must be above 0).",
+   "coco-fresh P3 w T1: rho_wc = 0.2517 (must be at least 0.30).",
+   "coco-fresh P3 w_AA T1: rho_wc = 0.2565 (must be at least 0.30).",
+   "coco-fresh P3 w_BB T1: rho_wc = 0.2445 (must be at least 0.30).",
+   "pixmo-points P3 w T1: rho_wc = 0.1511 (must be at least 0.30).",
+   "pixmo-points P3 w_AA T1: rho_wc = 0.1516 (must be at least 0.30).",
+   "pixmo-points P3 w_BB T1: rho_wc = 0.1478 (must be at least 0.30)."
+  ],
+  "b16-openai": [
+   "coco-fresh T1: rho_wc = 0.2692 (must be at least 0.30).",
+   "pixmo-points T1: rho_wc = 0.1268 (must be at least 0.30).",
+   "pixmo-points P2 (c): lower bound of D = -0.0074 (must be above 0).",
+   "coco-fresh P3 w T1: rho_wc = 0.2692 (must be at least 0.30).",
+   "coco-fresh P3 w_AA T1: rho_wc = 0.2713 (must be at least 0.30).",
+   "coco-fresh P3 w_BB T1: rho_wc = 0.2623 (must be at least 0.30).",
+   "pixmo-points P3 w T1: rho_wc = 0.1268 (must be at least 0.30).",
+   "pixmo-points P3 w_AA T1: rho_wc = 0.1233 (must be at least 0.30).",
+   "pixmo-points P3 w_BB T1: rho_wc = 0.1257 (must be at least 0.30)."
+  ],
+  "b32-400m-13b": [
+   "coco-fresh T1: rho_wc = 0.2619 (must be at least 0.30).",
+   "pixmo-points T1: rho_wc = 0.1618 (must be at least 0.30).",
+   "pixmo-points P2 (b): lower bound of A12(p_pl) = 0.4858 (must be above 0.5).",
+   "pixmo-points P2 (c): lower bound of D = -0.0302 (must be above 0).",
+   "coco-fresh P3 w T1: rho_wc = 0.2619 (must be at least 0.30).",
+   "coco-fresh P3 w_AA T1: rho_wc = 0.2618 (must be at least 0.30).",
+   "coco-fresh P3 w_BB T1: rho_wc = 0.2586 (must be at least 0.30).",
+   "pixmo-points P3 w T1: rho_wc = 0.1618 (must be at least 0.30).",
+   "pixmo-points P3 w_AA T1: rho_wc = 0.1618 (must be at least 0.30).",
+   "pixmo-points P3 w_BB T1: rho_wc = 0.1593 (must be at least 0.30)."
+  ],
+  "b32-400m-34b": [
+   "coco-fresh T1: rho_wc = 0.2394 (must be at least 0.30).",
+   "pixmo-points T1: rho_wc = 0.1561 (must be at least 0.30).",
+   "pixmo-points P2 (c): lower bound of D = -0.0118 (must be above 0).",
+   "coco-fresh P3 w T1: rho_wc = 0.2394 (must be at least 0.30).",
+   "coco-fresh P3 w_AA T1: rho_wc = 0.2378 (must be at least 0.30).",
+   "coco-fresh P3 w_BB T1: rho_wc = 0.2385 (must be at least 0.30).",
+   "pixmo-points P3 w T1: rho_wc = 0.1561 (must be at least 0.30).",
+   "pixmo-points P3 w_AA T1: rho_wc = 0.1602 (must be at least 0.30).",
+   "pixmo-points P3 w_BB T1: rho_wc = 0.1545 (must be at least 0.30)."
+  ],
+  "b32-400m-3b": [
+   "coco-fresh T1: rho_wc = 0.2401 (must be at least 0.30).",
+   "pixmo-points T1: rho_wc = 0.1504 (must be at least 0.30).",
+   "pixmo-points P2 (b): lower bound of A12(p_pl) = 0.4753 (must be above 0.5).",
+   "pixmo-points P2 (c): lower bound of D = -0.0457 (must be above 0).",
+   "coco-fresh P3 w T1: rho_wc = 0.2401 (must be at least 0.30).",
+   "coco-fresh P3 w_AA T1: rho_wc = 0.2374 (must be at least 0.30).",
+   "coco-fresh P3 w_BB T1: rho_wc = 0.2385 (must be at least 0.30).",
+   "pixmo-points P3 w T1: rho_wc = 0.1504 (must be at least 0.30).",
+   "pixmo-points P3 w_AA T1: rho_wc = 0.1544 (must be at least 0.30).",
+   "pixmo-points P3 w_BB T1: rho_wc = 0.1490 (must be at least 0.30)."
+  ],
+  "b32-laion400m-e32": [
+   "coco-fresh T1: rho_wc = 0.2704 (must be at least 0.30).",
+   "pixmo-points T1: rho_wc = 0.1413 (must be at least 0.30).",
+   "pixmo-points P2 (b): lower bound of A12(p_pl) = 0.4792 (must be above 0.5).",
+   "pixmo-points P2 (c): lower bound of D = -0.0381 (must be above 0).",
+   "coco-fresh P3 w T1: rho_wc = 0.2704 (must be at least 0.30).",
+   "coco-fresh P3 w_AA T1: rho_wc = 0.2683 (must be at least 0.30).",
+   "coco-fresh P3 w_BB T1: rho_wc = 0.2699 (must be at least 0.30).",
+   "pixmo-points P3 w T1: rho_wc = 0.1413 (must be at least 0.30).",
+   "pixmo-points P3 w_AA T1: rho_wc = 0.1339 (must be at least 0.30).",
+   "pixmo-points P3 w_BB T1: rho_wc = 0.1489 (must be at least 0.30)."
+  ],
+  "b32-openai": [
+   "coco-fresh T1: rho_wc = 0.2616 (must be at least 0.30).",
+   "pixmo-points T1: rho_wc = 0.1593 (must be at least 0.30).",
+   "coco-fresh P2 (a): upper bound of A12(p) = 0.5627 (must be below 0.55).",
+   "pixmo-points P2 (c): lower bound of D = -0.0022 (must be above 0).",
+   "coco-fresh P3 w T1: rho_wc = 0.2616 (must be at least 0.30).",
+   "coco-fresh P3 w_AA T1: rho_wc = 0.2589 (must be at least 0.30).",
+   "coco-fresh P3 w_BB T1: rho_wc = 0.2585 (must be at least 0.30).",
+   "pixmo-points P3 w T1: rho_wc = 0.1593 (must be at least 0.30).",
+   "pixmo-points P3 w_AA T1: rho_wc = 0.1488 (must be at least 0.30).",
+   "pixmo-points P3 w_BB T1: rho_wc = 0.1620 (must be at least 0.30)."
+  ],
+  "dfn-b16-dfn2b": [
+   "coco-fresh T1: rho_wc = 0.2621 (must be at least 0.30).",
+   "pixmo-points T1: rho_wc = 0.2000 (must be at least 0.30).",
+   "coco-fresh P3 w T1: rho_wc = 0.2621 (must be at least 0.30).",
+   "coco-fresh P3 w_AA T1: rho_wc = 0.2650 (must be at least 0.30).",
+   "coco-fresh P3 w_BB T1: rho_wc = 0.2586 (must be at least 0.30).",
+   "pixmo-points P3 w T1: rho_wc = 0.2000 (must be at least 0.30).",
+   "pixmo-points P3 w_AA T1: rho_wc = 0.2011 (must be at least 0.30).",
+   "pixmo-points P3 w_BB T1: rho_wc = 0.1963 (must be at least 0.30)."
+  ],
+  "dfn-l14-dfn2b": [
+   "coco-fresh T1: rho_wc = 0.2627 (must be at least 0.30).",
+   "pixmo-points T1: rho_wc = 0.1776 (must be at least 0.30).",
+   "coco-fresh P3 w T1: rho_wc = 0.2627 (must be at least 0.30).",
+   "coco-fresh P3 w_AA T1: rho_wc = 0.2617 (must be at least 0.30).",
+   "coco-fresh P3 w_BB T1: rho_wc = 0.2617 (must be at least 0.30).",
+   "pixmo-points P3 w T1: rho_wc = 0.1776 (must be at least 0.30).",
+   "pixmo-points P3 w_AA T1: rho_wc = 0.1660 (must be at least 0.30).",
+   "pixmo-points P3 w_BB T1: rho_wc = 0.1860 (must be at least 0.30)."
+  ],
+  "eva02-b16-merged2b": [
+   "coco-fresh T1: rho_wc = 0.2535 (must be at least 0.30).",
+   "pixmo-points T1: rho_wc = 0.1473 (must be at least 0.30).",
+   "pixmo-points T3: lower bound of A_adj = 0.4985 (must be above 0.5).",
+   "coco-fresh P3 w T1: rho_wc = 0.2535 (must be at least 0.30).",
+   "coco-fresh P3 w_AA T1: rho_wc = 0.2553 (must be at least 0.30).",
+   "coco-fresh P3 w_BB T1: rho_wc = 0.2486 (must be at least 0.30).",
+   "pixmo-points P3 w T1: rho_wc = 0.1473 (must be at least 0.30).",
+   "pixmo-points P3 w_AA T1: rho_wc = 0.1429 (must be at least 0.30).",
+   "pixmo-points P3 w_BB T1: rho_wc = 0.1497 (must be at least 0.30)."
+  ],
+  "eva02-l14-merged2b": [
+   "coco-fresh T1: rho_wc = 0.2692 (must be at least 0.30).",
+   "pixmo-points T1: rho_wc = 0.1606 (must be at least 0.30).",
+   "coco-fresh P3 w T1: rho_wc = 0.2692 (must be at least 0.30).",
+   "coco-fresh P3 w_AA T1: rho_wc = 0.2701 (must be at least 0.30).",
+   "coco-fresh P3 w_BB T1: rho_wc = 0.2666 (must be at least 0.30).",
+   "pixmo-points P3 w T1: rho_wc = 0.1606 (must be at least 0.30).",
+   "pixmo-points P3 w_AA T1: rho_wc = 0.1528 (must be at least 0.30).",
+   "pixmo-points P3 w_BB T1: rho_wc = 0.1674 (must be at least 0.30)."
+  ],
+  "l14-laion400m-e32": [
+   "coco-fresh T1: rho_wc = 0.2681 (must be at least 0.30).",
+   "pixmo-points T1: rho_wc = 0.1507 (must be at least 0.30).",
+   "pixmo-points P2 (b): lower bound of A12(p_pl) = 0.4872 (must be above 0.5).",
+   "pixmo-points P2 (c): lower bound of D = -0.0373 (must be above 0).",
+   "coco-fresh P3 w T1: rho_wc = 0.2681 (must be at least 0.30).",
+   "coco-fresh P3 w_AA T1: rho_wc = 0.2729 (must be at least 0.30).",
+   "coco-fresh P3 w_BB T1: rho_wc = 0.2621 (must be at least 0.30).",
+   "pixmo-points P3 w T1: rho_wc = 0.1507 (must be at least 0.30).",
+   "pixmo-points P3 w_AA T1: rho_wc = 0.1498 (must be at least 0.30).",
+   "pixmo-points P3 w_BB T1: rho_wc = 0.1498 (must be at least 0.30)."
+  ],
+  "l14-openai": [
+   "coco-fresh T1: rho_wc = 0.2438 (must be at least 0.30).",
+   "pixmo-points T1: rho_wc = 0.1244 (must be at least 0.30).",
+   "pixmo-points T3: lower bound of A_adj = 0.4983 (must be above 0.5).",
+   "coco-fresh P2 (a): upper bound of A12(p) = 0.5523 (must be below 0.55).",
+   "pixmo-points P2 (b): lower bound of A12(p_pl) = 0.4931 (must be above 0.5).",
+   "coco-fresh P3 w T1: rho_wc = 0.2438 (must be at least 0.30).",
+   "coco-fresh P3 w_AA T1: rho_wc = 0.2353 (must be at least 0.30).",
+   "coco-fresh P3 w_BB T1: rho_wc = 0.2453 (must be at least 0.30).",
+   "pixmo-points P3 w T1: rho_wc = 0.1244 (must be at least 0.30).",
+   "pixmo-points P3 w_AA T1: rho_wc = 0.1140 (must be at least 0.30).",
+   "pixmo-points P3 w_BB T1: rho_wc = 0.1312 (must be at least 0.30)."
+  ],
+  "metaclip-b16-fullcc": [
+   "coco-fresh T1: rho_wc = 0.2776 (must be at least 0.30).",
+   "pixmo-points T1: rho_wc = 0.1491 (must be at least 0.30).",
+   "pixmo-points P2 (b): lower bound of A12(p_pl) = 0.4885 (must be above 0.5).",
+   "coco-fresh P3 w T1: rho_wc = 0.2776 (must be at least 0.30).",
+   "coco-fresh P3 w_AA T1: rho_wc = 0.2756 (must be at least 0.30).",
+   "coco-fresh P3 w_BB T1: rho_wc = 0.2789 (must be at least 0.30).",
+   "pixmo-points P3 w T1: rho_wc = 0.1491 (must be at least 0.30).",
+   "pixmo-points P3 w_AA T1: rho_wc = 0.1371 (must be at least 0.30).",
+   "pixmo-points P3 w_BB T1: rho_wc = 0.1604 (must be at least 0.30)."
+  ],
+  "metaclip-l14-fullcc": [
+   "coco-fresh T1: rho_wc = 0.2633 (must be at least 0.30).",
+   "pixmo-points T1: rho_wc = 0.1517 (must be at least 0.30).",
+   "coco-fresh P3 w T1: rho_wc = 0.2633 (must be at least 0.30).",
+   "coco-fresh P3 w_AA T1: rho_wc = 0.2592 (must be at least 0.30).",
+   "coco-fresh P3 w_BB T1: rho_wc = 0.2672 (must be at least 0.30).",
+   "pixmo-points P3 w T1: rho_wc = 0.1517 (must be at least 0.30).",
+   "pixmo-points P3 w_AA T1: rho_wc = 0.1329 (must be at least 0.30).",
+   "pixmo-points P3 w_BB T1: rho_wc = 0.1640 (must be at least 0.30)."
+  ],
+  "siglip-b16-webli": [
+   "coco-fresh T1: rho_wc = 0.2844 (must be at least 0.30).",
+   "pixmo-points T1: rho_wc = 0.1358 (must be at least 0.30).",
+   "coco-fresh P3 w T1: rho_wc = 0.2844 (must be at least 0.30).",
+   "coco-fresh P3 w_AA T1: rho_wc = 0.2841 (must be at least 0.30).",
+   "coco-fresh P3 w_BB T1: rho_wc = 0.2825 (must be at least 0.30).",
+   "pixmo-points P3 w T1: rho_wc = 0.1358 (must be at least 0.30).",
+   "pixmo-points P3 w_AA T1: rho_wc = 0.1298 (must be at least 0.30).",
+   "pixmo-points P3 w_BB T1: rho_wc = 0.1418 (must be at least 0.30)."
+  ],
+  "siglip2-b16-webli": [
+   "pixmo-points T1: rho_wc = 0.1953 (must be at least 0.30).",
+   "pixmo-points P3 w T1: rho_wc = 0.1953 (must be at least 0.30).",
+   "pixmo-points P3 w_AA T1: rho_wc = 0.1837 (must be at least 0.30).",
+   "pixmo-points P3 w_BB T1: rho_wc = 0.2021 (must be at least 0.30)."
+  ],
+  "siglip2-l16-256-webli": [
+   "coco-fresh T1: rho_wc = 0.2945 (must be at least 0.30).",
+   "pixmo-points T1: rho_wc = 0.1717 (must be at least 0.30).",
+   "coco-fresh P3 w T1: rho_wc = 0.2945 (must be at least 0.30).",
+   "coco-fresh P3 w_AA T1: rho_wc = 0.2890 (must be at least 0.30).",
+   "coco-fresh P3 w_BB T1: rho_wc = 0.2942 (must be at least 0.30).",
+   "pixmo-points P3 w T1: rho_wc = 0.1717 (must be at least 0.30).",
+   "pixmo-points P3 w_AA T1: rho_wc = 0.1689 (must be at least 0.30).",
+   "pixmo-points P3 w_BB T1: rho_wc = 0.1741 (must be at least 0.30)."
+  ]
+ },
+ "formal_claims": {
+  "FC1": false,
+  "FC2": false
+ },
+ "labels": {
+  "coco-fresh": "dissociated",
+  "pixmo-points": "inconclusive"
+ },
+ "models": {
+  "b16-laion400m-e32": {
+   "P1_coco-fresh": false,
+   "P1_pixmo-points": false,
+   "P2_coco-fresh": true,
+   "P2_pixmo-points": false,
+   "P3": false
+  },
+  "b16-openai": {
+   "P1_coco-fresh": false,
+   "P1_pixmo-points": false,
+   "P2_coco-fresh": true,
+   "P2_pixmo-points": false,
+   "P3": false
+  },
+  "b32-400m-13b": {
+   "P1_coco-fresh": false,
+   "P1_pixmo-points": false,
+   "P2_coco-fresh": true,
+   "P2_pixmo-points": false,
+   "P3": false
+  },
+  "b32-400m-34b": {
+   "P1_coco-fresh": false,
+   "P1_pixmo-points": false,
+   "P2_coco-fresh": true,
+   "P2_pixmo-points": false,
+   "P3": false
+  },
+  "b32-400m-3b": {
+   "P1_coco-fresh": false,
+   "P1_pixmo-points": false,
+   "P2_coco-fresh": true,
+   "P2_pixmo-points": false,
+   "P3": false
+  },
+  "b32-laion400m-e32": {
+   "P1_coco-fresh": false,
+   "P1_pixmo-points": false,
+   "P2_coco-fresh": true,
+   "P2_pixmo-points": false,
+   "P3": false
+  },
+  "b32-openai": {
+   "P1_coco-fresh": false,
+   "P1_pixmo-points": false,
+   "P2_coco-fresh": false,
+   "P2_pixmo-points": false,
+   "P3": false
+  },
+  "dfn-b16-dfn2b": {
+   "P1_coco-fresh": false,
+   "P1_pixmo-points": false,
+   "P2_coco-fresh": true,
+   "P2_pixmo-points": true,
+   "P3": false
+  },
+  "dfn-l14-dfn2b": {
+   "P1_coco-fresh": false,
+   "P1_pixmo-points": false,
+   "P2_coco-fresh": true,
+   "P2_pixmo-points": true,
+   "P3": false
+  },
+  "eva02-b16-merged2b": {
+   "P1_coco-fresh": false,
+   "P1_pixmo-points": false,
+   "P2_coco-fresh": true,
+   "P2_pixmo-points": true,
+   "P3": false
+  },
+  "eva02-l14-merged2b": {
+   "P1_coco-fresh": false,
+   "P1_pixmo-points": false,
+   "P2_coco-fresh": true,
+   "P2_pixmo-points": true,
+   "P3": false
+  },
+  "l14-laion400m-e32": {
+   "P1_coco-fresh": false,
+   "P1_pixmo-points": false,
+   "P2_coco-fresh": true,
+   "P2_pixmo-points": false,
+   "P3": false
+  },
+  "l14-openai": {
+   "P1_coco-fresh": false,
+   "P1_pixmo-points": false,
+   "P2_coco-fresh": false,
+   "P2_pixmo-points": false,
+   "P3": false
+  },
+  "metaclip-b16-fullcc": {
+   "P1_coco-fresh": false,
+   "P1_pixmo-points": false,
+   "P2_coco-fresh": true,
+   "P2_pixmo-points": false,
+   "P3": false
+  },
+  "metaclip-l14-fullcc": {
+   "P1_coco-fresh": false,
+   "P1_pixmo-points": false,
+   "P2_coco-fresh": true,
+   "P2_pixmo-points": true,
+   "P3": false
+  },
+  "siglip-b16-webli": {
+   "P1_coco-fresh": false,
+   "P1_pixmo-points": false,
+   "P2_coco-fresh": true,
+   "P2_pixmo-points": true,
+   "P3": false
+  },
+  "siglip2-b16-webli": {
+   "P1_coco-fresh": true,
+   "P1_pixmo-points": false,
+   "P2_coco-fresh": true,
+   "P2_pixmo-points": true,
+   "P3": false
+  },
+  "siglip2-l16-256-webli": {
+   "P1_coco-fresh": false,
+   "P1_pixmo-points": false,
+   "P2_coco-fresh": true,
+   "P2_pixmo-points": true,
+   "P3": false
+  }
+ },
+ "one_vs_many": "partial",
+ "orders_one": {
+  "coco-fresh": 0,
+  "pixmo-points": 0
+ },
+ "p3_same_outcome": 18,
+ "random_intercepts": {
+  "P1_coco-fresh": {
+   "alternative": "greater",
+   "converged": true,
+   "df": 6,
+   "message": "CONVERGENCE: RELATIVE REDUCTION OF F <= FACTR*EPSMCH",
+   "mu": 0.05444131311081321,
+   "n_lineages": 7,
+   "n_models": 18,
+   "p": 6.4082109088060044e-06,
+   "se": 0.004190963868258005,
+   "t": 12.990165227418677,
+   "var_lineage": 0.00010116232331878737,
+   "var_residual": 4.530195810325209e-05
+  },
+  "P1_pixmo-points": {
+   "alternative": "greater",
+   "converged": true,
+   "df": 6,
+   "message": "CONVERGENCE: NORM OF PROJECTED GRADIENT <= PGTOL",
+   "mu": 0.027219965954351184,
+   "n_lineages": 7,
+   "n_models": 18,
+   "p": 4.2885315578838405e-05,
+   "se": 0.0029167273666024416,
+   "t": 9.332365536124291,
+   "var_lineage": 3.205784107745343e-05,
+   "var_residual": 6.089409703675804e-05
+  },
+  "P2_coco-fresh_d": {
+   "alternative": "greater",
+   "converged": true,
+   "df": 6,
+   "message": "CONVERGENCE: RELATIVE REDUCTION OF F <= FACTR*EPSMCH",
+   "mu": 0.12201082286854051,
+   "n_lineages": 7,
+   "n_models": 18,
+   "p": 3.9870285057764065e-05,
+   "se": 0.012906787426564445,
+   "t": 9.453229439373947,
+   "var_lineage": 0.0010842386637460258,
+   "var_residual": 0.0001662731381601941
+  },
+  "P2_coco-fresh_inverted": {
+   "alternative": "less",
+   "converged": true,
+   "df": 6,
+   "message": "CONVERGENCE: RELATIVE REDUCTION OF F <= FACTR*EPSMCH",
+   "mu": -0.0023702036913724237,
+   "n_lineages": 7,
+   "n_models": 18,
+   "p": 0.3770446293256391,
+   "se": 0.007227270984697135,
+   "t": -0.3279527910868488,
+   "var_lineage": 0.0003254081802886395,
+   "var_residual": 8.242520201502049e-05
+  },
+  "P2_coco-fresh_margin": {
+   "alternative": "greater",
+   "converged": true,
+   "df": 6,
+   "message": "CONVERGENCE: RELATIVE REDUCTION OF F <= FACTR*EPSMCH",
+   "mu": 0.05237020382828879,
+   "n_lineages": 7,
+   "n_models": 18,
+   "p": 0.0001754271813401301,
+   "se": 0.007227272955019346,
+   "t": 7.246191496326101,
+   "var_lineage": 0.0003254083711052144,
+   "var_residual": 8.24252188624447e-05
+  },
+  "P2_coco-fresh_plural": {
+   "alternative": "greater",
+   "converged": true,
+   "df": 6,
+   "message": "CONVERGENCE: NORM OF PROJECTED GRADIENT <= PGTOL",
+   "mu": 0.1194173002296694,
+   "n_lineages": 7,
+   "n_models": 18,
+   "p": 2.0290968403339124e-06,
+   "se": 0.007552300856972426,
+   "t": 15.812042249273095,
+   "var_lineage": 0.00036660223280350477,
+   "var_residual": 6.65067844677217e-05
+  },
+  "P2_pixmo-points_d": {
+   "alternative": "greater",
+   "converged": true,
+   "df": 6,
+   "message": "CONVERGENCE: RELATIVE REDUCTION OF F <= FACTR*EPSMCH",
+   "mu": 0.050289810191544555,
+   "n_lineages": 7,
+   "n_models": 18,
+   "p": 0.0005412977537511364,
+   "se": 0.008568652623111265,
+   "t": 5.869045275088348,
+   "var_lineage": 0.0004452774612170585,
+   "var_residual": 0.00014144691795022973
+  },
+  "P2_pixmo-points_margin": {
+   "alternative": "greater",
+   "converged": true,
+   "df": 6,
+   "message": "CONVERGENCE: RELATIVE REDUCTION OF F <= FACTR*EPSMCH",
+   "mu": 0.05851107621575126,
+   "n_lineages": 7,
+   "n_models": 18,
+   "p": 6.192775431482199e-06,
+   "se": 0.004477874069371756,
+   "t": 13.066708734835041,
+   "var_lineage": 9.760678760305279e-05,
+   "var_residual": 9.140716980351718e-05
+  },
+  "P2_pixmo-points_plural": {
+   "alternative": "greater",
+   "converged": true,
+   "df": 6,
+   "message": "CONVERGENCE: NORM OF PROJECTED GRADIENT <= PGTOL",
+   "mu": 0.04162477899065026,
+   "n_lineages": 7,
+   "n_models": 18,
+   "p": 0.0002500498465294507,
+   "se": 0.006132031949798299,
+   "t": 6.788089059454334,
+   "var_lineage": 0.00023251447527313505,
+   "var_residual": 6.299340076617486e-05
+  }
+ },
+ "reasons": [
+  "P1_coco-fresh_count: 1 of 18 checkpoints pass across 1 of 7 lineages (minimum 12 checkpoints, 5 lineages). Failing: 17 (b32-openai, b16-openai, l14-openai, b32-laion400m-e32, b32-400m-3b, b32-400m-13b, b32-400m-34b, b16-laion400m-e32, l14-laion400m-e32, siglip-b16-webli, siglip2-l16-256-webli, metaclip-b16-fullcc, metaclip-l14-fullcc, dfn-b16-dfn2b, dfn-l14-dfn2b, eva02-b16-merged2b, eva02-l14-merged2b).",
+  "P1_pixmo-points_count: 0 of 18 checkpoints pass across 0 of 7 lineages (minimum 12 checkpoints, 5 lineages). Failing: 18 (b32-openai, b16-openai, l14-openai, b32-laion400m-e32, b32-400m-3b, b32-400m-13b, b32-400m-34b, b16-laion400m-e32, l14-laion400m-e32, siglip-b16-webli, siglip2-b16-webli, siglip2-l16-256-webli, metaclip-b16-fullcc, metaclip-l14-fullcc, dfn-b16-dfn2b, dfn-l14-dfn2b, eva02-b16-merged2b, eva02-l14-merged2b).",
+  "P2_coco-fresh_inverted_count: 3 of 18 checkpoints pass (minimum 12). Failing: 15 (b32-openai, b16-openai, l14-openai, b32-laion400m-e32, b32-400m-3b, b32-400m-13b, b32-400m-34b, b16-laion400m-e32, l14-laion400m-e32, siglip-b16-webli, metaclip-b16-fullcc, dfn-b16-dfn2b, dfn-l14-dfn2b, eva02-b16-merged2b, eva02-l14-merged2b).",
+  "P2_coco-fresh_inverted: random-intercept test of A12(p) - 0.5: mu = -0.0024 (se 0.0072, 18 checkpoints, 7 lineages, df 6), one-sided p for mu < 0 = 0.377 (must be below 0.05).",
+  "P2_pixmo-points_count: 8 of 18 checkpoints pass across 5 of 7 lineages (minimum 12 checkpoints, 5 lineages). Failing: 10 (b32-openai, b16-openai, l14-openai, b32-laion400m-e32, b32-400m-3b, b32-400m-13b, b32-400m-34b, b16-laion400m-e32, l14-laion400m-e32, metaclip-b16-fullcc).",
+  "P3: 0 of 18 checkpoints pass (minimum 12). Failing: 18 (b32-openai, b16-openai, l14-openai, b32-laion400m-e32, b32-400m-3b, b32-400m-13b, b32-400m-34b, b16-laion400m-e32, l14-laion400m-e32, siglip-b16-webli, siglip2-b16-webli, siglip2-l16-256-webli, metaclip-b16-fullcc, metaclip-l14-fullcc, dfn-b16-dfn2b, dfn-l14-dfn2b, eva02-b16-merged2b, eva02-l14-merged2b)."
+ ],
+ "settings": {
+  "bootstrap": 2000,
+  "level": 0.95,
+  "max_undefined_replicates": 20,
+  "min_category": 20,
+  "min_distinct": 3,
+  "null_samples": 1000,
+  "permutations": 1000,
+  "prominence_low": 0.02
+ },
+ "sign_tests": {
+  "P1_coco-fresh": {
+   "alternative": "greater",
+   "medians": {
+    "dfn": 0.03854800454735752,
+    "eva02": 0.05121644604901633,
+    "laion400m": 0.05043693761509824,
+    "metaclip": 0.05679775672885866,
+    "openai": 0.07694929840357762,
+    "siglip": 0.050448876355478456,
+    "siglip2": 0.056088932118436075
+   },
+   "negative": 0,
+   "p": 0.0078125,
+   "positive": 7
+  },
+  "P1_pixmo-points": {
+   "alternative": "greater",
+   "medians": {
+    "dfn": 0.03740694042615046,
+    "eva02": 0.0335638842512151,
+    "laion400m": 0.027206505419177802,
+    "metaclip": 0.02347528009069136,
+    "openai": 0.02581579390378444,
+    "siglip": 0.0054423730729598885,
+    "siglip2": 0.027999655310374613
+   },
+   "negative": 0,
+   "p": 0.0078125,
+   "positive": 7
+  },
+  "P2_coco-fresh_d": {
+   "alternative": "greater",
+   "medians": {
+    "dfn": 0.13352346381789187,
+    "eva02": 0.14127729265533526,
+    "laion400m": 0.0826660314707309,
+    "metaclip": 0.1274944392828169,
+    "openai": 0.07929139430159571,
+    "siglip": 0.14786765566771182,
+    "siglip2": 0.1570572521728072
+   },
+   "negative": 0,
+   "p": 0.0078125,
+   "positive": 7
+  },
+  "P2_coco-fresh_inverted": {
+   "alternative": "less",
+   "medians": {
+    "dfn": 0.006281930050573592,
+    "eva02": -0.0096317097884214,
+    "laion400m": 0.004369703217845966,
+    "metaclip": -0.01580231807314264,
+    "openai": 0.031474823309985744,
+    "siglip": -0.00945875158095505,
+    "siglip2": -0.027997984640731166
+   },
+   "negative": 4,
+   "p": 0.5,
+   "positive": 3
+  },
+  "P2_coco-fresh_margin": {
+   "alternative": "greater",
+   "medians": {
+    "dfn": 0.04371806994942645,
+    "eva02": 0.059631709788421444,
+    "laion400m": 0.04563029678215408,
+    "metaclip": 0.06580231807314268,
+    "openai": 0.0185251766900143,
+    "siglip": 0.059458751580955094,
+    "siglip2": 0.07799798464073121
+   },
+   "negative": 0,
+   "p": 0.0078125,
+   "positive": 7
+  },
+  "P2_coco-fresh_plural": {
+   "alternative": "greater",
+   "medians": {
+    "dfn": 0.13980539386846547,
+    "eva02": 0.13164558286691386,
+    "laion400m": 0.09281998787890877,
+    "metaclip": 0.11169212120967426,
+    "openai": 0.0971237431382358,
+    "siglip": 0.13840890408675677,
+    "siglip2": 0.12905926753207603
+   },
+   "negative": 0,
+   "p": 0.0078125,
+   "positive": 7
+  },
+  "P2_pixmo-points_d": {
+   "alternative": "greater",
+   "medians": {
+    "dfn": 0.07493659438398667,
+    "eva02": 0.0507602534361177,
+    "laion400m": 0.009075479483681426,
+    "metaclip": 0.05177660984210411,
+    "openai": 0.035312543620609094,
+    "siglip": 0.055282735115209314,
+    "siglip2": 0.075180577962567
+   },
+   "negative": 0,
+   "p": 0.0078125,
+   "positive": 7
+  },
+  "P2_pixmo-points_margin": {
+   "alternative": "greater",
+   "medians": {
+    "dfn": 0.06131925097396598,
+    "eva02": 0.061382527432027184,
+    "laion400m": 0.04336702724930441,
+    "metaclip": 0.0725291315971274,
+    "openai": 0.048340603453550735,
+    "siglip": 0.04816142266869983,
+    "siglip2": 0.07305569208995533
+   },
+   "negative": 0,
+   "p": 0.0078125,
+   "positive": 7
+  },
+  "P2_pixmo-points_plural": {
+   "alternative": "greater",
+   "medians": {
+    "dfn": 0.06361734341002073,
+    "eva02": 0.03937772600409056,
+    "laion400m": 0.0196596448017764,
+    "metaclip": 0.029247478244976755,
+    "openai": 0.036971940167058404,
+    "siglip": 0.05712131244650953,
+    "siglip2": 0.052124885872611715
+   },
+   "negative": 0,
+   "p": 0.0078125,
+   "positive": 7
+  }
+ },
+ "strong_share": {
+  "coco-fresh": 0.0,
+  "pixmo-points": 0.0
+ },
+ "sub_labels": {
+  "coco-fresh": "inversion_not_established",
+  "pixmo-points": null
+ },
+ "transfer": "not_replicated"
+}

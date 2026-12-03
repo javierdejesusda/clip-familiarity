@@ -71,6 +71,18 @@ What the numbers support:
   is a transductive result under uniform counts with no counting repair.
   [docs/reference.md](docs/reference.md#phase-3-results) lists every
   condition and the disclosures.
+- **Phase 4 (pre-registered, decision kill).** Transfer is
+  `not_replicated` and the one-versus-many verdict is `partial`. On two
+  fresh, count-balanced benchmarks the count condition of P1 fails:
+  `rho_wc` reaches 0.30 in 1 of 18 checkpoints on `coco-fresh` and in 0 of
+  18 on `pixmo-points` (T1), while T2, T4 and T5 fail nowhere. The boundary
+  prediction met its gates on `coco-fresh` (`dissociated`) and not on
+  `pixmo-points` (`inconclusive`, 8 of 18). P3 fails (0 of 18). Under the
+  rule, the CountBenchQA ordering result did not meet the pre-registered
+  gates on balanced ground-truth data, and neither post hoc account met its
+  gates on fresh data.
+  [docs/reference.md](docs/reference.md#phase-4-results) lists every
+  condition, the fetch facts and the audit.
 
 Every result before Phase 3 uses one stimulus seed, null bands of 100
 samples and a single real-image benchmark. The diagnostics in
