@@ -1,5 +1,6 @@
 """Tests for the Phase 4 pipeline: references, gates, caches and metrics."""
 
+import dataclasses
 import hashlib
 import json
 import pathlib
@@ -391,3 +392,533 @@ class TestAgreement:
         assert phase4_decision.preregistered_settings()["prominence_low"] == (
             0.125
         )
+
+
+_COCO_CATEGORIES = (
+    "boat",
+    "book",
+    "bottle",
+    "broccoli",
+    "car",
+    "carrot",
+    "chair",
+    "cow",
+    "cup",
+    "person",
+)
+_PIXMO_CATEGORIES = phase4_registry.PIXMO_ALLOWLIST[:10]
+_PIXELS = 8
+_SCALE = 40.0
+
+
+def _png(vector: np.ndarray) -> bytes:
+    import io
+
+    from PIL import Image
+
+    values = np.clip(np.round(128 + _SCALE * vector), 0, 255).astype(np.uint8)
+    buffer = io.BytesIO()
+    Image.fromarray(values.reshape(1, _PIXELS, 3)).save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def _image_vector(
+    rng: np.random.Generator, base: np.ndarray, count: int
+) -> np.ndarray:
+    vector = base + 0.3 * rng.normal(size=3 * _PIXELS)
+    vector[0] += 0.6 * np.log2(count)
+    vector[1] += 0.5 * (count >= 2)
+    return vector
+
+
+class _Fixture:
+    """Manifests, image bytes and table covariates of one synthetic set."""
+
+    def __init__(
+        self,
+        set_name: str,
+        *,
+        quota: int = 10,
+        categories: int = 10,
+        status: str = "available",
+        seed: int = 0,
+    ) -> None:
+        self.set_name = set_name
+        self.images: dict[str, bytes] = {}
+        rng = np.random.default_rng(seed)
+        coco = set_name in phase4_registry.COCO_SETS
+        names = (_COCO_CATEGORIES if coco else _PIXMO_CATEGORIES)[:categories]
+        items: list[dict[str, object]] = []
+        next_id = 1000 * (seed + 1)
+        shared: str | None = None
+        for c, category in enumerate(names):
+            base = rng.normal(size=3 * _PIXELS)
+            base[:2] = 0.0
+            for count in range(1, 11):
+                size = quota * (3 if count <= 2 else 1)
+                for index in range(size):
+                    if count == 3 and index == 0 and c == 1 and shared:
+                        image_id = shared
+                    else:
+                        next_id += 1
+                        image_id = (
+                            str(next_id)
+                            if coco
+                            else hashlib.sha256(
+                                str(next_id).encode()
+                            ).hexdigest()
+                        )
+                        self.images[image_id] = _png(
+                            _image_vector(rng, base, count)
+                        )
+                    if count == 3 and index == 0 and c == 0:
+                        shared = image_id
+                    items.append(
+                        self._item(rng, image_id, category, count, coco)
+                    )
+        for category in names:
+            twos = sorted(
+                (
+                    i
+                    for i in items
+                    if i["category"] == category and i["count"] == 2
+                ),
+                key=lambda i: str(i["key"]),
+            )
+            for item in twos[:quota]:
+                item["ranking"] = True
+        items.sort(key=lambda i: (i["category"], i["count"], i["key"]))
+        self.manifest = {
+            "set": set_name,
+            "status": status,
+            "quotas": {name: quota for name in names}
+            if status == "available"
+            else {},
+            "items": items if status == "available" else [],
+        }
+
+    def _item(
+        self,
+        rng: np.random.Generator,
+        image_id: str,
+        category: str,
+        count: int,
+        coco: bool,
+    ) -> dict[str, object]:
+        data = self.images[image_id]
+        item: dict[str, object] = {
+            "image_id": int(image_id) if coco else image_id,
+            "category": category,
+            "count": count,
+            "key": phase4_registry.item_key(self.set_name, image_id, category),
+            "ranking": count >= 3,
+            "boundary": count <= 2,
+            "sha256": hashlib.sha256(data).hexdigest(),
+            "size": len(data),
+            "dhash": "0" * 16,
+            "mean_gradient": float(rng.uniform(1, 5)),
+            "jpeg_bpp": float(rng.uniform(0.5, 3)),
+        }
+        if coco:
+            area = float(rng.uniform(0.001, 0.05))
+            item |= {
+                "item_area": area,
+                "n_other": int(rng.integers(0, 20)),
+                "cover": area * count,
+                "has_crowd": bool(rng.integers(0, 2)),
+            }
+        else:
+            item["n_labels_other"] = int(rng.integers(0, 15))
+            if self.set_name == phase4_registry.PIXMO_MIXED:
+                item["method"] = "counting" if count >= 4 else "pointing"
+        return item
+
+    def text(self) -> str:
+        return (
+            json.dumps(
+                self.manifest, sort_keys=True, indent=1, ensure_ascii=True
+            )
+            + "\n"
+        )
+
+    def write(self, directory: pathlib.Path) -> pathlib.Path:
+        directory.mkdir(parents=True, exist_ok=True)
+        path = directory / f"manifest-{self.set_name}.json"
+        path.write_bytes(self.text().encode("utf-8"))
+        return path
+
+    def read(self, image_id: str) -> bytes:
+        return self.images[image_id]
+
+
+def _number_of(text: str) -> int | None:
+    from clipfam import captions
+
+    words = {
+        "two": 2,
+        "three": 3,
+        "four": 4,
+        "five": 5,
+        "six": 6,
+        "seven": 7,
+        "eight": 8,
+        "nine": 9,
+        "ten": 10,
+    }
+    numbers = {
+        item.text: item.n for item in captions.count_captions() if item.n
+    }
+    if text in numbers:
+        return numbers[text]
+    for word in text.split():
+        if word in words:
+            return words[word]
+    return None
+
+
+class _StubEncoder:
+    """A deterministic encoder whose images encode their own embedding."""
+
+    def __init__(self) -> None:
+        self.image_calls = 0
+        self.text_calls = 0
+
+    def embed_texts(self, texts) -> np.ndarray:
+        self.text_calls += 1
+        rows = []
+        for text in texts:
+            seed = int(hashlib.sha256(text.encode()).hexdigest()[:8], 16)
+            vector = np.random.default_rng(seed).normal(size=3 * _PIXELS)
+            n = _number_of(text)
+            if n is not None:
+                vector[0] += 2.0 * np.log2(n)
+            if text.endswith("s") and " " not in text:
+                vector[1] += 2.0
+            rows.append(vector)
+        return np.asarray(rows, dtype=np.float32)
+
+    def embed_images(self, images) -> np.ndarray:
+        self.image_calls += 1
+        rows = [
+            (np.asarray(image, dtype=np.float64).reshape(-1) - 128) / _SCALE
+            for image in images
+        ]
+        return np.asarray(rows, dtype=np.float32)
+
+    def logit_scale(self) -> float:
+        return 100.0
+
+
+def _all_fixtures() -> dict[str, _Fixture]:
+    return {
+        phase4_registry.COCO_FRESH: _Fixture(phase4_registry.COCO_FRESH),
+        phase4_registry.PIXMO_POINTS: _Fixture(
+            phase4_registry.PIXMO_POINTS, seed=1
+        ),
+        phase4_registry.COCO_PROMINENT: _Fixture(
+            phase4_registry.COCO_PROMINENT, seed=2
+        ),
+        phase4_registry.PIXMO_MIXED: _Fixture(
+            phase4_registry.PIXMO_MIXED, status="unavailable", seed=3
+        ),
+    }
+
+
+class TestManifests:
+    def test_load_reads_items_and_the_file_hash(
+        self, tmp_path: pathlib.Path
+    ) -> None:
+        fixture = _Fixture(phase4_registry.COCO_FRESH)
+        path = fixture.write(tmp_path)
+        manifest = pipe.load_manifest(path)
+        assert manifest.set_name == phase4_registry.COCO_FRESH
+        assert manifest.status == "available"
+        assert manifest.sha256 == hashlib.sha256(path.read_bytes()).hexdigest()
+        assert dict(manifest.quotas) == {c: 10 for c in _COCO_CATEGORIES}
+        assert len(manifest.items) == 10 * 140
+
+    def test_missing_manifest_is_refused(self, tmp_path: pathlib.Path) -> None:
+        with pytest.raises(phase4_registry.IntegrityError, match="committed"):
+            pipe.load_manifest(tmp_path / "manifest-coco-fresh.json")
+
+    def test_set_name_must_match_the_file(self, tmp_path: pathlib.Path) -> None:
+        fixture = _Fixture(phase4_registry.COCO_FRESH)
+        path = tmp_path / "manifest-coco-prominent.json"
+        path.write_text(fixture.text())
+        with pytest.raises(phase4_registry.IntegrityError, match="coco-fresh"):
+            pipe.load_manifest(path)
+
+    def test_load_all_refuses_an_unavailable_primary_set(
+        self, tmp_path: pathlib.Path
+    ) -> None:
+        for fixture in _all_fixtures().values():
+            fixture.write(tmp_path)
+        _Fixture(phase4_registry.PIXMO_POINTS, status="unavailable").write(
+            tmp_path
+        )
+        with pytest.raises(phase4_registry.IntegrityError, match="G1"):
+            pipe.load_manifests(tmp_path)
+
+    def test_load_all_accepts_an_unavailable_secondary_set(
+        self, tmp_path: pathlib.Path
+    ) -> None:
+        for fixture in _all_fixtures().values():
+            fixture.write(tmp_path)
+        manifests = pipe.load_manifests(tmp_path)
+        assert tuple(manifests) == phase4_registry.SET_ORDER
+        assert manifests[phase4_registry.PIXMO_MIXED].status == "unavailable"
+
+    def test_load_all_needs_every_manifest(
+        self, tmp_path: pathlib.Path
+    ) -> None:
+        for name, fixture in _all_fixtures().items():
+            if name != phase4_registry.COCO_PROMINENT:
+                fixture.write(tmp_path)
+        with pytest.raises(phase4_registry.IntegrityError, match="committed"):
+            pipe.load_manifests(tmp_path)
+
+
+def _edited(tmp_path: pathlib.Path, edit) -> pathlib.Path:
+    fixture = _Fixture(phase4_registry.COCO_FRESH)
+    edit(fixture.manifest)
+    return fixture.write(tmp_path)
+
+
+class TestBalance:
+    def test_balanced_manifest_passes(self, tmp_path: pathlib.Path) -> None:
+        pipe.load_manifest(_edited(tmp_path, lambda m: None))
+
+    def test_a_missing_ranking_item_fails(self, tmp_path: pathlib.Path) -> None:
+        def drop(manifest):
+            manifest["items"].remove(
+                next(
+                    i
+                    for i in manifest["items"]
+                    if i["category"] == "cow" and i["count"] == 7
+                )
+            )
+
+        path = _edited(tmp_path, drop)
+        with pytest.raises(phase4_registry.IntegrityError, match="balance"):
+            pipe.load_manifest(path)
+
+    def test_a_boundary_side_short_fails(self, tmp_path: pathlib.Path) -> None:
+        def flip(manifest):
+            for item in manifest["items"]:
+                if item["count"] == 1 and item["category"] == "cup":
+                    item["boundary"] = False
+                    break
+
+        with pytest.raises(phase4_registry.IntegrityError, match="balance"):
+            pipe.load_manifest(_edited(tmp_path, flip))
+
+    def test_fewer_than_ten_categories_fail(
+        self, tmp_path: pathlib.Path
+    ) -> None:
+        fixture = _Fixture(phase4_registry.COCO_FRESH, categories=9)
+        with pytest.raises(phase4_registry.IntegrityError, match="10"):
+            pipe.load_manifest(fixture.write(tmp_path))
+
+    def test_a_quota_below_the_floor_fails(
+        self, tmp_path: pathlib.Path
+    ) -> None:
+        fixture = _Fixture(phase4_registry.COCO_FRESH, quota=9)
+        with pytest.raises(phase4_registry.IntegrityError, match="quota"):
+            pipe.load_manifest(fixture.write(tmp_path))
+
+    def test_a_non_finite_covariate_fails(self, tmp_path: pathlib.Path) -> None:
+        def poison(manifest):
+            manifest["items"][5]["item_area"] = float("nan")
+
+        with pytest.raises(phase4_registry.IntegrityError, match="finite"):
+            pipe.load_manifest(_edited(tmp_path, poison))
+
+    def test_an_image_with_two_byte_records_fails(
+        self, tmp_path: pathlib.Path
+    ) -> None:
+        def split(manifest):
+            shared = [
+                i
+                for i in manifest["items"]
+                if i["count"] == 3
+                and sum(
+                    j["image_id"] == i["image_id"] for j in manifest["items"]
+                )
+                == 2
+            ]
+            shared[0]["size"] += 1
+
+        with pytest.raises(phase4_registry.IntegrityError, match="byte"):
+            pipe.load_manifest(_edited(tmp_path, split))
+
+
+def _prominent_candidates(drop: int = 0) -> list:
+    from clipfam import phase4_benchmarks
+
+    quotas = [17] * 16 + [14]
+    names = sorted(f"c{index:02d}" for index in range(17))
+    candidates = []
+    image = 0
+    for name, quota in zip(names, quotas, strict=True):
+        for count in range(1, 11):
+            for _ in range(quota * (3 if count <= 2 else 1)):
+                image += 1
+                item = phase4_registry.Phase4Item(
+                    phase4_registry.COCO_PROMINENT, str(image), name, count
+                )
+                candidates.append(phase4_benchmarks.Candidate(item, {}))
+    return candidates[drop:]
+
+
+class TestProminentTables:
+    def test_reproduces_seventeen_categories_and_2574_items(self) -> None:
+        quotas = pipe.check_prominent_tables(_prominent_candidates())
+        assert len(quotas) == 17
+        assert 9 * sum(quotas.values()) == 2574
+        assert pipe.PROMINENT_RANKING_ITEMS == 2574
+
+    def test_other_tables_stop_the_fetch(self) -> None:
+        with pytest.raises(phase4_registry.IntegrityError, match="2574"):
+            pipe.check_prominent_tables(_prominent_candidates(drop=1))
+
+
+def _loaded(tmp_path: pathlib.Path, fixture: _Fixture) -> pipe.Manifest:
+    return pipe.load_manifest(fixture.write(tmp_path / "fetch"))
+
+
+def _embed(fixture, manifest, encoder, cache, read=None) -> pipe.SetImages:
+    return pipe.embed_set(
+        encoder,
+        manifest,
+        read_image=read or fixture.read,
+        cache_path=cache,
+        checkpoint_pin="b32-openai@rev",
+        preprocess="pre-1",
+    )
+
+
+class TestImageCacheKey:
+    def test_key_binds_every_part(self, tmp_path: pathlib.Path) -> None:
+        manifest = _loaded(tmp_path, _Fixture(phase4_registry.COCO_FRESH))
+        base = pipe.image_cache_key(
+            manifest, checkpoint_pin="a", preprocess="p"
+        )
+        assert re.fullmatch("[0-9a-f]{64}", base)
+        assert base == pipe.image_cache_key(
+            manifest, checkpoint_pin="a", preprocess="p"
+        )
+        assert base != pipe.image_cache_key(
+            manifest, checkpoint_pin="b", preprocess="p"
+        )
+        assert base != pipe.image_cache_key(
+            manifest, checkpoint_pin="a", preprocess="q"
+        )
+        other = dataclasses.replace(manifest, sha256="0" * 64)
+        assert base != pipe.image_cache_key(
+            other, checkpoint_pin="a", preprocess="p"
+        )
+
+    def test_key_is_the_hash_of_its_parts(self, tmp_path: pathlib.Path) -> None:
+        manifest = _loaded(tmp_path, _Fixture(phase4_registry.PIXMO_POINTS))
+        ids, hashes, _ = pipe.manifest_images(manifest)
+        parts = {
+            "set": manifest.set_name,
+            "manifest_sha256": manifest.sha256,
+            "image_sha256": list(hashes),
+            "checkpoint": "a",
+            "preprocess": "p",
+        }
+        expected = hashlib.sha256(
+            json.dumps(parts, sort_keys=True).encode("utf-8")
+        ).hexdigest()
+        assert (
+            pipe.image_cache_key(manifest, checkpoint_pin="a", preprocess="p")
+            == expected
+        )
+        assert list(ids) == sorted(ids)
+
+
+class TestEmbedSet:
+    def test_embeds_once_then_reads_the_cache(
+        self, tmp_path: pathlib.Path
+    ) -> None:
+        fixture = _Fixture(phase4_registry.COCO_FRESH)
+        manifest = _loaded(tmp_path, fixture)
+        encoder = _StubEncoder()
+        cache = tmp_path / "cache" / "coco-fresh.npz"
+        first = _embed(fixture, manifest, encoder, cache)
+        second = _embed(fixture, manifest, encoder, cache)
+        assert encoder.image_calls == 1
+        ids, _, _ = pipe.manifest_images(manifest)
+        np.testing.assert_array_equal(first.ids, ids)
+        np.testing.assert_allclose(first.x, second.x)
+        assert first.x.shape == (len(ids), 3 * _PIXELS)
+        np.testing.assert_allclose(np.linalg.norm(first.x, axis=1), 1.0)
+        assert first.key == pipe.image_cache_key(
+            manifest, checkpoint_pin="b32-openai@rev", preprocess="pre-1"
+        )
+        assert first.ids.dtype.kind == "i"
+
+    def test_changed_image_byte_is_refused(
+        self, tmp_path: pathlib.Path
+    ) -> None:
+        fixture = _Fixture(phase4_registry.PIXMO_POINTS)
+        manifest = _loaded(tmp_path, fixture)
+        victim = next(iter(fixture.images))
+
+        def read(image_id: str) -> bytes:
+            data = fixture.read(image_id)
+            return (
+                data[:-1] + bytes([data[-1] ^ 1])
+                if image_id == victim
+                else data
+            )
+
+        with pytest.raises(phase4_registry.IntegrityError, match="G2"):
+            _embed(fixture, manifest, _StubEncoder(), tmp_path / "c.npz", read)
+        assert not (tmp_path / "c.npz").exists()
+
+    def test_changed_byte_is_refused_with_a_cache(
+        self, tmp_path: pathlib.Path
+    ) -> None:
+        fixture = _Fixture(phase4_registry.PIXMO_POINTS)
+        manifest = _loaded(tmp_path, fixture)
+        cache = tmp_path / "c.npz"
+        _embed(fixture, manifest, _StubEncoder(), cache)
+        victim = next(iter(fixture.images))
+        fixture.images[victim] += b"\0"
+        with pytest.raises(phase4_registry.IntegrityError, match="G2"):
+            _embed(fixture, manifest, _StubEncoder(), cache)
+
+    def test_missing_image_is_refused(self, tmp_path: pathlib.Path) -> None:
+        fixture = _Fixture(phase4_registry.COCO_FRESH)
+        manifest = _loaded(tmp_path, fixture)
+
+        def read(image_id: str) -> bytes:
+            raise FileNotFoundError(image_id)
+
+        with pytest.raises(phase4_registry.IntegrityError, match="G2"):
+            _embed(fixture, manifest, _StubEncoder(), tmp_path / "c.npz", read)
+
+    def test_cache_of_another_manifest_is_refused(
+        self, tmp_path: pathlib.Path
+    ) -> None:
+        fixture = _Fixture(phase4_registry.COCO_FRESH)
+        manifest = _loaded(tmp_path, fixture)
+        cache = tmp_path / "c.npz"
+        _embed(fixture, manifest, _StubEncoder(), cache)
+        fixture.manifest["items"][0]["jpeg_bpp"] += 1.0
+        other = pipe.load_manifest(fixture.write(tmp_path / "other"))
+        assert other.sha256 != manifest.sha256
+        encoder = _StubEncoder()
+        with pytest.raises(phase4_registry.IntegrityError, match="manifest"):
+            _embed(fixture, other, encoder, cache)
+        assert encoder.image_calls == 0
+
+    def test_unavailable_manifest_is_refused(
+        self, tmp_path: pathlib.Path
+    ) -> None:
+        fixture = _Fixture(phase4_registry.PIXMO_MIXED, status="unavailable")
+        manifest = _loaded(tmp_path, fixture)
+        with pytest.raises(phase4_registry.IntegrityError, match="unavailable"):
+            _embed(fixture, manifest, _StubEncoder(), tmp_path / "c.npz")

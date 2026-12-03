@@ -10,7 +10,10 @@ injected, so nothing here downloads data.
 """
 
 from collections.abc import Callable
+from collections.abc import Iterable
+from collections.abc import Iterator
 from collections.abc import Mapping
+from collections.abc import Sequence
 import dataclasses
 import hashlib
 import io
@@ -19,13 +22,16 @@ import math
 import pathlib
 from types import MappingProxyType
 from typing import Any
+from typing import Protocol
 import zipfile
 
 import numpy as np
 import numpy.typing as npt
+from PIL import Image
 
 from clipfam import captions
 from clipfam import phase3_registry
+from clipfam import phase4_benchmarks
 from clipfam import phase4_registry as p4
 from clipfam.analysis import _arrays
 from clipfam.analysis import axiscount
@@ -553,3 +559,359 @@ def check_g3(
             )
         cosines[name] = cosine
     return {"route": reference.route, "cosines": cosines}
+
+
+PROMINENT_RANKING_ITEMS = 2574
+"""Ranking items of `coco-prominent` at full availability (memo 2.1, A15)."""
+
+_STATUSES = ("available", "unavailable")
+
+
+@dataclasses.dataclass(frozen=True)
+class Manifest:
+    """One committed manifest of `results/phase4-fetch/`.
+
+    Attributes:
+        set_name: One of SET_ORDER.
+        status: 'available' or 'unavailable'.
+        quotas: The quota m_c of each eligible category.
+        items: The manifest items, as written by phase4_benchmarks.
+        sha256: SHA-256 of the manifest file, its manifest hash.
+    """
+
+    set_name: str
+    status: str
+    quotas: Mapping[str, int]
+    items: tuple[Mapping[str, Any], ...]
+    sha256: str
+
+
+def _check_item(set_name: str, item: Mapping[str, Any]) -> None:
+    try:
+        p4.Phase4Item(
+            set_name, str(item["image_id"]), item["category"], item["count"]
+        )
+    except (KeyError, TypeError, ValueError) as error:
+        raise p4.IntegrityError(
+            f"{set_name}: invalid item {item}: {error}"
+        ) from error
+    for key, value in item.items():
+        if isinstance(value, float) and not math.isfinite(value):
+            raise p4.IntegrityError(
+                f"Gate G1: {set_name} item {item['key']} has a value {key} "
+                "that is not finite"
+            )
+
+
+def _check_balance(manifest: Manifest) -> None:
+    name = manifest.set_name
+    if len(manifest.quotas) < p4.MIN_CATEGORIES:
+        raise p4.IntegrityError(
+            f"Gate G1: {name} has {len(manifest.quotas)} categories, fewer "
+            f"than {p4.MIN_CATEGORIES}"
+        )
+    for category, quota in manifest.quotas.items():
+        if not p4.QUOTA_FLOOR <= quota <= p4.QUOTA_CAP:
+            raise p4.IntegrityError(
+                f"Gate G1: {name} category {category} has quota {quota}"
+            )
+    found: dict[tuple[str, str, int], int] = {}
+    for item in manifest.items:
+        roles = [role for role in ("ranking", "boundary") if item[role]]
+        for role in roles or ["none"]:
+            cell = (item["category"], role, item["count"])
+            found[cell] = found.get(cell, 0) + 1
+    expected = {}
+    for category, quota in manifest.quotas.items():
+        for count in range(p4.COUNT_MIN, p4.COUNT_MAX + 1):
+            expected[(category, "ranking", count)] = quota
+        for count in (1, p4.COUNT_MIN):
+            expected[(category, "boundary", count)] = p4.BOUNDARY_FACTOR * quota
+    if found != expected:
+        wrong = sorted(
+            cell
+            for cell in set(found) | set(expected)
+            if found.get(cell) != expected.get(cell)
+        )
+        raise p4.IntegrityError(
+            f"Gate G1: {name} breaks the exact balance at {wrong[:5]}"
+        )
+
+
+def manifest_images(
+    manifest: Manifest,
+) -> tuple[npt.NDArray[Any], tuple[str, ...], tuple[int, ...]]:
+    """Returns the distinct images of a manifest with their byte records.
+
+    Args:
+        manifest: A loaded manifest.
+
+    Returns:
+        The ascending distinct image identifiers (COCO ids as integers,
+        PixMo hashes as strings), and the byte SHA-256 and length of each.
+
+    Raises:
+        IntegrityError: Two items of one image carry different byte records.
+    """
+    records: dict[Any, tuple[str, int]] = {}
+    for item in manifest.items:
+        record = (item["sha256"], item["size"])
+        if records.setdefault(item["image_id"], record) != record:
+            raise p4.IntegrityError(
+                f"Gate G1: {manifest.set_name} image {item['image_id']} has "
+                "two byte records"
+            )
+    ids = sorted(records)
+    array = np.array(
+        ids, dtype=np.int64 if manifest.set_name in p4.COCO_SETS else np.str_
+    )
+    return (
+        array,
+        tuple(records[i][0] for i in ids),
+        tuple(records[i][1] for i in ids),
+    )
+
+
+def load_manifest(path: pathlib.Path) -> Manifest:
+    """Loads one committed manifest and checks gate G1 on it.
+
+    An available manifest needs at least MIN_CATEGORIES categories, quotas
+    in QUOTA_FLOOR..QUOTA_CAP, exact balance (m_c ranking items at each
+    count 2..10, 3 * m_c boundary items at N = 1 and at N = 2), finite
+    covariates and one byte record per image.
+
+    Args:
+        path: `manifest-<set>.json`.
+
+    Returns:
+        The manifest with its manifest hash.
+
+    Raises:
+        IntegrityError: The file is missing, names another set, or fails G1.
+    """
+    if not path.is_file():
+        raise p4.IntegrityError(f"No committed manifest at {path}")
+    data = path.read_bytes()
+    content = json.loads(data.decode("utf-8"))
+    expected = path.name.removeprefix("manifest-").removesuffix(".json")
+    if content.get("set") != expected or content["set"] not in p4.SET_ORDER:
+        raise p4.IntegrityError(
+            f"{path} holds the manifest of {content.get('set')}"
+        )
+    if content.get("status") not in _STATUSES:
+        raise p4.IntegrityError(f"{path} has status {content.get('status')}")
+    manifest = Manifest(
+        set_name=content["set"],
+        status=content["status"],
+        quotas=dict(content["quotas"]),
+        items=tuple(content["items"]),
+        sha256=hashlib.sha256(data).hexdigest(),
+    )
+    if manifest.status == "available":
+        for item in manifest.items:
+            _check_item(manifest.set_name, item)
+        _check_balance(manifest)
+        manifest_images(manifest)
+    return manifest
+
+
+def load_manifests(directory: pathlib.Path) -> dict[str, Manifest]:
+    """Loads the four committed manifests; both primary sets must be available.
+
+    Args:
+        directory: `results/phase4-fetch/`.
+
+    Returns:
+        Manifest per set, in SET_ORDER.
+
+    Raises:
+        IntegrityError: A manifest is missing or fails G1, or a primary set
+            is unavailable (the run stops at G1 before any embedding).
+    """
+    manifests = {
+        name: load_manifest(directory / f"manifest-{name}.json")
+        for name in p4.SET_ORDER
+    }
+    for name in p4.PRIMARY_SETS:
+        if manifests[name].status != "available":
+            raise p4.IntegrityError(
+                f"Gate G1: primary set {name} is {manifests[name].status}"
+            )
+    return manifests
+
+
+def check_prominent_tables(
+    candidates: Iterable[phase4_benchmarks.Candidate],
+) -> dict[str, int]:
+    """Checks the `coco-prominent` candidates against memo section 2.1 (A15).
+
+    Args:
+        candidates: The `coco-prominent` candidates of the pinned tables.
+
+    Returns:
+        The quota m_c of each pre-eligible category.
+
+    Raises:
+        IntegrityError: The tables do not give 17 pre-eligible categories
+            and 2574 ranking items.
+    """
+    table = phase4_benchmarks.pre_eligible(candidates)
+    quotas = {name: row.quota for name, row in table.items()}
+    ranking = (p4.COUNT_MAX - 1) * sum(quotas.values())
+    categories = p4.PRE_ELIGIBLE_CATEGORIES[p4.COCO_PROMINENT]
+    if len(quotas) != categories or ranking != PROMINENT_RANKING_ITEMS:
+        raise p4.IntegrityError(
+            f"{p4.COCO_PROMINENT}: {len(quotas)} categories and {ranking} "
+            f"ranking items, expected {categories} and "
+            f"{PROMINENT_RANKING_ITEMS}"
+        )
+    return quotas
+
+
+class Encoder(Protocol):
+    """One checkpoint's towers, as the Phase 4 pipeline uses them."""
+
+    def embed_texts(self, texts: Sequence[str]) -> npt.NDArray[Any]:
+        """Returns raw embeddings of texts used verbatim."""
+        ...
+
+    def embed_images(self, images: Iterable[Image.Image]) -> npt.NDArray[Any]:
+        """Returns raw embeddings of RGB images, in order."""
+        ...
+
+    def logit_scale(self) -> float:
+        """Returns the exponentiated logit scale, as Phase 3 reads it."""
+        ...
+
+
+@dataclasses.dataclass(frozen=True)
+class SetImages:
+    """Unit image embeddings of one set.
+
+    Attributes:
+        ids: Ascending distinct image identifiers of the manifest.
+        x: Unit embedding of each image, shape (images, dim).
+        key: The G2 cache key the embeddings are bound to.
+    """
+
+    ids: npt.NDArray[Any]
+    x: _arrays.FloatArray
+    key: str
+
+
+def image_cache_key(
+    manifest: Manifest, *, checkpoint_pin: str, preprocess: str
+) -> str:
+    """Returns the G2 key of the image embeddings of one set.
+
+    Args:
+        manifest: The committed manifest.
+        checkpoint_pin: Identifier of the pinned checkpoint files.
+        preprocess: Identifier of the image preprocessing.
+
+    Returns:
+        SHA-256 of the canonical JSON of the set, the manifest hash, the
+        ordered byte hashes of its images, the checkpoint pin and the
+        preprocessing identifier.
+    """
+    _, hashes, _ = manifest_images(manifest)
+    parts = {
+        "set": manifest.set_name,
+        "manifest_sha256": manifest.sha256,
+        "image_sha256": list(hashes),
+        "checkpoint": checkpoint_pin,
+        "preprocess": preprocess,
+    }
+    return hashlib.sha256(
+        json.dumps(parts, sort_keys=True).encode("utf-8")
+    ).hexdigest()
+
+
+def _verified(
+    manifest: Manifest,
+    read_image: Callable[[str], bytes],
+    image_id: Any,
+    sha256: str,
+    size: int,
+) -> bytes:
+    try:
+        data = read_image(str(image_id))
+    except OSError as error:
+        raise p4.IntegrityError(
+            f"Gate G2: {manifest.set_name} image {image_id} is missing: {error}"
+        ) from error
+    if len(data) != size or hashlib.sha256(data).hexdigest() != sha256:
+        raise p4.IntegrityError(
+            f"Gate G2: {manifest.set_name} image {image_id} differs from its "
+            "manifest entry"
+        )
+    return data
+
+
+def embed_set(
+    encoder: Encoder,
+    manifest: Manifest,
+    *,
+    read_image: Callable[[str], bytes],
+    cache_path: pathlib.Path,
+    checkpoint_pin: str,
+    preprocess: str,
+) -> SetImages:
+    """Embeds the images of one available set under gate G2.
+
+    The bytes of every image are checked against the manifest on every call,
+    with or without a cache. A cache is used only when its stored key equals
+    image_cache_key; a cache with another key is refused, never rebuilt.
+
+    Args:
+        encoder: The checkpoint's towers.
+        manifest: The committed manifest of the set.
+        read_image: Bytes of an image by its manifest identifier as a string.
+        cache_path: The embedding cache file of this set and checkpoint.
+        checkpoint_pin: Identifier of the pinned checkpoint files.
+        preprocess: Identifier of the image preprocessing.
+
+    Returns:
+        The unit embeddings of the distinct images, in id order.
+
+    Raises:
+        IntegrityError: The set is unavailable, an image is missing or
+            differs from its manifest entry, or the cache was built for
+            another manifest or image set.
+    """
+    if manifest.status != "available":
+        raise p4.IntegrityError(
+            f"{manifest.set_name} is unavailable; nothing to embed"
+        )
+    ids, hashes, sizes = manifest_images(manifest)
+    key = image_cache_key(
+        manifest, checkpoint_pin=checkpoint_pin, preprocess=preprocess
+    )
+    records = list(zip(ids.tolist(), hashes, sizes, strict=True))
+
+    def images() -> Iterator[Image.Image]:
+        for image_id, sha256, size in records:
+            data = _verified(manifest, read_image, image_id, sha256, size)
+            yield p4.decode_rgb(data)
+
+    if cache_path.is_file():
+        with np.load(cache_path, allow_pickle=False) as cached:
+            stored, raw = str(cached["key"]), np.asarray(cached["raw"])
+        if stored != key or len(raw) != len(ids):
+            raise p4.IntegrityError(
+                f"Gate G2: {cache_path} was built for another manifest, image "
+                "set, checkpoint or preprocessing"
+            )
+        for image_id, sha256, size in records:
+            _verified(manifest, read_image, image_id, sha256, size)
+    else:
+        raw = np.asarray(encoder.embed_images(images()), dtype=np.float32)
+        if raw.ndim != 2 or len(raw) != len(ids):
+            raise ValueError(f"Expected {len(ids)} embeddings, got {raw.shape}")
+        cache_path.parent.mkdir(parents=True, exist_ok=True)
+        partial = cache_path.with_name(cache_path.name + ".partial.npz")
+        np.savez(partial, raw=raw, key=np.array(key))
+        partial.replace(cache_path)
+    return SetImages(
+        ids=ids, x=_arrays.unit_rows(raw.astype(np.float64)), key=key
+    )
