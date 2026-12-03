@@ -799,25 +799,49 @@ def test_reasons_carry_the_numbers():
 
 
 def _boundary_inputs():
+    """Returns inputs that sit on every threshold of the decision rule.
+
+    On coco-fresh exactly 12 checkpoints over exactly 5 lineages pass P1,
+    one at rho_wc = MIN_RHO and one at STRONG_RHO. On pixmo-points the same
+    12 pass P1 with the lower bound of A_adj just above CHANCE and pass P2
+    (a) with the upper bound of A12(p) just below CHANCE plus the margin;
+    the other 6 fail both.
+    """
     inputs = _inputs()
-    _fail_p1(inputs, _COCO, _others(_TWELVE_OF_FIVE))
+    others = _others(_TWELVE_OF_FIVE)
+    _fail_p1(inputs, _COCO, others)
     _set_direction(inputs, _COCO, _TWELVE_OF_FIVE[:1], "w", rho=0.30)
     _set_direction(inputs, _COCO, _TWELVE_OF_FIVE[1:2], "w", rho=0.50)
-    _replace(inputs, _PIXMO, _NAMES[:1], a_adj_lower=0.505)
-    _replace(inputs, _PIXMO, _NAMES[1:2], a12_upper=0.545)
+    _replace(inputs, _PIXMO, _TWELVE_OF_FIVE, a_adj_lower=0.505)
+    _replace(inputs, _PIXMO, _TWELVE_OF_FIVE, a12_upper=0.545)
+    _fail_p1(inputs, _PIXMO, others)
+    _replace(inputs, _PIXMO, others, a12_upper=0.55)
     return inputs
 
 
+_FORMAL_P = 0.0249
+_INVERTED_P = 0.0499
+
+
+def _boundary_fit(
+    values, lineages=phase3_registry.PHASE3_LINEAGES, *, alternative
+):
+    """Returns a fit whose p sits just below P_FORMAL or P_MAX."""
+    p = _FORMAL_P if alternative == "greater" else _INVERTED_P
+    return _fixed_fit(p=p)(values, lineages, alternative=alternative)
+
+
 _THRESHOLD_MUTANTS = [
-    ("MIN_RHO", 0.31),
-    ("STRONG_RHO", 0.51),
-    ("MIN_MODELS", 13),
-    ("MIN_LINEAGES", 6),
-    ("P_MAX", 0.0),
-    ("P_FORMAL", 0.0),
-    ("CHANCE", 0.51),
-    ("EQUIVALENCE_MARGIN", 0.04),
+    ("MIN_RHO", 0.31, "transfer"),
+    ("STRONG_RHO", 0.51, "strong_share"),
+    ("MIN_MODELS", 13, "transfer"),
+    ("MIN_LINEAGES", 6, "transfer"),
+    ("P_MAX", _INVERTED_P, "sub_labels"),
+    ("P_FORMAL", _FORMAL_P, "transfer"),
+    ("CHANCE", 0.51, "transfer"),
+    ("EQUIVALENCE_MARGIN", 0.04, "labels"),
 ]
+"""Name, mutant value and the structured outcome the mutant must flip."""
 _SETTING_MUTANTS = [
     ("NULL_SAMPLES", 999),
     ("BOOTSTRAP", 1000),
@@ -830,16 +854,40 @@ _SETTING_MUTANTS = [
 
 
 def test_mutation_pass_covers_every_constant():
-    covered = {name for name, _ in _THRESHOLD_MUTANTS + _SETTING_MUTANTS}
+    covered = {name for name, *_ in _THRESHOLD_MUTANTS + _SETTING_MUTANTS}
     assert covered | {"FORMAL_CLAIMS"} == set(d.CONSTANTS)
     assert len(d.CONSTANTS) == 16
 
 
-@pytest.mark.parametrize(("name", "value"), _THRESHOLD_MUTANTS)
-def test_mutating_a_threshold_changes_the_decision(monkeypatch, name, value):
-    baseline = _decide(_boundary_inputs()).to_dict()
+def _structured(result):
+    """Returns the outcomes of a decision without any prose."""
+    return {
+        "decision": result.decision,
+        "transfer": result.transfer,
+        "one_vs_many": result.one_vs_many,
+        "labels": dict(result.labels),
+        "sub_labels": dict(result.sub_labels),
+        "formal_claims": dict(result.formal_claims),
+        "models": {name: dict(flags) for name, flags in result.models.items()},
+        "conditions": {item.name: item.passed for item in result.conditions},
+        "above_chance": dict(result.above_chance),
+        "orders_one": dict(result.orders_one),
+        "p3_same_outcome": result.p3_same_outcome,
+        "strong_share": dict(result.strong_share),
+    }
+
+
+@pytest.mark.parametrize(("name", "value", "flipped"), _THRESHOLD_MUTANTS)
+def test_mutating_a_threshold_changes_the_decision(
+    monkeypatch, name, value, flipped
+):
+    monkeypatch.setattr(crossmodel, "random_intercept_test", _boundary_fit)
+    baseline = _structured(_decide(_boundary_inputs()))
+    assert baseline["decision"] == d.CONTINUE
+    assert baseline["one_vs_many"] == d.CONFIRMED
     monkeypatch.setattr(d, name, value)
-    assert _decide(_boundary_inputs()).to_dict() != baseline
+    mutant = _structured(_decide(_boundary_inputs()))
+    assert mutant[flipped] != baseline[flipped]
 
 
 @pytest.mark.parametrize(("name", "value"), _SETTING_MUTANTS)
