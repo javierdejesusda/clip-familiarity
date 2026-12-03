@@ -1,3 +1,4 @@
+import dataclasses
 import hashlib
 
 import numpy as np
@@ -593,3 +594,75 @@ def test_told_support_accepts_both_identifier_forms():
     coco = ps.told_support([0.1, 0.2], [2, 3], [100, 4], 8.0, 0.5, 0.4)
     pixmo = ps.told_support([0.1, 0.2], [2, 3], _HEX[:2], 8.0, 0.5, 0.4)
     assert coco.constant_mae == pixmo.constant_mae == 3.5
+
+
+def _expand(items, draws, r):
+    times = dict(
+        zip(draws.ids.tolist(), draws.multiplicities[r].tolist(), strict=True)
+    )
+    rows = np.repeat(
+        np.arange(len(items.score)), [times[i] for i in items.image.tolist()]
+    )
+    return items.take(rows)
+
+
+def test_a1m_replicates_expand_both_samples_with_one_full_manifest_draw():
+    quotas = {"a": 1, "b": 2}
+    ranking = _sample(quotas, _noisy(seed=12, slope=2.0))
+    ranking = dataclasses.replace(
+        ranking, image=np.arange(len(ranking.score)) * 10 + 5
+    )
+    boundary = _boundary(quotas, one=1.0, two=0.0)
+    boundary = dataclasses.replace(
+        boundary,
+        score=np.random.default_rng(13).normal(size=len(boundary.score)),
+        image=np.concatenate([ranking.image[:4], 1000 + np.arange(14)]),
+    )
+    manifest = np.concatenate([ranking.image, boundary.image, [1, 2, 3]])
+    draws = ps.image_draws(manifest, replicates=40)
+    assert len(draws.ids) == len(ranking.score) + 14 + 3
+    values = ps.replicate_values(
+        lambda r, b: ps.a1m(r, b, quotas), draws, ranking, boundary
+    )
+    expected = [
+        ps.a1m(_expand(ranking, draws, r), _expand(boundary, draws, r), quotas)
+        for r in range(40)
+    ]
+    assert any(v is not None for v in expected)
+    assert values == expected
+
+
+def test_a_adj_weights_categories_by_unequal_quotas():
+    quotas = {"a": 2, "b": 5}
+    items = _sample(quotas, lambda name, n, i: float(n) if name == "a" else 1.0)
+    expected = (9 * 2 * 1.0 + 9 * 5 * 0.5) / (9 * 7)
+    assert ps.a_adj(items, quotas) == pytest.approx(expected)
+
+
+def test_a12_weights_categories_by_unequal_quotas():
+    quotas = {"a": 2, "b": 5}
+    a = _boundary({"a": 2}, one=1.0, two=0.0)
+    b = _boundary({"b": 5}, one=0.0, two=1.0)
+    items = ps.Items(
+        score=np.concatenate([a.score, b.score]),
+        count=np.concatenate([a.count, b.count]),
+        category=np.concatenate([a.category, b.category]),
+        image=np.concatenate([a.image, np.char.add("b", b.image)]),
+    )
+    assert ps.a12(items, quotas) == pytest.approx(5 / 7)
+
+
+def test_a1m_weights_categories_by_unequal_quotas():
+    quotas = {"a": 2, "b": 5}
+    ranking = _sample(quotas, lambda name, n, i: float(n))
+    boundary = _boundary(quotas, one=5.5, two=0.0)
+    boundary = dataclasses.replace(
+        boundary,
+        score=np.where(
+            (boundary.category == "b") & (boundary.count == 1),
+            0.0,
+            boundary.score,
+        ),
+    )
+    expected = (12 * 2 * 5 / 9 + 12 * 5 * 1.0) / (12 * 7)
+    assert ps.a1m(ranking, boundary, quotas) == pytest.approx(expected)
