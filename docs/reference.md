@@ -658,6 +658,115 @@ Phase 4 storage and time (planning estimates, on one Colab L4): about 26 to
 29 GB of downloads, 3.5 to 6 hours of wall time, and 8 to 14 compute units
 for the whole sequence. The URL fetch needs no GPU.
 
+## Phase 4 results
+
+The pre-registered run is in `results/phase4/`: the 18 checkpoint JSONs,
+`decision.json` and `summary.md`. The fetch records are in
+`results/phase4-fetch/`. Every file was written from a clean Linux checkout
+of `41866d2` at seed 0 on `cuda`, a Colab L4 GPU, with the default batch
+sizes. All 18 reference directions are `verified` (Route A); no checkpoint
+was reconstructed (Route B). Gates G2, G3 and G5 held: every image and
+cache key matched its manifest, the smallest cosine between a recomputed
+direction and its reference is 1 - 9.5e-13 (minimum `1 - 1e-6`), and all
+18 checkpoints have a record on both primary benchmarks.
+
+`b32-openai` was measured by `clipfam phase4 --model all`. That run was
+then stopped during the embedding of the second checkpoint, and the other
+17 checkpoints were measured by `clipfam phase4 --model <checkpoint>`,
+five at a time, so that the run fit the compute cap (memo section 8 plans
+parallel workers). The settings and records are the same either way;
+`decision.json` and `summary.md` were written by the last invocation, once
+all 18 records existed. No checkpoint failed, so none was rerun.
+
+The decision is **kill**: transfer `not_replicated`, one versus many
+`partial` (`coco-fresh` `dissociated`, sub-label
+`inversion_not_established`; `pixmo-points` `inconclusive`). Neither formal
+claim holds (FC1 and FC2 false). Each condition, as `decision.json`
+(`conditions`) states it:
+
+| Condition | Result | Key numbers |
+| --- | --- | --- |
+| P1 count, `coco-fresh` | fail | 1 of 18 checkpoints across 1 of 7 lineages (minimum 12 and 5), `siglip2-b16-webli`; T1 fails in 17, no other test fails |
+| P1 random intercept, `coco-fresh` | pass | mu = 0.0544 (se 0.0042, df 6), one-sided p = 6.41e-06 (must be below 0.025) |
+| P1 count, `pixmo-points` | fail | 0 of 18 across 0 of 7; T1 fails in 18, T3 in 2 |
+| P1 random intercept, `pixmo-points` | pass | mu = 0.0272 (se 0.0029, df 6), one-sided p = 4.29e-05 |
+| P2 count, `coco-fresh` | pass | 16 of 18 across 7 of 7; (a) fails in 2 (`b32-openai`, `l14-openai`) |
+| P2 margin, `coco-fresh` | pass | 0.55 - A12(p): mu = 0.0524 (se 0.0072, df 6), one-sided p = 0.000175 |
+| P2 plural, `coco-fresh` | pass | A12(p_pl) - 0.5: mu = 0.1194 (se 0.0076, df 6), one-sided p = 2.03e-06 |
+| P2 D, `coco-fresh` | pass | D: mu = 0.1220 (se 0.0129, df 6), one-sided p = 3.99e-05 |
+| P2 inverted count, `coco-fresh` (sub-label) | fail | 3 of 18 (minimum 12) |
+| P2 inverted, `coco-fresh` (sub-label) | fail | A12(p) - 0.5: mu = -0.0024 (se 0.0072, df 6), one-sided p for mu < 0 = 0.377 (must be below 0.05) |
+| P2 count, `pixmo-points` | fail | 8 of 18 across 5 of 7 (minimum 12 and 5); (b) fails in 7, (c) in 8 |
+| P2 margin, `pixmo-points` | pass | mu = 0.0585 (se 0.0045, df 6), one-sided p = 6.19e-06 |
+| P2 plural, `pixmo-points` | pass | mu = 0.0416 (se 0.0061, df 6), one-sided p = 0.00025 |
+| P2 D, `pixmo-points` | pass | mu = 0.0503 (se 0.0086, df 6), one-sided p = 0.000541 |
+| P3 | fail | 0 of 18 stable positive (minimum 12); T1 fails for each of `w`, `w_AA` and `w_BB` in 17 checkpoints on `coco-fresh` and in 18 on `pixmo-points` |
+
+Why the verdicts follow:
+
+- Transfer is `not_replicated` because the count condition of P1 fails on
+  both benchmarks, so the overall decision is kill. The failing test is T1:
+  `rho_wc(p)` ranges from 0.239 to 0.318 on `coco-fresh` (median 0.263; only
+  `siglip2-b16-webli` reaches 0.30) and from 0.124 to 0.200 on
+  `pixmo-points` (median 0.151). T2, T4 and T5 fail in no checkpoint on
+  either benchmark; T3 fails in 2 on `pixmo-points` (`l14-openai`,
+  `eva02-b16-merged2b`). Both random-intercept tests pass, but the rule
+  requires the count condition as well. Under the rule, the CountBenchQA
+  ordering result did not meet the pre-registered gates on balanced
+  ground-truth data.
+- One versus many is `partial`. On `coco-fresh` the boundary prediction met
+  its gates (`dissociated`); the inversion sub-label is not established. On
+  `pixmo-points` condition (b) or (c) fails in 10 checkpoints, so the count
+  condition is not met (8 of 18) and the label is `inconclusive`. (o) holds
+  in no checkpoint on either benchmark. Reported with the label: the lower
+  bound of A12(p) is above 0.5 in 3 checkpoints on `coco-fresh` and in 0 on
+  `pixmo-points`.
+- P3 fails (0 of 18), from T1 alone. As context, all 18 checkpoints have the
+  same T1-and-T2 outcome for the three directions on each benchmark (the
+  Phase 3 form of the rule). Under a kill it changes nothing.
+- With transfer `not_replicated` and one versus many `partial`, the
+  statement the memo allows is that neither post hoc account met its gates
+  on fresh data. The share of checkpoints with `rho_wc(p)` at least 0.50
+  (S5) is 0.0 on both benchmarks.
+
+`summary.md` lists every failed condition with the failing checkpoints;
+`decision.json` lists every failed per-checkpoint test with its numbers
+(`failures`) and the sign tests on lineage medians (reported, never
+decisive).
+
+Fetch and freshness (`results/phase4-fetch/`):
+
+- `clipfam fetch --phase4 --replay` reproduced every manifest and passed
+  gates G1 and G4. `freshness.json` states "no detected overlap under F1 to
+  F6"; the coverage check passed (19,434 inventory images; 14,341 manifest
+  images checked). Drops: F1 51,208, F2 8 (4 COCO, 4 PixMo), F3 0, F4 45,
+  F5 0, F6 21.
+- Sets, all `available`:
+
+  | Set | Categories | Items | Images |
+  | --- | --- | --- | --- |
+  | `coco-fresh` | 24 | 7,210 (4,635 ranking, 3,090 boundary) | 6,731 |
+  | `pixmo-points` | 10 (the G1 floor; 16 pre-eligible) | 2,716 (1,746 ranking, 1,164 boundary) | 2,600 |
+  | `coco-prominent` | 17 | 4,004 (2,574 ranking) | 3,916 |
+  | `pixmo-mixed` | 22 | 6,552 (4,212 ranking) | 6,252 |
+
+- The COCO walk reached 11,027 distinct images (memo estimate 11,020).
+  PixMo URL fetches succeeded for 8,701 of 14,500 attempts (60.0 percent;
+  59.7 percent for `pixmo-points`), most failures being `hash_mismatch`
+  (3,033).
+
+The PixMo audit (`audit.json`, exploratory, outside every verdict): one
+rater (`agent`), one pass, 100 items: 51 `exact`, 32 `undercount`, 2
+`overcount` and 15 `unclear`. The share of `exact` among the items that are
+not `unclear` is 51 of 85 (0.60). Per count, from 1 to 10: 5 of 8, 5 of 10,
+8 of 10, 4 of 7, 5 of 9, 3 of 6, 2 of 9, 6 of 9, 5 of 9 and 8 of 8. No item
+was removed or relabeled because of the audit.
+
+Compute: the fetch ran on a CPU runtime (about 1.5 units); the embedding
+and analysis ran on one L4 runtime for 4.4 hours (about 11.9 units at 2.73
+units per hour, derived from the usage rate), about 13.4 units in total
+against the 20-unit cap.
+
 ## Storage and time
 
 The full input set is about 11 GB: 0.4 MB of count and class-list files, 6.1 GB
