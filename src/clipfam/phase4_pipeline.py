@@ -33,9 +33,14 @@ from clipfam import captions
 from clipfam import phase3_registry
 from clipfam import phase4_benchmarks
 from clipfam import phase4_registry as p4
+from clipfam import realbench
 from clipfam.analysis import _arrays
 from clipfam.analysis import axiscount
+from clipfam.analysis import confounds
 from clipfam.analysis import number
+from clipfam.analysis import phase4_decision as decision
+from clipfam.analysis import phase4_stats as st
+from clipfam.analysis import seen
 from clipfam.analysis import sensitivity
 
 CHECKPOINTS = tuple(phase3_registry.PHASE3_LINEAGES)
@@ -915,3 +920,616 @@ def embed_set(
     return SetImages(
         ids=ids, x=_arrays.unit_rows(raw.astype(np.float64)), key=key
     )
+
+
+_CONTROLS = MappingProxyType(
+    {
+        p4.COCO_FRESH: ("item_area", "n_other", "mean_gradient", "jpeg_bpp"),
+        p4.COCO_PROMINENT: (
+            "item_area",
+            "n_other",
+            "mean_gradient",
+            "jpeg_bpp",
+        ),
+        p4.PIXMO_POINTS: ("n_labels_other", "mean_gradient", "jpeg_bpp"),
+        p4.PIXMO_MIXED: ("n_labels_other", "mean_gradient", "jpeg_bpp"),
+    }
+)
+"""Control columns of partial_wc per set (memo 3.4), before the method."""
+
+_COUNTING = "counting"
+_RANKED_DIRECTIONS = (
+    "w",
+    "w_AA",
+    "w_BB",
+    "w_2to10",
+    "w_2to10_AA",
+    "w_2to10_BB",
+)
+
+
+@dataclasses.dataclass(frozen=True)
+class _Sample:
+    """The items of one available set, aligned with its image embeddings."""
+
+    name: str
+    quotas: Mapping[str, int]
+    ids: npt.NDArray[Any]
+    rows: npt.NDArray[np.intp]
+    count: npt.NDArray[np.int64]
+    category: npt.NDArray[np.str_]
+    image: npt.NDArray[Any]
+    ranking: npt.NDArray[np.bool_]
+    boundary: npt.NDArray[np.bool_]
+    controls: _arrays.FloatArray
+    columns: Mapping[str, npt.NDArray[Any]]
+    x: _arrays.FloatArray
+
+    def items(
+        self,
+        score: npt.ArrayLike,
+        mask: npt.NDArray[np.bool_],
+        *,
+        controls: bool = False,
+    ) -> st.Items:
+        values = np.asarray(score, dtype=np.float64)
+        return st.Items(
+            score=values[mask],
+            count=self.count[mask],
+            category=self.category[mask],
+            image=self.image[mask],
+            controls=self.controls[mask] if controls else None,
+        )
+
+
+def _sample(manifest: Manifest, images: SetImages) -> _Sample:
+    ids, _, _ = manifest_images(manifest)
+    if not np.array_equal(ids, images.ids):
+        raise p4.IntegrityError(
+            f"The image embeddings given for {manifest.set_name} are not those "
+            "of its manifest"
+        )
+    index = {image_id: row for row, image_id in enumerate(ids.tolist())}
+    items = manifest.items
+    names = _CONTROLS[manifest.set_name]
+    controls = [[float(item[name]) for name in names] for item in items]
+    if manifest.set_name == p4.PIXMO_MIXED:
+        for row, item in zip(controls, items, strict=True):
+            row.append(float(item["method"] == _COUNTING))
+    keys = ("cover", "n_other", "has_crowd")
+    columns = {
+        key: np.array([item.get(key, 0) for item in items], dtype=np.float64)
+        for key in keys
+    }
+    rows = np.array([index[item["image_id"]] for item in items], dtype=np.intp)
+    return _Sample(
+        name=manifest.set_name,
+        quotas=dict(manifest.quotas),
+        ids=ids,
+        rows=rows,
+        count=np.array([item["count"] for item in items], dtype=np.int64),
+        category=np.array([item["category"] for item in items], dtype=np.str_),
+        image=ids[rows],
+        ranking=np.array([bool(item["ranking"]) for item in items]),
+        boundary=np.array([bool(item["boundary"]) for item in items]),
+        controls=np.asarray(controls, dtype=np.float64),
+        columns=columns,
+        x=images.x[rows],
+    )
+
+
+def _float(value: float | None) -> float | None:
+    return None if value is None or not math.isfinite(value) else float(value)
+
+
+def _estimate(
+    value: float | None, replicates: list[float | None]
+) -> dict[str, Any]:
+    interval = st.percentile_interval(replicates)
+    return {
+        "value": _float(value),
+        "low": interval.low,
+        "high": interval.high,
+        "undefined": interval.undefined,
+    }
+
+
+class _Bootstrap:
+    """Full-sample value and replicate values of statistics on one set."""
+
+    def __init__(self, sample: _Sample, replicates: int) -> None:
+        self._draws = st.image_draws(sample.ids, replicates)
+
+    def run(
+        self, statistic: Callable[..., float | None], *samples: st.Items
+    ) -> tuple[float | None, list[float | None]]:
+        return statistic(*samples), st.replicate_values(
+            statistic, self._draws, *samples
+        )
+
+
+def _difference(
+    first: tuple[float | None, list[float | None]],
+    second: tuple[float | None, list[float | None]],
+) -> dict[str, Any]:
+    value = (
+        None if first[0] is None or second[0] is None else first[0] - second[0]
+    )
+    return _estimate(value, st.paired_difference(first[1], second[1]))
+
+
+def _ranked(
+    sample: _Sample,
+    projection: _arrays.FloatArray,
+    caption_set: number.Captions,
+    null_samples: int,
+    seed: int,
+) -> dict[str, Any]:
+    """rho_wc of a projection with T1 and T2 against its own null bands."""
+    value = _ranking_rho(sample, projection)
+    rho = None if math.isnan(value) else value
+    bands = sensitivity.null_bands(
+        sample.x[sample.ranking],
+        lambda values: _ranking_rho(sample, values),
+        caption_set.x,
+        caption_set.n,
+        caption_set.groups,
+        n_samples=null_samples,
+        seed=seed,
+    )
+    q95 = dict(zip(decision.NULL_BANDS, bands.as_tuple(), strict=True))
+    t2 = rho is not None and all(
+        band is not None and abs(rho) > band for band in q95.values()
+    )
+    return {
+        "rho_wc": _float(rho),
+        "null_q95": q95,
+        "t1": rho is not None and rho >= decision.MIN_RHO,
+        "t2": t2,
+    }
+
+
+def _ranking_rho(sample: _Sample, values: npt.NDArray[Any]) -> float:
+    """rho_wc of a projection of the ranking items, NaN when undefined."""
+    mask = sample.ranking
+    items = st.Items(
+        score=values,
+        count=sample.count[mask],
+        category=sample.category[mask],
+        image=sample.image[mask],
+    )
+    rho = st.rho_wc(items, sample.quotas)
+    return math.nan if rho is None else rho
+
+
+def _within(result: confounds.WithinCategory) -> dict[str, Any]:
+    return {
+        "rho": _float(result.rho),
+        "n_items": result.n_items,
+        "categories": len(result.categories),
+    }
+
+
+def _strata(sample: _Sample, p: _arrays.FloatArray) -> dict[str, Any]:
+    """The exploratory Q3 strata of the coco-fresh ranking set."""
+    mask = sample.ranking
+    score, count, category = p[mask], sample.count[mask], sample.category[mask]
+    options = {
+        "min_category": decision.MIN_CATEGORY,
+        "min_distinct": decision.MIN_DISTINCT,
+    }
+
+    def within(rows: npt.NDArray[np.bool_]) -> dict[str, Any]:
+        return _within(
+            confounds.within_category_rho(
+                score[rows], count[rows], category[rows], **options
+            )
+        )
+
+    image = sample.image[mask]
+    _, inverse, per_image = np.unique(
+        image, return_inverse=True, return_counts=True
+    )
+    terciles = confounds.tercile_strata(
+        score, count, category, sample.columns["n_other"][mask], **options
+    )
+    return {
+        "low_prominence": within(
+            sample.columns["cover"][mask] < p4.PROMINENCE_LOW
+        ),
+        "clutter_terciles": [
+            {
+                "index": stratum.index,
+                "low": stratum.low,
+                "high": stratum.high,
+                **_within(stratum.result),
+            }
+            for stratum in terciles
+        ],
+        "no_crowd": within(sample.columns["has_crowd"][mask] == 0),
+        "single_item_images": within(per_image[inverse] == 1),
+    }
+
+
+def _q7(sample: _Sample, p: _arrays.FloatArray) -> dict[str, Any]:
+    """Per-category structure of rho_wc (exploratory)."""
+    mask = sample.ranking
+    items = sample.items(p, mask)
+    per_category = {
+        name: _float(seen.spearman(*items.of(name, "score", "count")))
+        for name in sorted(sample.quotas)
+    }
+    defined = [v for v in per_category.values() if v is not None]
+
+    def over(names: Sequence[str]) -> float | None:
+        if not names:
+            return None
+        rows = np.isin(sample.category, list(names)) & mask
+        quotas = {name: sample.quotas[name] for name in names}
+        return _float(st.rho_wc(sample.items(p, rows), quotas))
+
+    names = sorted(sample.quotas)
+    overlap = sensitivity.overlaps_object_noun(names)
+    return {
+        "per_category": per_category,
+        "unweighted_mean": float(np.mean(defined)) if defined else None,
+        "without_person": over([n for n in names if n != "person"])
+        if "person" in names
+        else None,
+        "overlap": over([n for n, o in zip(names, overlap, strict=True) if o]),
+        "no_overlap": over(
+            [n for n, o in zip(names, overlap, strict=True) if not o]
+        ),
+    }
+
+
+def _prompt_x(
+    encoder: Encoder, categories: Sequence[str]
+) -> dict[str, _arrays.FloatArray]:
+    """Unit prompt embeddings for counts 2..10 per category (memo 4, S2)."""
+    phrases = {name: p4.prompt_plural(name) for name in categories}
+    prompts = realbench.build_prompts(
+        sorted(set(phrases.values())), st.RANKING_COUNTS, "single"
+    )
+    texts = [text for row in prompts.texts for prompt in row for text in prompt]
+    unit = _arrays.unit_rows(
+        np.asarray(encoder.embed_texts(texts), dtype=np.float64)
+    )
+    width = len(st.RANKING_COUNTS)
+    by_phrase = {
+        phrase: unit[index * width : (index + 1) * width]
+        for index, phrase in enumerate(prompts.noun_phrases)
+    }
+    return {name: by_phrase[phrase] for name, phrase in phrases.items()}
+
+
+def _primary(
+    encoder: Encoder,
+    sample: _Sample,
+    directions: Mapping[str, _arrays.FloatArray],
+    side: TextSide,
+    committed: Mapping[str, float],
+    replicates: int,
+    null_samples: int,
+    seed: int,
+) -> dict[str, Any]:
+    """Q1 to Q7 of one primary set (memo section 5)."""
+    rank, bound = sample.ranking, sample.boundary
+    quotas = sample.quotas
+    boot = _Bootstrap(sample, replicates)
+    p = sample.x @ directions["w"]
+    p_pl = sample.x @ directions["v_pl"]
+    p_refit = sample.x @ directions["w_2to10"]
+
+    def rho(items: st.Items) -> float | None:
+        return st.rho_wc(items, quotas)
+
+    def a12(items: st.Items) -> float | None:
+        return st.a12(items, quotas)
+
+    rho_p = boot.run(rho, sample.items(p, rank))
+    rho_pl = boot.run(rho, sample.items(p_pl, rank))
+    rho_refit = boot.run(rho, sample.items(p_refit, rank))
+    a_adj = boot.run(lambda i: st.a_adj(i, quotas), sample.items(p, rank))
+    partial = boot.run(
+        lambda i: st.partial_wc(i, quotas), sample.items(p, rank, controls=True)
+    )
+    a12_p = boot.run(a12, sample.items(p, bound))
+    a12_pl = boot.run(a12, sample.items(p_pl, bound))
+    helper = confounds.within_category_rho(
+        p[rank],
+        sample.count[rank],
+        sample.category[rank],
+        min_category=decision.MIN_CATEGORY,
+        min_distinct=decision.MIN_DISTINCT,
+    )
+    ranked = {
+        name: _ranked(
+            sample,
+            sample.x[rank] @ directions[name],
+            side.captions[name],
+            null_samples,
+            seed,
+        )
+        for name in _RANKED_DIRECTIONS
+    }
+    curve = {"1": float(np.mean(p[bound & (sample.count == 1)]))}
+    for n in st.RANKING_COUNTS:
+        curve[str(n)] = float(np.mean(p[rank & (sample.count == n)]))
+    zero_shot_x = _prompt_x(encoder, sorted(quotas))
+    class_x = np.stack([zero_shot_x[name] for name in sample.category[rank]])
+    zero_shot = st.zero_shot_expectation(
+        sample.x[rank], class_x, encoder.logit_scale()
+    )
+    full = np.zeros(len(p))
+    full[rank] = zero_shot
+    rho_zs = boot.run(rho, sample.items(full, rank))
+    probe = np.zeros(len(p))
+    probe[rank] = st.probe_scores(
+        sample.x[rank], sample.count[rank], sample.image[rank]
+    )
+    told = st.told_support(
+        p[rank],
+        sample.count[rank],
+        sample.image[rank],
+        committed["r0_slope"],
+        committed["r0_intercept"],
+        committed["r0_sigma"],
+    )
+    q3: dict[str, Any] = {
+        "partial_wc": _estimate(*partial),
+        "controls": list(_CONTROLS[sample.name]),
+        "object_size": sample.name in p4.COCO_SETS,
+    }
+    if sample.name == p4.COCO_FRESH:
+        q3["strata"] = _strata(sample, p)
+    return {
+        "q1": {
+            "rho_wc": _estimate(*rho_p),
+            "rho_wc_helper": _float(helper.rho),
+            "a_adj": _estimate(*a_adj),
+            "snr": dataclasses.asdict(st.snr(sample.items(p, rank))),
+        },
+        "directions": ranked,
+        "plural": {
+            "rho_wc": _estimate(*rho_pl),
+            "difference": _difference(rho_p, rho_pl),
+        },
+        "q2": {
+            "a12": _estimate(*a12_p),
+            "a12_plural": _estimate(*a12_pl),
+            "d": _difference(a12_pl, a12_p),
+            "a1m": _float(
+                st.a1m(sample.items(p, rank), sample.items(p, bound), quotas)
+            ),
+            "a1m_plural": _float(
+                st.a1m(
+                    sample.items(p_pl, rank), sample.items(p_pl, bound), quotas
+                )
+            ),
+            "curve": curve,
+        },
+        "q3": q3,
+        "q4": {
+            "probe": {
+                "rho_wc": _float(rho(sample.items(probe, rank))),
+                "a_adj": _float(st.a_adj(sample.items(probe, rank), quotas)),
+            },
+            "zero_shot": {
+                "rho_wc": _float(rho_zs[0]),
+                "a_adj": _float(st.a_adj(sample.items(full, rank), quotas)),
+                "difference": _difference(rho_p, rho_zs),
+            },
+        },
+        "q5": {
+            "rho_wc": _estimate(*rho_refit),
+            "a_adj": _float(st.a_adj(sample.items(p_refit, rank), quotas)),
+            "difference": _difference(rho_refit, rho_p),
+        },
+        "q6": dataclasses.asdict(told),
+        "q7": _q7(sample, p),
+    }
+
+
+def _settings(replicates: int, null_samples: int) -> dict[str, float]:
+    settings = decision.preregistered_settings()
+    settings["bootstrap"] = replicates
+    settings["null_samples"] = null_samples
+    return settings
+
+
+def _provenance(
+    manifest: Manifest, images: SetImages, sample: _Sample
+) -> dict[str, Any]:
+    return {
+        "status": manifest.status,
+        "manifest_sha256": manifest.sha256,
+        "cache_key": images.key,
+        "items": {
+            "ranking": int(sample.ranking.sum()),
+            "boundary": int(sample.boundary.sum()),
+            "images": len(sample.ids),
+            "categories": len(sample.quotas),
+        },
+    }
+
+
+def _secondary(
+    sample: _Sample,
+    directions: Mapping[str, _arrays.FloatArray],
+    side: TextSide,
+    replicates: int,
+    null_samples: int,
+    seed: int,
+) -> dict[str, Any]:
+    """S4 on `coco-prominent` and S7 on `pixmo-mixed` (memo section 7)."""
+    p = sample.x @ directions["w"]
+    rank = sample.ranking
+    record: dict[str, Any] = {
+        "directions": {
+            "w": _ranked(
+                sample, p[rank], side.captions["w"], null_samples, seed
+            )
+        }
+    }
+    if sample.name == p4.PIXMO_MIXED:
+        boot = _Bootstrap(sample, replicates)
+        quotas = sample.quotas
+        record["a_adj"] = _estimate(
+            *boot.run(lambda i: st.a_adj(i, quotas), sample.items(p, rank))
+        )
+        record["partial_wc"] = _estimate(
+            *boot.run(
+                lambda i: st.partial_wc(i, quotas),
+                sample.items(p, rank, controls=True),
+            )
+        )
+        record["controls"] = [*_CONTROLS[sample.name], "method_counting"]
+    return record
+
+
+def _cross_probe(train: _Sample, test: _Sample) -> dict[str, Any]:
+    """The probe fitted on one primary set and scored on the other."""
+    scores = np.zeros(len(test.count))
+    scores[test.ranking] = st.cross_probe_scores(
+        train.x[train.ranking], train.count[train.ranking], test.x[test.ranking]
+    )
+    items = test.items(scores, test.ranking)
+    return {
+        "rho_wc": _float(st.rho_wc(items, test.quotas)),
+        "a_adj": _float(st.a_adj(items, test.quotas)),
+        "trained_on": train.name,
+    }
+
+
+def measure_checkpoint(
+    encoder: Encoder,
+    *,
+    checkpoint: str,
+    references: Mapping[str, Reference],
+    manifests: Mapping[str, Manifest],
+    images: Mapping[str, SetImages],
+    committed: Mapping[str, float],
+    replicates: int = st.BOOTSTRAP,
+    null_samples: int = decision.NULL_SAMPLES,
+    seed: int = 0,
+) -> dict[str, Any]:
+    """Computes the per-checkpoint statistics of memo sections 5 to 7.
+
+    The captions are embedded again, their directions must pass gate G3,
+    and every projection then uses the committed reference vectors. Primary
+    sets get Q1 to Q7 with the shared image bootstrap; `coco-prominent` gets
+    S4 and `pixmo-mixed` S7; an unavailable secondary set is skipped.
+
+    Args:
+        encoder: The checkpoint's towers.
+        checkpoint: One of CHECKPOINTS.
+        references: The committed references of all 18 checkpoints.
+        manifests: Manifest per set, from load_manifests.
+        images: Embeddings per available set, from embed_set.
+        committed: committed_scalars of the checkpoint; R0 is read from it.
+        replicates: Bootstrap replicates (BOOTSTRAP).
+        null_samples: Draws per null band (NULL_SAMPLES).
+        seed: Run seed of the null bands.
+
+    Returns:
+        The per-checkpoint record, JSON-serializable with metrics_json.
+
+    Raises:
+        IntegrityError: Gate G3 fails, a primary set is unavailable, or the
+            embeddings of a set are not those of its manifest.
+    """
+    side = text_side(encoder.embed_texts(caption_texts()))
+    reference = check_g3(references, checkpoint, side.directions)
+    directions = references[checkpoint].directions
+    samples: dict[str, _Sample] = {}
+    sets: dict[str, Any] = {}
+    for name in p4.SET_ORDER:
+        manifest = manifests[name]
+        if manifest.status != "available":
+            if name in p4.PRIMARY_SETS:
+                raise p4.IntegrityError(
+                    f"Gate G1: primary set {name} is unavailable"
+                )
+            sets[name] = {"status": manifest.status}
+            continue
+        if name not in images:
+            raise p4.IntegrityError(f"No image embeddings for {name}")
+        sample = _sample(manifest, images[name])
+        samples[name] = sample
+        record = _provenance(manifest, images[name], sample)
+        if name in p4.PRIMARY_SETS:
+            record |= _primary(
+                encoder,
+                sample,
+                directions,
+                side,
+                committed,
+                replicates,
+                null_samples,
+                seed,
+            )
+        else:
+            record |= _secondary(
+                sample, directions, side, replicates, null_samples, seed
+            )
+        sets[name] = record
+    first, second = p4.PRIMARY_SETS
+    for train, test in ((second, first), (first, second)):
+        sets[test]["q4"]["cross_probe"] = _cross_probe(
+            samples[train], samples[test]
+        )
+    return {
+        "checkpoint": checkpoint,
+        "lineage": phase3_registry.PHASE3_LINEAGES[checkpoint],
+        "seed": seed,
+        "settings": _settings(replicates, null_samples),
+        "reference": reference,
+        "text": {"scalars": {k: _float(v) for k, v in side.scalars.items()}},
+        "sets": sets,
+    }
+
+
+def metrics_json(metrics: Mapping[str, Any]) -> str:
+    """Serializes a per-checkpoint record as canonical JSON.
+
+    Raises:
+        ValueError: A value is NaN or infinite.
+    """
+    return _canonical(metrics)
+
+
+def benchmark_results(
+    metrics: Mapping[str, Any],
+) -> dict[str, decision.BenchmarkResult]:
+    """Builds the inputs of phase4_decision.decide_phase4 of one checkpoint.
+
+    Args:
+        metrics: The record of measure_checkpoint, or its parsed JSON.
+
+    Returns:
+        BenchmarkResult per decision benchmark.
+    """
+    results = {}
+    for name in decision.DECISION_BENCHMARKS:
+        record = metrics["sets"][name]
+        q2 = record["q2"]
+        results[name] = decision.BenchmarkResult(
+            directions={
+                key: decision.DirectionResult(
+                    rho_wc=record["directions"][key]["rho_wc"],
+                    null_q95=dict(record["directions"][key]["null_q95"]),
+                )
+                for key in decision.DIRECTIONS
+            },
+            a_adj_lower=record["q1"]["a_adj"]["low"],
+            partial_lower=record["q3"]["partial_wc"]["low"],
+            plural_rho_wc=record["plural"]["rho_wc"]["value"],
+            a12=q2["a12"]["value"],
+            a12_lower=q2["a12"]["low"],
+            a12_upper=q2["a12"]["high"],
+            a12_plural=q2["a12_plural"]["value"],
+            a12_plural_lower=q2["a12_plural"]["low"],
+            d_lower=q2["d"]["low"],
+        )
+    return results

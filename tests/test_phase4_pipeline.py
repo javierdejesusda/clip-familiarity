@@ -1,6 +1,7 @@
 """Tests for the Phase 4 pipeline: references, gates, caches and metrics."""
 
 import dataclasses
+import functools
 import hashlib
 import json
 import pathlib
@@ -551,9 +552,14 @@ class _Fixture:
         return self.images[image_id]
 
 
-def _number_of(text: str) -> int | None:
+@functools.cache
+def _caption_numbers() -> dict[str, int]:
     from clipfam import captions
 
+    return {item.text: item.n for item in captions.count_captions() if item.n}
+
+
+def _number_of(text: str) -> int | None:
     words = {
         "two": 2,
         "three": 3,
@@ -565,9 +571,7 @@ def _number_of(text: str) -> int | None:
         "nine": 9,
         "ten": 10,
     }
-    numbers = {
-        item.text: item.n for item in captions.count_captions() if item.n
-    }
+    numbers = _caption_numbers()
     if text in numbers:
         return numbers[text]
     for word in text.split():
@@ -922,3 +926,251 @@ class TestEmbedSet:
         manifest = _loaded(tmp_path, fixture)
         with pytest.raises(phase4_registry.IntegrityError, match="unavailable"):
             _embed(fixture, manifest, _StubEncoder(), tmp_path / "c.npz")
+
+
+_REPLICATES = 25
+_NULL = 10
+
+
+class _Run:
+    """One stubbed end-to-end run over synthetic manifests and images."""
+
+    def __init__(self, root: pathlib.Path) -> None:
+        self.fixtures = _all_fixtures()
+        fetch = root / "fetch"
+        for fixture in self.fixtures.values():
+            fixture.write(fetch)
+        self.manifests = pipe.load_manifests(fetch)
+        self.encoder = _StubEncoder()
+        self.images = {
+            name: _embed(
+                self.fixtures[name],
+                manifest,
+                self.encoder,
+                root / "cache" / f"{name}.npz",
+            )
+            for name, manifest in self.manifests.items()
+            if manifest.status == "available"
+        }
+        side = pipe.text_side(self.encoder.embed_texts(pipe.caption_texts()))
+        self.committed = {key: float(v) for key, v in side.scalars.items()}
+        self.references = {
+            name: pipe.Reference(
+                route="reconstructed",
+                cache_sha256=None,
+                scalars=self.committed,
+                directions=side.directions,
+            )
+            for name in _NAMES
+        }
+
+    def measure(self, **changes) -> dict:
+        arguments = {
+            "checkpoint": "b32-openai",
+            "references": self.references,
+            "manifests": self.manifests,
+            "images": self.images,
+            "committed": self.committed,
+            "replicates": _REPLICATES,
+            "null_samples": _NULL,
+        } | changes
+        return pipe.measure_checkpoint(self.encoder, **arguments)
+
+
+@pytest.fixture(scope="module")
+def run(tmp_path_factory: pytest.TempPathFactory) -> _Run:
+    return _Run(tmp_path_factory.mktemp("run"))
+
+
+@pytest.fixture(scope="module")
+def metrics(run: _Run) -> dict:
+    return run.measure()
+
+
+class TestMeasure:
+    def test_top_level_record(self, metrics: dict) -> None:
+        assert metrics["checkpoint"] == "b32-openai"
+        assert metrics["lineage"] == "openai"
+        assert metrics["reference"]["route"] == "reconstructed"
+        assert all(
+            v == pytest.approx(1.0)
+            for v in metrics["reference"]["cosines"].values()
+        )
+        assert metrics["settings"] == {
+            **phase4_decision.preregistered_settings(),
+            "bootstrap": _REPLICATES,
+            "null_samples": _NULL,
+        }
+        assert tuple(metrics["sets"]) == phase4_registry.SET_ORDER
+        assert metrics["sets"]["pixmo-mixed"] == {"status": "unavailable"}
+
+    def test_set_provenance(self, run: _Run, metrics: dict) -> None:
+        record = metrics["sets"]["coco-fresh"]
+        manifest = run.manifests["coco-fresh"]
+        assert record["status"] == "available"
+        assert record["manifest_sha256"] == manifest.sha256
+        assert record["cache_key"] == run.images["coco-fresh"].key
+        assert record["items"] == {
+            "ranking": 900,
+            "boundary": 600,
+            "images": len(run.images["coco-fresh"].ids),
+            "categories": 10,
+        }
+
+    def test_q1_ordering_on_the_ranking_set(self, metrics: dict) -> None:
+        for name in phase4_registry.PRIMARY_SETS:
+            q1 = metrics["sets"][name]["q1"]
+            assert q1["rho_wc"]["value"] > 0.5
+            assert q1["rho_wc"]["low"] <= q1["rho_wc"]["value"]
+            assert q1["rho_wc"]["undefined"] == 0
+            assert q1["rho_wc_helper"] == pytest.approx(
+                q1["rho_wc"]["value"], abs=1e-12
+            )
+            assert q1["a_adj"]["low"] > 0.5
+            assert set(q1["snr"]) == {"snr", "slope", "sd"}
+
+    def test_directions_with_their_bands(self, metrics: dict) -> None:
+        directions = metrics["sets"]["coco-fresh"]["directions"]
+        assert set(directions) == {
+            "w",
+            "w_AA",
+            "w_BB",
+            "w_2to10",
+            "w_2to10_AA",
+            "w_2to10_BB",
+        }
+        for record in directions.values():
+            assert set(record["null_q95"]) == set(phase4_decision.NULL_BANDS)
+            t2 = all(
+                abs(record["rho_wc"]) > band
+                for band in record["null_q95"].values()
+            )
+            assert record["t1"] == (record["rho_wc"] >= 0.30)
+            assert record["t2"] == t2
+        assert directions["w"]["rho_wc"] == pytest.approx(
+            metrics["sets"]["coco-fresh"]["q1"]["rho_wc"]["value"]
+        )
+
+    def test_q2_one_versus_many(self, metrics: dict) -> None:
+        q2 = metrics["sets"]["pixmo-points"]["q2"]
+        for key in ("a12", "a12_plural", "d"):
+            assert set(q2[key]) == {"value", "low", "high", "undefined"}
+        assert q2["d"]["value"] == pytest.approx(
+            q2["a12_plural"]["value"] - q2["a12"]["value"]
+        )
+        assert q2["a12"]["value"] > 0.5
+        assert set(q2["curve"]) == {str(n) for n in range(1, 11)}
+        assert q2["curve"]["10"] > q2["curve"]["2"]
+        assert 0 <= q2["a1m"] <= 1
+        assert 0 <= q2["a1m_plural"] <= 1
+
+    def test_q3_partial_and_strata(self, metrics: dict) -> None:
+        coco = metrics["sets"]["coco-fresh"]["q3"]
+        assert coco["controls"] == [
+            "item_area",
+            "n_other",
+            "mean_gradient",
+            "jpeg_bpp",
+        ]
+        assert coco["partial_wc"]["value"] > 0
+        strata = coco["strata"]
+        assert set(strata) == {
+            "low_prominence",
+            "clutter_terciles",
+            "no_crowd",
+            "single_item_images",
+        }
+        assert len(strata["clutter_terciles"]) == 3
+        assert strata["single_item_images"]["n_items"] == 898
+        pixmo = metrics["sets"]["pixmo-points"]["q3"]
+        assert pixmo["controls"] == [
+            "n_labels_other",
+            "mean_gradient",
+            "jpeg_bpp",
+        ]
+        assert "strata" not in pixmo
+        assert pixmo["object_size"] is False
+
+    def test_q4_probe_and_baselines(self, metrics: dict) -> None:
+        q4 = metrics["sets"]["coco-fresh"]["q4"]
+        assert q4["probe"]["rho_wc"] > 0.3
+        assert set(q4["cross_probe"]) == {"rho_wc", "a_adj", "trained_on"}
+        assert q4["cross_probe"]["trained_on"] == "pixmo-points"
+        assert set(q4["zero_shot"]) == {"rho_wc", "a_adj", "difference"}
+
+    def test_q5_refit_and_q6_told_support(self, metrics: dict) -> None:
+        record = metrics["sets"]["coco-fresh"]
+        assert set(record["q5"]) == {"rho_wc", "a_adj", "difference"}
+        assert set(record["q6"]) == {"mae", "constant_mae", "null_p5"}
+        assert record["q6"]["constant_mae"] == pytest.approx(20 / 9)
+
+    def test_q7_structure(self, metrics: dict) -> None:
+        q7 = metrics["sets"]["coco-fresh"]["q7"]
+        assert set(q7["per_category"]) == set(_COCO_CATEGORIES)
+        values = list(q7["per_category"].values())
+        assert q7["unweighted_mean"] == pytest.approx(np.mean(values))
+        assert q7["without_person"] is not None
+        assert set(q7) >= {"overlap", "no_overlap"}
+
+    def test_t5_plural_on_the_ranking_set(self, metrics: dict) -> None:
+        plural = metrics["sets"]["coco-fresh"]["plural"]
+        q1 = metrics["sets"]["coco-fresh"]["q1"]
+        assert plural["difference"]["value"] == pytest.approx(
+            q1["rho_wc"]["value"] - plural["rho_wc"]["value"]
+        )
+
+    def test_secondary_sets(self, metrics: dict) -> None:
+        prominent = metrics["sets"]["coco-prominent"]
+        assert set(prominent) == {
+            "status",
+            "manifest_sha256",
+            "cache_key",
+            "items",
+            "directions",
+        }
+        assert set(prominent["directions"]) == {"w"}
+
+    def test_json_is_canonical_and_deterministic(
+        self, run: _Run, metrics: dict
+    ) -> None:
+        text = pipe.metrics_json(metrics)
+        assert text.endswith("\n")
+        assert json.loads(text) == json.loads(pipe.metrics_json(run.measure()))
+        assert text == pipe.metrics_json(run.measure())
+
+    def test_decision_inputs(self, metrics: dict) -> None:
+        results = pipe.benchmark_results(metrics)
+        assert tuple(results) == phase4_registry.PRIMARY_SETS
+        coco = results["coco-fresh"]
+        record = metrics["sets"]["coco-fresh"]
+        assert (
+            coco.directions["w"].rho_wc == record["directions"]["w"]["rho_wc"]
+        )
+        assert coco.a_adj_lower == record["q1"]["a_adj"]["low"]
+        assert coco.partial_lower == record["q3"]["partial_wc"]["low"]
+        assert coco.plural_rho_wc == record["plural"]["rho_wc"]["value"]
+        assert coco.a12_upper == record["q2"]["a12"]["high"]
+        assert coco.d_lower == record["q2"]["d"]["low"]
+        decision = phase4_decision.decide_phase4(
+            {
+                bench: {name: results[bench] for name in _NAMES}
+                for bench in results
+            },
+            settings=phase4_decision.preregistered_settings(),
+        )
+        assert decision.transfer in (
+            phase4_decision.BOTH_BENCHMARKS,
+            phase4_decision.NOT_REPLICATED,
+        )
+
+    def test_missing_reference_fails_g3(self, run: _Run) -> None:
+        references = dict(run.references)
+        del references["l14-openai"]
+        with pytest.raises(phase4_registry.IntegrityError, match="G3"):
+            run.measure(references=references)
+
+    def test_images_of_another_set_are_refused(self, run: _Run) -> None:
+        images = dict(run.images)
+        images["coco-fresh"] = run.images["coco-prominent"]
+        with pytest.raises(phase4_registry.IntegrityError, match="coco-fresh"):
+            run.measure(images=images)
