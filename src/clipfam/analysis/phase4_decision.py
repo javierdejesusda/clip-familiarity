@@ -161,7 +161,8 @@ class Phase4Decision:
             CHANCE, per benchmark (reported, no condition).
         orders_one: Checkpoints meeting (o) per benchmark.
         p3_same_outcome: Checkpoints whose T1-and-T2 outcome is the same for
-            the three directions on each benchmark (context, no gate).
+            the three directions on each benchmark, with rho_wc defined for
+            all three (context, no gate).
         strong_share: Share of the 18 checkpoints with rho_wc(p) at least
             STRONG_RHO per benchmark (secondary S5, no gate).
         random_intercepts: Every random-intercept fit by condition key, or
@@ -673,15 +674,16 @@ def decide_phase4(
         same_here = True
         for bench in DECISION_BENCHMARKS:
             outcomes = []
+            defined = True
             for direction in DIRECTIONS:
-                found_lines = _ranking_failures(
-                    results[bench][name].directions[direction]
-                )
+                ranking = results[bench][name].directions[direction]
+                found_lines = _ranking_failures(ranking)
                 outcomes.append(not found_lines)
+                defined = defined and _value(ranking.rho_wc) is not None
                 lines.extend(
                     f"{bench} P3 {direction} {line}" for line in found_lines
                 )
-            same_here = same_here and len(set(outcomes)) == 1
+            same_here = same_here and defined and len(set(outcomes)) == 1
         same += same_here
         stable[name] = not lines
         models[name]["P3"] = not lines

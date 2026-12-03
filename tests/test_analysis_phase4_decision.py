@@ -370,6 +370,16 @@ def test_p3_same_outcome_is_context_only():
     assert "P3" not in result.failed
 
 
+@pytest.mark.parametrize("undefined", [d.DIRECTIONS, d.DIRECTIONS[1:2]])
+def test_p3_same_outcome_needs_every_direction_defined(undefined):
+    inputs = _inputs()
+    for direction in undefined:
+        _set_direction(inputs, _COCO, _NAMES[:1], direction, rho=None)
+    result = _decide(inputs)
+    assert result.p3_same_outcome == 17
+    assert not _flag(result, _NAMES[0], "P3")
+
+
 def test_strong_share_is_inclusive_and_over_all_eighteen():
     inputs = _inputs()
     _set_direction(inputs, _COCO, _NAMES[:9], "w", rho=0.49)
