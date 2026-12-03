@@ -2,24 +2,35 @@
 
 from collections.abc import Iterable
 from collections.abc import Iterator
+import concurrent.futures
 import dataclasses
 import functools
+import gc
 import hashlib
 import io
 import itertools
 import json
 import pathlib
+import time
+from types import SimpleNamespace
 from typing import Any
+import urllib.request
+import weakref
+import zipfile
 
 import numpy as np
 from PIL import Image
+import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 
+from clipfam import phase3_pipeline
 from clipfam import phase3_registry
 from clipfam import phase4_benchmarks as bench
 from clipfam import phase4_pipeline as pipe
 from clipfam import phase4_registry as p4
 from clipfam import phase4_run as run
+from clipfam import realbench
 from clipfam.analysis import phase4_decision
 
 _NAMES = tuple(phase3_registry.PHASE3_LINEAGES)
@@ -302,10 +313,17 @@ class TestFetch:
             seen.append((len(list(candidates)), requests))
             return {}
 
+        def stop(image_id: int) -> tuple[bytes, int]:
+            network.coco.append(image_id)
+            raise p4.IntegrityError("first image")
+
+        network.read_coco = stop  # type: ignore[method-assign]
         monkeypatch.setattr(pipe, "check_prominent_tables", check)
-        _fetch(tmp_path, network)
+        with pytest.raises(p4.IntegrityError, match="first image"):
+            _fetch(tmp_path, network)
 
         assert seen == [(0, 0)]
+        assert len(network.coco) >= 1
 
     def test_a_failed_prominent_check_stops_before_any_obtain(
         self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
@@ -832,12 +850,12 @@ class TestRunCheckpoint:
         assert all(path.parent == tmp_path / "cache" for path in caches)
 
 
-def _freshness(
-    fetch_dir: pathlib.Path, manifests: dict, **changes: Any
-) -> None:
+def _freshness(fetch_dir: pathlib.Path, loaded: dict, **changes: Any) -> None:
     record = {
         "statement": run.NO_DETECTED_OVERLAP,
-        "manifests": {name: m.sha256 for name, m in manifests.items()},
+        "coverage": "passed",
+        "drops": {f"F{rule}": rule for rule in range(1, 7)},
+        "manifests": {name: m.sha256 for name, m in loaded.items()},
     } | changes
     fetch_dir.mkdir(parents=True, exist_ok=True)
     (fetch_dir / run.FRESHNESS).write_text(json.dumps(record), "utf-8")
@@ -1132,3 +1150,910 @@ class TestExportReferences:
             )
 
         assert not (results / "phase4-reference").exists()
+
+
+class _Blob:
+    """A fetch result whose lifetime a test can observe."""
+
+    def __init__(self, key: str) -> None:
+        self.key = key
+
+
+class _BlobStore:
+    """Keeps a copy of every saved result and counts every load."""
+
+    def __init__(self, keys: Iterable[str] = ()) -> None:
+        self.saved = {key: _Blob(key) for key in keys}
+        self.loads: list[str] = []
+
+    def has(self, key: str) -> bool:
+        return key in self.saved
+
+    def load(self, key: str) -> _Blob | None:
+        self.loads.append(key)
+        return self.saved.get(key)
+
+    def save(self, key: str, value: _Blob) -> None:
+        self.saved[key] = _Blob(value.key)
+
+
+class _Streams:
+    """A fetch_many that answers by a rule and refuses to spin."""
+
+    def __init__(self, answer: Any, limit: int = 20) -> None:
+        self.answer = answer
+        self.limit = limit
+        self.opened = 0
+        self.requested: list[str] = []
+        self.made: list[weakref.ref[_Blob]] = []
+
+    def blob(self, key: str) -> _Blob:
+        found = _Blob(key)
+        self.made.append(weakref.ref(found))
+        return found
+
+    def __call__(self, keys: Iterator[str]) -> Iterator[tuple[str, Any]]:
+        self.opened += 1
+        if self.opened > self.limit:
+            raise AssertionError("the read-ahead keeps opening streams")
+        return self.answer(self, keys)
+
+
+def _read_ahead(order: str, streams: _Streams, store: _BlobStore) -> Any:
+    return run._ReadAhead(
+        tuple(order), streams, store.has, store.load, store.save
+    )
+
+
+class TestReadAhead:
+    def test_keeps_no_result_it_saved(self) -> None:
+        def reverse(streams: _Streams, keys: Iterator[str]) -> Iterator:
+            found = list(keys)
+            streams.requested.extend(found)
+            for key in reversed(found):
+                yield key, streams.blob(key)
+
+        streams = _Streams(reverse)
+        store = _BlobStore()
+        ahead = _read_ahead("abcde", streams, store)
+
+        assert ahead.get("a").key == "a"
+        gc.collect()
+
+        assert [ref() for ref in streams.made] == [None] * 5
+        assert sorted(store.saved) == list("abcde")
+        assert ahead.get("d").key == "d"
+        assert streams.requested == list("abcde")
+
+    def test_tests_presence_without_reading_stored_bytes(self) -> None:
+        def eager(streams: _Streams, keys: Iterator[str]) -> Iterator:
+            streams.requested.extend(keys)
+            for key in streams.requested:
+                yield key, streams.blob(key)
+
+        streams = _Streams(eager)
+        store = _BlobStore("bcde")
+        ahead = _read_ahead("abcdef", streams, store)
+
+        assert ahead.get("a").key == "a"
+
+        assert store.loads == ["a"]
+        assert streams.requested == ["a", "f"]
+
+    def test_a_failed_key_is_fetched_again_on_retry(self) -> None:
+        failed: set[str] = set()
+
+        def flaky(streams: _Streams, keys: Iterator[str]) -> Iterator:
+            for key in keys:
+                streams.requested.append(key)
+                if key in "bc" and key not in failed:
+                    failed.add(key)
+                    yield key, p4.IntegrityError(f"{key} unreadable")
+                else:
+                    yield key, streams.blob(key)
+
+        streams = _Streams(flaky)
+        ahead = _read_ahead("abcd", streams, _BlobStore())
+
+        assert ahead.get("a").key == "a"
+        with pytest.raises(p4.IntegrityError, match="b unreadable"):
+            ahead.get("b")
+        assert ahead.get("b").key == "b"
+        with pytest.raises(p4.IntegrityError, match="c unreadable"):
+            ahead.get("c")
+        assert ahead.get("c").key == "c"
+        assert ahead.get("d").key == "d"
+
+        assert streams.requested.count("b") == 2
+        assert streams.requested.count("c") == 2
+        assert streams.requested.count("d") == 1
+
+    def test_a_key_the_fetch_never_answers_raises(self) -> None:
+        def drop(streams: _Streams, keys: Iterator[str]) -> Iterator:
+            for key in keys:
+                if key != "b":
+                    yield key, streams.blob(key)
+
+        ahead = _read_ahead("abc", _Streams(drop), _BlobStore())
+
+        with pytest.raises(p4.IntegrityError, match="no result for b"):
+            ahead.get("b")
+
+    def test_close_ends_the_stream(self) -> None:
+        closed: list[str] = []
+
+        def tracked(streams: _Streams, keys: Iterator[str]) -> Iterator:
+            try:
+                for key in keys:
+                    yield key, streams.blob(key)
+            finally:
+                closed.append("closed")
+
+        ahead = _read_ahead("abc", _Streams(tracked), _BlobStore())
+        ahead.get("a")
+
+        ahead.close()
+
+        assert closed == ["closed"]
+
+
+class TestObtainerClose:
+    def test_close_ends_both_read_aheads(self, tmp_path: pathlib.Path) -> None:
+        network = _Network()
+        closed: list[str] = []
+
+        def tracked(pairs: Iterable[tuple[str, tuple[str, ...]]]) -> Iterator:
+            try:
+                yield from network.fetch_pixmo_many(pairs)
+            finally:
+                closed.append("pixmo")
+
+        obtain = run.obtainer(
+            _prepared(),
+            run.ImageStore(tmp_path),
+            read_coco=network.read_coco,
+            fetch_pixmo_many=tracked,
+        )
+        obtain(_source().candidates[p4.PIXMO_POINTS][0].item)
+        obtain(_source().candidates[p4.COCO_FRESH][0].item)
+
+        obtain.close()
+
+        assert closed == ["pixmo"]
+
+    def test_fetch_closes_the_obtainer_when_the_walk_raises(
+        self, tmp_path: pathlib.Path
+    ) -> None:
+        events: list[str] = []
+
+        class Stop:
+            def __call__(self, item: p4.Phase4Item) -> bench.Obtained:
+                events.append("obtain")
+                raise p4.IntegrityError("stopped")
+
+            def close(self) -> None:
+                events.append("close")
+
+        with pytest.raises(p4.IntegrityError, match="stopped"):
+            run.fetch(
+                _prepared(),
+                inventory=_inventory(),
+                coverage=_coverage(),
+                obtain=Stop(),  # type: ignore[arg-type]
+                out_dir=tmp_path / "fetch",
+                **_expected(),
+            )
+
+        assert events == ["obtain", "close"]
+
+
+class _InterruptedError(Exception):
+    """Stands for a fetch killed in the middle of the walk."""
+
+
+class TestResume:
+    def test_an_interrupted_fetch_resumes_without_repeating_an_attempt(
+        self, fetched: pathlib.Path, tmp_path: pathlib.Path
+    ) -> None:
+        first = _Network()
+
+        def killed(image_id: int) -> tuple[bytes, int]:
+            if len(first.coco) == 60:
+                raise _InterruptedError
+            return first.read_coco(image_id)
+
+        prepared = _prepared()
+        obtain = run.obtainer(
+            prepared,
+            run.ImageStore(tmp_path / "data"),
+            read_coco=killed,
+            fetch_pixmo_many=first.fetch_pixmo_many,
+        )
+        with pytest.raises(_InterruptedError):
+            run.fetch(
+                prepared,
+                inventory=_inventory(),
+                coverage=_coverage(),
+                obtain=obtain,
+                out_dir=tmp_path / "fetch",
+                **_expected(),
+            )
+        assert not (tmp_path / "fetch").exists()
+        recorded = {p.stem for p in (tmp_path / "data/coco").glob("*.json")}
+        again = _Network()
+
+        _fetch(tmp_path, again)
+
+        assert first.pixmo == []
+        assert 40 <= len(recorded) <= 60
+        assert again.coco
+        assert recorded.isdisjoint(str(image) for image in again.coco)
+        for path in (fetched / "fetch").iterdir():
+            assert (tmp_path / "fetch" / path.name).read_bytes() == (
+                path.read_bytes()
+            )
+
+
+class TestImageStore:
+    def test_a_write_stopped_before_its_rename_leaves_no_record(
+        self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        store = run.ImageStore(tmp_path)
+
+        def refuse(self: pathlib.Path, target: Any) -> pathlib.Path:
+            raise OSError("disk full")
+
+        monkeypatch.setattr(pathlib.Path, "replace", refuse)
+
+        with pytest.raises(OSError, match="disk full"):
+            store.save_coco("5", (b"jpeg", 1))
+        fetch = p4.ImageFetch("a" * 64, (), b"png")
+        with pytest.raises(OSError, match="disk full"):
+            store.save_pixmo("a" * 64, fetch)
+
+        assert not (tmp_path / "coco" / "5").exists()
+        assert store.load_coco("5") is None
+        assert store.load_pixmo("a" * 64) is None
+
+    def test_recorded_tests_the_record(self, tmp_path: pathlib.Path) -> None:
+        store = run.ImageStore(tmp_path)
+        store.save_coco("5", (b"jpeg", 1))
+
+        assert store.recorded("coco", "5")
+        assert not store.recorded("coco", "6")
+        assert not store.recorded("pixmo", "5")
+
+
+class _Response:
+    def __init__(self, data: bytes) -> None:
+        self.data = data
+
+    def __enter__(self) -> "_Response":
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        return None
+
+    def read(self) -> bytes:
+        return self.data
+
+
+def _pin(name: str, data: bytes) -> p4.ReferenceFile:
+    return p4.ReferenceFile(
+        name,
+        len(data),
+        hashlib.sha256(data).hexdigest(),
+        f"https://pins.example/{name}",
+    )
+
+
+class TestFetchReference:
+    def test_a_download_that_fails_its_pin_keeps_no_file(
+        self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(
+            urllib.request, "urlopen", lambda url, timeout: _Response(b"abx")
+        )
+
+        with pytest.raises(p4.IntegrityError, match="pin"):
+            run._fetch_reference(_pin("t.zip", b"abc"), tmp_path)
+
+        assert sorted(tmp_path.iterdir()) == []
+
+    def test_a_matching_download_is_kept_and_read_from_disk_later(
+        self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        urls: list[str] = []
+        monkeypatch.setattr(
+            urllib.request,
+            "urlopen",
+            lambda url, timeout: urls.append(url) or _Response(b"abc"),
+        )
+        pin = _pin("t.zip", b"abc")
+
+        assert run._fetch_reference(pin, tmp_path) == b"abc"
+        assert run._fetch_reference(pin, tmp_path) == b"abc"
+
+        assert urls == [pin.url]
+        assert sorted(path.name for path in tmp_path.iterdir()) == ["t.zip"]
+
+
+def _zip(members: dict[str, bytes]) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for name, data in members.items():
+            archive.writestr(name, data)
+    return buffer.getvalue()
+
+
+class TestLoadPinnedTables:
+    def _hub(
+        self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        hub = tmp_path / "hub"
+        hub.mkdir()
+        annotations = hub / "annotations.zip"
+        annotations.write_bytes(
+            _zip(
+                {
+                    f"annotations/instances_{split}.json": json.dumps(
+                        {"split": split}
+                    ).encode()
+                    for split in run.COCO_INSTANCES
+                }
+            )
+        )
+        files = {}
+        for index, pin in enumerate(
+            (p4.PIXMO_COUNT_TRAIN, *p4.PIXMO_POINTS_FILES)
+        ):
+            path = hub / f"table-{index}.parquet"
+            pq.write_table(
+                pa.table(
+                    {
+                        "image_url": [f"https://img.example/{index}.png"],
+                        "image_sha256": [f"{index}" * 64],
+                        "label": ["cup"],
+                        "points": [[1.0, 2.0]],
+                        "collection_method": ["pointing"],
+                        "extra": [index],
+                    }
+                ),
+                path,
+            )
+            files[pin] = path
+        official = hub / "official.parquet"
+        pq.write_table(
+            pa.table({"image_url": ["u"], "image_sha256": ["e" * 64]}),
+            official,
+        )
+        files[p4.COCO_FILES[0]] = annotations
+        monkeypatch.setattr(phase3_registry, "fetch_pinned", files.__getitem__)
+        monkeypatch.setattr(
+            phase3_registry,
+            "fetch_dataset_files",
+            lambda key: (official,) if key == "pixmo-official" else (),
+        )
+
+    def test_parses_the_tables_and_never_requests_tallyqa(
+        self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self._hub(tmp_path, monkeypatch)
+        vg = _zip({run.VG_MEMBER: json.dumps([{"image_id": 1}]).encode()})
+        pins = (_pin("image_data.json.zip", vg), _pin("tallyqa.zip", b"tq"))
+        monkeypatch.setattr(p4, "REFERENCE_FILES", pins)
+        urls: list[str] = []
+        monkeypatch.setattr(
+            urllib.request,
+            "urlopen",
+            lambda url, timeout: urls.append(url) or _Response(vg),
+        )
+
+        tables = run.load_pinned_tables(tmp_path / "reference")
+
+        assert urls == [pins[0].url]
+        assert tables.coco_instances == {
+            split: {"split": split} for split in run.COCO_INSTANCES
+        }
+        assert tables.vg_images == [{"image_id": 1}]
+        assert tables.pixmo_count_rows == [
+            {
+                "image_url": "https://img.example/0.png",
+                "image_sha256": "0" * 64,
+            },
+            {"image_url": "u", "image_sha256": "e" * 64},
+        ]
+        assert len(tables.pixmo_points_rows) == len(p4.PIXMO_POINTS_FILES)
+        assert set(tables.pixmo_points_rows[0]) == {
+            "image_url",
+            "image_sha256",
+            "label",
+            "points",
+            "collection_method",
+        }
+
+    def test_a_reference_file_that_differs_from_its_pin_stops(
+        self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self._hub(tmp_path, monkeypatch)
+        vg = _zip({run.VG_MEMBER: b"[]"})
+        monkeypatch.setattr(
+            p4, "REFERENCE_FILES", (_pin("image_data.json.zip", vg),)
+        )
+        folder = tmp_path / "reference"
+        folder.mkdir()
+        (folder / "image_data.json.zip").write_bytes(vg + b"x")
+
+        with pytest.raises(p4.IntegrityError, match="differs from its pin"):
+            run.load_pinned_tables(folder)
+
+
+class TestLoadCoverage:
+    def _results(self, root: pathlib.Path, pools: list[int]) -> pathlib.Path:
+        covariates = root / phase3_pipeline.COVARIATES_RUN
+        covariates.mkdir(parents=True)
+        for name in phase3_pipeline.COVARIATE_BENCHMARKS:
+            images = {f"{name}-{i}": {} for i in range(2)}
+            (covariates / f"{name}.json").write_text(
+                json.dumps({"metrics": {"images": images}}), "utf-8"
+            )
+        phase3 = root / phase3_pipeline.RUN
+        phase3.mkdir()
+        for name, items in zip(pipe.CHECKPOINTS, pools, strict=True):
+            record = {"metrics": {"pool_scan": {"items": items}}}
+            (phase3 / f"{name}.json").write_text(json.dumps(record), "utf-8")
+        return root
+
+    def test_reads_the_hashes_and_the_agreed_pool_scan(
+        self, tmp_path: pathlib.Path
+    ) -> None:
+        results = self._results(tmp_path, [501] * 18)
+
+        coverage = run.load_coverage(results)
+
+        assert coverage == {
+            **{
+                name: frozenset({f"{name}-0", f"{name}-1"})
+                for name in phase3_pipeline.COVARIATE_BENCHMARKS
+            },
+            phase3_pipeline.POOL: 501,
+        }
+
+    def test_a_disagreeing_pool_scan_stops(
+        self, tmp_path: pathlib.Path
+    ) -> None:
+        results = self._results(tmp_path, [501] * 17 + [500])
+
+        with pytest.raises(p4.IntegrityError, match="disagree"):
+            run.load_coverage(results)
+
+
+class TestPrepare:
+    def test_builds_the_table_facts_and_passes_them_to_the_tables(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        calls: dict[str, Any] = {}
+
+        def coco_tables(instances, *, vg_coco_ids, flickr):
+            calls["coco"] = (list(instances), vg_coco_ids, flickr)
+            return SimpleNamespace(
+                candidates={p4.COCO_FRESH: ("c",)}, drops={"F1": 1}
+            )
+
+        def pixmo_tables(rows, *, flickr):
+            calls["pixmo"] = (rows, flickr)
+            return SimpleNamespace(
+                candidates={p4.PIXMO_POINTS: ("p",)},
+                drops={"F2": 2},
+                aliases={"a" * 64: ("u",)},
+            )
+
+        monkeypatch.setattr(bench, "coco_tables", coco_tables)
+        monkeypatch.setattr(bench, "pixmo_tables", pixmo_tables)
+        instances = {
+            "val2017": {
+                "images": [
+                    {
+                        "id": 101,
+                        "flickr_url": "http://farm.example/11_ab.jpg",
+                        "file_name": "000000000101.jpg",
+                    }
+                ]
+            }
+        }
+        points = [{"image_url": "x"}]
+        tables = run.PinnedTables(
+            coco_instances=instances,
+            vg_images=[
+                {"coco_id": 5, "flickr_id": 7},
+                {"coco_id": None, "flickr_id": None},
+                {"coco_id": 6, "flickr_id": 0},
+            ],
+            pixmo_count_rows=[
+                {
+                    "image_url": "http://farm.example/12_cd.jpg",
+                    "image_sha256": "b" * 64,
+                }
+            ],
+            pixmo_points_rows=points,
+        )
+
+        prepared = run.prepare(tables)
+
+        flickr = bench.FlickrIds(
+            visual_genome=frozenset({7}),
+            pixmo_count=frozenset({12}),
+            coco=frozenset({11}),
+        )
+        assert prepared.flickr == flickr
+        assert prepared.vg_coco_ids == frozenset({5, 6})
+        assert calls["coco"] == ([instances["val2017"]], {5, 6}, flickr)
+        assert calls["pixmo"] == (points, flickr)
+        assert prepared.candidates == {
+            p4.COCO_FRESH: ("c",),
+            p4.PIXMO_POINTS: ("p",),
+        }
+        assert prepared.table_drops == {"coco": {"F1": 1}, "pixmo": {"F2": 2}}
+        assert prepared.coco_flickr_urls == {
+            101: "http://farm.example/11_ab.jpg"
+        }
+        assert prepared.coco_members == {101: ("val2017", "000000000101.jpg")}
+        assert prepared.pixmo_aliases == {"a" * 64: ("u",)}
+        assert prepared.pixmo_count_sha256 == frozenset({"b" * 64})
+
+
+class TestCocoReader:
+    def _reader(self, monkeypatch: pytest.MonkeyPatch, built: list[str]) -> Any:
+        def members(read: Any, size: int) -> dict[str, str]:
+            time.sleep(0.05)
+            return {
+                f"val2017/{image:012d}.jpg": f"m{image}" for image in (1, 2)
+            }
+
+        monkeypatch.setattr(p4, "zip_members", members)
+        monkeypatch.setattr(
+            p4,
+            "read_stored_member",
+            lambda read, member: (member.encode(), 2),
+        )
+        prepared = _prepared(
+            coco_members={
+                image: ("val2017", f"{image:012d}.jpg") for image in (1, 2, 3)
+            }
+        )
+        return run.coco_reader(
+            prepared, range_reader=lambda url: built.append(url) or url
+        )
+
+    def test_reads_the_member_of_the_image(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        built: list[str] = []
+        read = self._reader(monkeypatch, built)
+
+        assert read(2) == (b"m2", 2)
+        with pytest.raises(p4.IntegrityError, match="not in the pinned zip"):
+            read(3)
+
+        assert built == [p4.hub_url(p4.COCO_ZIPS["val2017"])]
+
+    def test_builds_the_member_table_once_under_concurrent_reads(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        built: list[str] = []
+        read = self._reader(monkeypatch, built)
+
+        with concurrent.futures.ThreadPoolExecutor(8) as pool:
+            found = list(pool.map(read, [1, 2] * 8))
+
+        assert found == [(b"m1", 2), (b"m2", 2)] * 8
+        assert len(built) == 1
+
+
+class TestPhase3Images:
+    def test_reads_each_benchmark_with_its_wanted_set(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def benchmark(*hashes: str) -> SimpleNamespace:
+            items = [SimpleNamespace(image_sha256=h) for h in hashes]
+            return SimpleNamespace(
+                paths=(f"{hashes[0]}.parquet",),
+                scan=SimpleNamespace(items=items),
+            )
+
+        monkeypatch.setattr(
+            phase3_pipeline,
+            "load_benchmarks",
+            lambda: {
+                "countbench": benchmark("a", "b"),
+                "pixmo": benchmark("c"),
+            },
+        )
+        seen: list[tuple[Any, str, set[str]]] = []
+
+        def iter_images(paths, key, *, wanted):
+            seen.append((paths, key, set(wanted)))
+            yield from (
+                (index, f"{key}{h}".encode())
+                for index, h in enumerate(sorted(wanted))
+            )
+
+        monkeypatch.setattr(realbench, "iter_images", iter_images)
+
+        found = list(run.phase3_images())
+
+        assert seen == [
+            (("a.parquet",), "countbench", {"a", "b"}),
+            (("c.parquet",), "pixmo", {"c"}),
+        ]
+        assert found == [
+            ("countbench", b"countbencha"),
+            ("countbench", b"countbenchb"),
+            ("pixmo", b"pixmoc"),
+        ]
+
+
+class TestGateG4Edges:
+    @pytest.mark.parametrize(("bits", "fails"), [(4, True), (5, False)])
+    def test_f4_against_the_inventory_stops_at_distance_4(
+        self, bits: int, fails: bool
+    ) -> None:
+        near = _flip(_dhash(_INVENTORY_IMAGES[1]), bits)
+        manifests = _g4_manifests(pixmo_points=[("d" * 64, "d" * 64, near)])
+
+        if fails:
+            with pytest.raises(p4.IntegrityError, match=r"Gate G4.*F4"):
+                _g4(manifests)
+        else:
+            assert _g4(manifests)["images"]["checked"] == 9
+
+    def test_a_near_duplicate_at_distance_4_in_one_set_fails(self) -> None:
+        near = _flip(_dhash(_noise_png(1)), 4)
+
+        with pytest.raises(p4.IntegrityError, match=r"Gate G4.*distance 4"):
+            _g4(_g4_manifests(coco_fresh=[("998", "c" * 64, near)]))
+
+    def test_a_byte_duplicate_in_one_source_fails(self) -> None:
+        data = _noise_png(1)
+        far = _flip(_dhash(data), 20)
+
+        with pytest.raises(p4.IntegrityError, match="byte-identical"):
+            _g4(_g4_manifests(coco_fresh=[("997", data, far)]))
+
+    def test_one_image_under_two_categories_is_checked_once(self) -> None:
+        data = _noise_png(0)
+        manifests = _g4_manifests(coco_fresh=[("100", data, _dhash(data))])
+
+        assert len(manifests[p4.COCO_FRESH].items) == 5
+        assert _g4(manifests)["images"]["checked"] == 8
+
+    def test_two_byte_records_of_one_image_fail(self) -> None:
+        manifests = _g4_manifests(coco_prominent=[("100", "d" * 64, 77)])
+
+        with pytest.raises(p4.IntegrityError, match="two byte records"):
+            _g4(manifests)
+
+
+class TestReplayRecords:
+    def test_a_failed_replay_removes_an_earlier_freshness_record(
+        self, fetched: pathlib.Path, tmp_path: pathlib.Path
+    ) -> None:
+        fetch_dir = _copy(fetched / "fetch", tmp_path / "fetch")
+        _replay(fetch_dir)
+        assert (fetch_dir / run.FRESHNESS).is_file()
+        log = fetch_dir / run.SELECTION_LOG
+        lines = log.read_text("utf-8").splitlines(keepends=True)
+        log.write_bytes("".join(lines[:-1]).encode("utf-8"))
+
+        with pytest.raises(p4.IntegrityError, match="replay"):
+            _replay(fetch_dir)
+
+        assert not (fetch_dir / run.FRESHNESS).exists()
+
+    def test_an_unavailable_primary_set_stops_at_gate_g1(
+        self, tmp_path: pathlib.Path
+    ) -> None:
+        candidates = {
+            name: tuple(found) for name, found in _source().candidates.items()
+        } | {p4.COCO_FRESH: ()}
+        expected = _expected()
+        expected["expected_categories"][p4.COCO_FRESH] = 0
+        expected["expected_tables"][p4.COCO_FRESH] = {}
+        network = _Network()
+        prepared = _prepared(candidates=candidates)
+        obtain = run.obtainer(
+            prepared,
+            run.ImageStore(tmp_path / "data"),
+            read_coco=network.read_coco,
+            fetch_pixmo_many=network.fetch_pixmo_many,
+        )
+        selection = run.fetch(
+            prepared,
+            inventory=_inventory(),
+            coverage=_coverage(),
+            obtain=obtain,
+            out_dir=tmp_path / "fetch",
+            **expected,
+        )
+        assert selection.status[p4.COCO_FRESH] == "unavailable"
+        assert network.coco == []
+        assert network.pixmo == []
+
+        with pytest.raises(p4.IntegrityError, match=r"Gate G1.*coco-fresh"):
+            run.replay_fetch(
+                prepared,
+                coverage=_coverage(),
+                fetch_dir=tmp_path / "fetch",
+                **expected,
+            )
+
+        assert not (tmp_path / "fetch" / run.FRESHNESS).exists()
+
+
+class TestFreshnessRecord:
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "[]",
+            "null",
+            '"no detected overlap under F1 to F6"',
+            "{",
+        ],
+    )
+    def test_a_record_that_is_not_an_object_fails_gate_g4(
+        self, text: str, tmp_path: pathlib.Path
+    ) -> None:
+        (tmp_path / run.FRESHNESS).write_text(text, "utf-8")
+
+        with pytest.raises(p4.IntegrityError, match="Gate G4"):
+            run.check_freshness(tmp_path, _status_manifests())
+
+    @pytest.mark.parametrize(
+        "changes",
+        [
+            {"coverage": "failed"},
+            {"coverage": None},
+            {"drops": None},
+            {"drops": {f"F{rule}": 0 for rule in range(1, 6)}},
+            {"drops": {f"F{rule}": 0 for rule in range(1, 8)}},
+            {"drops": {f"F{rule}": -1 for rule in range(1, 7)}},
+            {"drops": {f"F{rule}": True for rule in range(1, 7)}},
+            {"drops": {f"F{rule}": 1.0 for rule in range(1, 7)}},
+            {"statement": None},
+            {"manifests": None},
+        ],
+    )
+    def test_a_record_with_a_defect_fails_gate_g4(
+        self, changes: dict[str, Any], tmp_path: pathlib.Path
+    ) -> None:
+        manifests = _status_manifests()
+        _freshness(tmp_path, manifests, **changes)
+        path = tmp_path / run.FRESHNESS
+        record = json.loads(path.read_text("utf-8"))
+        path.write_text(
+            json.dumps({k: v for k, v in record.items() if v is not None}),
+            "utf-8",
+        )
+
+        with pytest.raises(p4.IntegrityError, match="Gate G4"):
+            run.check_freshness(tmp_path, manifests)
+
+
+class TestDecisionRecords:
+    def _edit(self, run_dir: pathlib.Path, edit: Any) -> None:
+        path = run_dir / f"{_NAMES[3]}.json"
+        record = edit(json.loads(path.read_text("utf-8")))
+        path.write_text(json.dumps(record), "utf-8")
+
+    @pytest.mark.parametrize("seed", [False, 0.0, "0", None])
+    def test_a_seed_that_is_not_the_integer_0_fails(
+        self, seed: Any, measured: _Measured, tmp_path: pathlib.Path
+    ) -> None:
+        _decision_inputs(measured, tmp_path, _NAMES)
+        self._edit(tmp_path, lambda record: record | {"seed": seed})
+
+        with pytest.raises(p4.IntegrityError, match="seed 0"):
+            run.update_decision(tmp_path, measured.manifests)
+
+        assert not (tmp_path / run.DECISION).exists()
+
+    def test_an_unavailable_set_recorded_as_available_fails(
+        self, measured: _Measured, tmp_path: pathlib.Path
+    ) -> None:
+        _decision_inputs(measured, tmp_path, _NAMES)
+        assert measured.manifests[p4.PIXMO_MIXED].status == "unavailable"
+
+        def edit(record: dict[str, Any]) -> dict[str, Any]:
+            record["sets"][p4.PIXMO_MIXED] = {
+                "status": "available",
+                "manifest_sha256": "0" * 64,
+            }
+            return record
+
+        self._edit(tmp_path, edit)
+
+        with pytest.raises(p4.IntegrityError, match="status of pixmo-mixed"):
+            run.update_decision(tmp_path, measured.manifests)
+
+    @pytest.mark.parametrize(
+        "edit",
+        [
+            lambda record: [record],
+            lambda record: {k: v for k, v in record.items() if k != "sets"},
+            lambda record: record | {"sets": {}},
+            lambda record: record | {"sets": []},
+            lambda record: {k: v for k, v in record.items() if k != "seed"},
+            lambda record: {k: v for k, v in record.items() if k != "settings"},
+        ],
+        ids=[
+            "list",
+            "no-sets",
+            "empty-sets",
+            "sets-list",
+            "no-seed",
+            "no-settings",
+        ],
+    )
+    def test_a_malformed_record_fails_as_an_integrity_error(
+        self, edit: Any, measured: _Measured, tmp_path: pathlib.Path
+    ) -> None:
+        _decision_inputs(measured, tmp_path, _NAMES)
+        self._edit(tmp_path, edit)
+
+        with pytest.raises(p4.IntegrityError, match=_NAMES[3]):
+            run.update_decision(tmp_path, measured.manifests)
+
+        assert not (tmp_path / run.DECISION).exists()
+
+    def test_records_with_differing_settings_fail(
+        self, measured: _Measured, tmp_path: pathlib.Path
+    ) -> None:
+        _decision_inputs(measured, tmp_path, _NAMES)
+
+        def edit(record: dict[str, Any]) -> dict[str, Any]:
+            record["settings"]["bootstrap"] += 1
+            return record
+
+        self._edit(tmp_path, edit)
+
+        with pytest.raises(p4.IntegrityError, match="differ in settings"):
+            run.update_decision(tmp_path, measured.manifests)
+
+        assert not (tmp_path / run.DECISION).exists()
+
+
+class TestSummary:
+    def test_lists_the_failed_conditions_and_the_reconstructed_references(
+        self,
+    ) -> None:
+        decided = SimpleNamespace(
+            decision="HOLD", reasons=("P1: 9 of 18 pass", "P3: undefined")
+        )
+        references = {
+            name: SimpleNamespace(
+                route="reconstructed" if name in _NAMES[2:4] else "verified"
+            )
+            for name in _NAMES
+        }
+
+        found = run.summary(decided, references)  # type: ignore[arg-type]
+
+        assert found.decision == "HOLD"
+        assert found.reasons == (
+            "P1: 9 of 18 pass",
+            "P3: undefined",
+            "Reconstructed reference directions (Route B): "
+            f"{_NAMES[2]}, {_NAMES[3]}",
+        )
+
+    def test_says_none_when_every_reference_is_verified(self) -> None:
+        decided = SimpleNamespace(decision="CONTINUE", reasons=())
+        references = {
+            name: SimpleNamespace(route="verified") for name in _NAMES
+        }
+
+        found = run.summary(decided, references)  # type: ignore[arg-type]
+
+        assert found.reasons == (
+            "Reconstructed reference directions (Route B): none",
+        )

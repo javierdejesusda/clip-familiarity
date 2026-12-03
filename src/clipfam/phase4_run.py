@@ -22,6 +22,7 @@ import io
 import itertools
 import json
 import pathlib
+import threading
 from typing import Any
 import urllib.request
 import zipfile
@@ -56,6 +57,7 @@ DECISION = "decision.json"
 
 NO_DETECTED_OVERLAP = "no detected overlap under F1 to F6"
 """The freshness statement of gate G4 (memo sections 3.2 and 7)."""
+_DROP_RULES = ("F1", "F2", "F3", "F4", "F5", "F6")
 
 COCO_READERS = 8
 """Range reads of COCO members in flight while the walk runs."""
@@ -81,10 +83,21 @@ def _canonical(obj: object) -> str:
     )
 
 
+def _write_bytes(path: pathlib.Path, data: bytes) -> None:
+    """Writes bytes to a temporary name, then renames it to `path`.
+
+    A write stopped part way leaves at most the temporary file, never a
+    truncated file under the final name.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    partial = path.with_name(path.name + ".partial")
+    partial.write_bytes(data)
+    partial.replace(path)
+
+
 def _write(path: pathlib.Path, text: str) -> None:
     """Writes UTF-8 text with LF line ends on every platform."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(text.encode("utf-8"))
+    _write_bytes(path, text.encode("utf-8"))
 
 
 def _read(path: pathlib.Path) -> str:
@@ -230,18 +243,25 @@ def prepare(tables: PinnedTables) -> Prepared:
 
 
 def _fetch_reference(ref: p4.ReferenceFile, folder: pathlib.Path) -> bytes:
-    """Returns a pinned reference file, downloading it when not cached."""
+    """Returns a pinned reference file, downloading it when not cached.
+
+    A download takes its final name only after it matched its pin.
+    """
     path = folder / ref.name
-    if not path.is_file():
-        folder.mkdir(parents=True, exist_ok=True)
-        with urllib.request.urlopen(ref.url, timeout=120) as response:
-            partial = path.with_name(path.name + ".partial")
-            partial.write_bytes(response.read())
-        partial.replace(path)
-    data = path.read_bytes()
+    if path.is_file():
+        data = path.read_bytes()
+        _check_pin(ref, data, path)
+        return data
+    with urllib.request.urlopen(ref.url, timeout=120) as response:
+        data = bytes(response.read())
+    _check_pin(ref, data, path)
+    _write_bytes(path, data)
+    return data
+
+
+def _check_pin(ref: p4.ReferenceFile, data: bytes, path: pathlib.Path) -> None:
     if len(data) != ref.size or hashlib.sha256(data).hexdigest() != ref.sha256:
         raise p4.IntegrityError(f"{path} differs from its pin")
-    return data
 
 
 def _zip_json(data: bytes, member: str) -> Any:
@@ -382,6 +402,15 @@ class ImageStore:
     def _record(self, source: str, image_id: str) -> pathlib.Path:
         return self.root / source / f"{image_id}.json"
 
+    def recorded(self, source: str, image_id: str) -> bool:
+        """Returns whether an image has a finished fetch, without its bytes.
+
+        Args:
+            source: 'coco' or 'pixmo'.
+            image_id: COCO image id or PixMo `image_sha256`.
+        """
+        return self._record(source, image_id).is_file()
+
     def read(self, set_name: str, image_id: str) -> bytes:
         """Returns the bytes of a manifest image.
 
@@ -401,8 +430,7 @@ class ImageStore:
     def save_coco(self, image_id: str, value: tuple[bytes, int]) -> None:
         """Stores the bytes of a COCO image, then its record."""
         data, attempts = value
-        self._path(_COCO, image_id).parent.mkdir(parents=True, exist_ok=True)
-        self._path(_COCO, image_id).write_bytes(data)
+        _write_bytes(self._path(_COCO, image_id), data)
         _write(
             self._record(_COCO, image_id),
             _canonical({"range_attempts": attempts}),
@@ -424,10 +452,8 @@ class ImageStore:
 
     def save_pixmo(self, image_sha256: str, fetch: p4.ImageFetch) -> None:
         """Stores the bytes of a PixMo image, if any, then its record."""
-        path = self._path(_PIXMO, image_sha256)
-        path.parent.mkdir(parents=True, exist_ok=True)
         if fetch.data is not None:
-            path.write_bytes(fetch.data)
+            _write_bytes(self._path(_PIXMO, image_sha256), fetch.data)
         record = {
             "fetched": fetch.data is not None,
             "attempts": [dataclasses.asdict(a) for a in fetch.attempts],
@@ -476,25 +502,30 @@ class _ReadAhead[T]:
 
     `get` returns a stored result, or requests the image first when it is
     not yet in flight and moves the read-ahead past it, so images the walk
-    skipped are never requested later. Results are stored as they arrive.
+    skipped are never requested later. Every result is saved as it arrives
+    and only the awaited one is kept in memory; a failure is kept until its
+    image is asked for, and that image is then released, so asking again
+    fetches it again.
     """
 
     def __init__(
         self,
         order: Sequence[str],
         fetch_many: Callable[[Iterator[str]], Iterator[tuple[str, Any]]],
+        recorded: Callable[[str], bool],
         load: Callable[[str], T | None],
         save: Callable[[str, T], None],
     ) -> None:
         self._order = order
         self._index = {key: i for i, key in enumerate(order)}
         self._fetch_many = fetch_many
+        self._recorded = recorded
         self._load = load
         self._save = save
         self._cursor = 0
         self._urgent: deque[str] = deque()
         self._requested: set[str] = set()
-        self._results: dict[str, T | BaseException] = {}
+        self._errors: dict[str, BaseException] = {}
         self._stream: Iterator[tuple[str, Any]] | None = None
 
     def _keys(self) -> Iterator[str]:
@@ -504,42 +535,75 @@ class _ReadAhead[T]:
             elif self._cursor < len(self._order):
                 key = self._order[self._cursor]
                 self._cursor += 1
-                if key in self._requested or self._load(key) is not None:
+                if key in self._requested or self._recorded(key):
                     continue
             else:
                 return
             self._requested.add(key)
             yield key
 
+    def _fail(self, key: str, error: BaseException) -> BaseException:
+        self._requested.discard(key)
+        return error
+
     def get(self, key: str) -> T:
+        """Returns the result of `key`, fetching it when needed.
+
+        Raises:
+            IntegrityError: The fetch ended without a result for `key`.
+            BaseException: The error the fetch returned for `key`.
+        """
         stored = self._load(key)
         if stored is not None:
             return stored
+        if key in self._errors:
+            raise self._fail(key, self._errors.pop(key))
         if key not in self._requested:
             self._urgent.append(key)
             self._cursor = max(self._cursor, self._index.get(key, -1) + 1)
-        while key not in self._results:
+        while True:
             if self._stream is None:
                 self._stream = self._fetch_many(self._keys())
             try:
                 done, value = next(self._stream)
             except StopIteration:
                 self._stream = None
+                if key in self._requested:
+                    raise self._fail(
+                        key,
+                        p4.IntegrityError(
+                            f"The fetch gave no result for {key}"
+                        ),
+                    ) from None
                 continue
-            if not isinstance(value, BaseException):
-                self._save(done, value)
-            self._results[done] = value
-        value = self._results.pop(key)
-        if isinstance(value, BaseException):
-            raise value
-        return value
+            if isinstance(value, BaseException):
+                if done == key:
+                    raise self._fail(key, value)
+                self._errors[done] = value
+                continue
+            result: T = value
+            self._save(done, result)
+            if done == key:
+                return result
+
+    def close(self) -> None:
+        """Ends the stream in flight, if any."""
+        if self._stream is not None:
+            close = getattr(self._stream, "close", None)
+            self._stream = None
+            if close is not None:
+                close()
 
 
 def _parallel[T](
     function: Callable[[str], T], keys: Iterator[str], workers: int
 ) -> Iterator[tuple[str, T | BaseException]]:
-    """Runs `function` over keys with a bounded window, in completion order."""
-    with concurrent.futures.ThreadPoolExecutor(workers) as pool:
+    """Runs `function` over keys with a bounded window, in completion order.
+
+    Closing the iterator cancels the calls not yet started.
+    """
+    pool = concurrent.futures.ThreadPoolExecutor(workers)
+    try:
         pending: dict[concurrent.futures.Future[T], str] = {}
         while True:
             for key in itertools.islice(keys, 2 * workers - len(pending)):
@@ -553,6 +617,33 @@ def _parallel[T](
                 key = pending.pop(future)
                 error = future.exception()
                 yield key, (future.result() if error is None else error)
+    finally:
+        pool.shutdown(wait=True, cancel_futures=True)
+
+
+class Obtainer:
+    """The obtain step of the walk over stored, read-ahead fetches.
+
+    Calling it obtains the image of an item; `close` ends the read-ahead.
+    """
+
+    def __init__(
+        self,
+        obtain: Callable[[p4.Phase4Item], bench.Obtained],
+        read_aheads: Sequence[_ReadAhead[Any]],
+    ) -> None:
+        """Wraps `obtain` and the read-aheads it draws from."""
+        self._obtain = obtain
+        self._read_aheads = read_aheads
+
+    def __call__(self, item: p4.Phase4Item) -> bench.Obtained:
+        """Returns the outcome of obtaining the image of `item`."""
+        return self._obtain(item)
+
+    def close(self) -> None:
+        """Ends every fetch in flight."""
+        for read_ahead in self._read_aheads:
+            read_ahead.close()
 
 
 def obtainer(
@@ -564,7 +655,7 @@ def obtainer(
         [Iterable[tuple[str, tuple[str, ...]]]], Iterator[p4.ImageFetch]
     ],
     coco_readers: int = COCO_READERS,
-) -> Callable[[p4.Phase4Item], bench.Obtained]:
+) -> Obtainer:
     """Returns the obtain step of the walk over stored, read-ahead fetches.
 
     Images are read ahead in walk order; every finished fetch is stored, so
@@ -583,7 +674,8 @@ def obtainer(
         coco_readers: COCO range reads in flight.
 
     Returns:
-        A function from an item to the outcome of obtaining its image.
+        A callable from an item to the outcome of obtaining its image, with
+        a `close` that ends the read-ahead.
     """
     order = walk_order(prepared.candidates)
 
@@ -595,14 +687,25 @@ def obtainer(
         for fetched in fetch_pixmo_many(pairs):
             yield fetched.image_sha256, fetched
 
-    coco = _ReadAhead(order[_COCO], coco_many, store.load_coco, store.save_coco)
-    pixmo = _ReadAhead(
-        order[_PIXMO], pixmo_many, store.load_pixmo, store.save_pixmo
+    coco = _ReadAhead(
+        order[_COCO],
+        coco_many,
+        functools.partial(store.recorded, _COCO),
+        store.load_coco,
+        store.save_coco,
     )
-    return bench.obtain_images(
+    pixmo = _ReadAhead(
+        order[_PIXMO],
+        pixmo_many,
+        functools.partial(store.recorded, _PIXMO),
+        store.load_pixmo,
+        store.save_pixmo,
+    )
+    obtain = bench.obtain_images(
         read_coco=lambda image_id: coco.get(str(image_id)),
         fetch_pixmo=pixmo.get,
     )
+    return Obtainer(obtain, (coco, pixmo))
 
 
 def coco_reader(
@@ -621,12 +724,16 @@ def coco_reader(
     Returns:
         A function from an image id to its bytes and range attempts.
     """
+    tables: dict[str, tuple[p4.RangeReader, Mapping[str, Any]]] = {}
+    lock = threading.Lock()
 
-    @functools.cache
     def members(split: str) -> tuple[p4.RangeReader, Mapping[str, Any]]:
-        pin = p4.COCO_ZIPS[split]
-        read = range_reader(p4.hub_url(pin))
-        return read, p4.zip_members(read, pin.size)
+        with lock:
+            if split not in tables:
+                pin = p4.COCO_ZIPS[split]
+                read = range_reader(p4.hub_url(pin))
+                tables[split] = (read, p4.zip_members(read, pin.size))
+            return tables[split]
 
     def read(image_id: int) -> tuple[bytes, int]:
         split, file_name = prepared.coco_members[image_id]
@@ -644,7 +751,7 @@ def fetch(
     *,
     inventory: Sequence[bench.InventoryEntry],
     coverage: Mapping[str, frozenset[str] | int],
-    obtain: Callable[[p4.Phase4Item], bench.Obtained],
+    obtain: Obtainer,
     out_dir: pathlib.Path,
     expected_categories: Mapping[str, int] = p4.PRE_ELIGIBLE_CATEGORIES,
     expected_tables: Mapping[str, Mapping[str, p4.QuotaRow]] = p4.QUOTA_TABLES,
@@ -662,7 +769,8 @@ def fetch(
         prepared: Candidates and table facts.
         inventory: The reference inventory of the Phase 3 images.
         coverage: The committed Phase 3 records the inventory must cover.
-        obtain: Obtains and decodes the image of an item.
+        obtain: Obtains and decodes the image of an item; closed when the
+            walk ends or raises.
         out_dir: `results/phase4-fetch/`.
         expected_categories: Pre-eligible categories per set (memo 2.1).
         expected_tables: Quota tables per set (memo 2.1).
@@ -673,15 +781,18 @@ def fetch(
     Raises:
         IntegrityError: A table, coverage or pin check fails.
     """
-    pipe.check_prominent_tables(prepared.candidates[p4.COCO_PROMINENT])
-    selection = bench.select(
-        prepared.candidates,
-        obtain,
-        bench.References(tuple(inventory), prepared.pixmo_count_sha256),
-        coverage=coverage,
-        expected_categories=expected_categories,
-        expected_tables=expected_tables,
-    )
+    try:
+        pipe.check_prominent_tables(prepared.candidates[p4.COCO_PROMINENT])
+        selection = bench.select(
+            prepared.candidates,
+            obtain,
+            bench.References(tuple(inventory), prepared.pixmo_count_sha256),
+            coverage=coverage,
+            expected_categories=expected_categories,
+            expected_tables=expected_tables,
+        )
+    finally:
+        obtain.close()
     _write(out_dir / INVENTORY, bench.inventory_json(inventory))
     _write(out_dir / SELECTION_LOG, selection.log)
     for name, text in selection.manifests.items():
@@ -840,7 +951,7 @@ def check_g4(
     }
     drops = {
         rule: sum(found.get(rule, 0) for found in table_drops.values())
-        for rule in ("F1", "F2")
+        for rule in _DROP_RULES[:2]
     }
     return {
         "statement": NO_DETECTED_OVERLAP,
@@ -864,8 +975,8 @@ def replay_fetch(
 
     The manifests are rebuilt from the pinned tables, the committed log and
     the committed reference inventory, without network or image bytes, and
-    must equal the committed files byte for byte. The G4 record is written
-    to FRESHNESS only when every gate passed.
+    must equal the committed files byte for byte. An earlier FRESHNESS is
+    removed first, and the G4 record is written only when every gate passed.
 
     Args:
         prepared: Candidates and table facts of the pinned tables.
@@ -881,6 +992,7 @@ def replay_fetch(
         IntegrityError: A check of A15, the coverage, the replay, G1 or G4
             fails.
     """
+    (fetch_dir / FRESHNESS).unlink(missing_ok=True)
     inventory = bench.load_inventory(_read(fetch_dir / INVENTORY))
     log = _read(fetch_dir / SELECTION_LOG)
     pipe.check_prominent_tables(prepared.candidates[p4.COCO_PROMINENT])
@@ -922,18 +1034,33 @@ def check_freshness(
         manifests: The loaded manifests.
 
     Raises:
-        IntegrityError: The record is missing, lacks the freshness
-            statement or was written for other manifests.
+        IntegrityError: The record is missing or not a JSON object, lacks
+            the freshness statement, the passed coverage check or the F1 to
+            F6 drop counts, or was written for other manifests.
     """
     path = fetch_dir / FRESHNESS
     if not path.is_file():
         raise p4.IntegrityError(
             f"Gate G4: no {path}; run clipfam fetch --phase4 --replay"
         )
-    record = json.loads(_read(path))
-    hashes = {name: m.sha256 for name, m in manifests.items()}
+    try:
+        record = json.loads(_read(path))
+    except ValueError as error:
+        raise p4.IntegrityError(f"Gate G4: {path} is not JSON") from error
+    if not isinstance(record, dict):
+        raise p4.IntegrityError(f"Gate G4: {path} is not a JSON object")
     if record.get("statement") != NO_DETECTED_OVERLAP:
         raise p4.IntegrityError(f"Gate G4: {path} lacks the statement")
+    if record.get("coverage") != "passed":
+        raise p4.IntegrityError(f"Gate G4: {path} lacks the coverage check")
+    drops = record.get("drops")
+    if not (
+        isinstance(drops, dict)
+        and set(drops) == set(_DROP_RULES)
+        and all(type(n) is int and n >= 0 for n in drops.values())
+    ):
+        raise p4.IntegrityError(f"Gate G4: {path} lacks the F1 to F6 drops")
+    hashes = {name: m.sha256 for name, m in manifests.items()}
     if record.get("manifests") != hashes:
         raise p4.IntegrityError(
             f"Gate G4: {path} was written for other manifests"
@@ -1018,6 +1145,31 @@ def run_checkpoint(
     )
 
 
+def _check_record(
+    record: Any,
+    name: str,
+    path: pathlib.Path,
+    manifests: Mapping[str, pipe.Manifest],
+) -> None:
+    """Binds one per-checkpoint record to its checkpoint and the manifests."""
+    seed = record["seed"]
+    if record["checkpoint"] != name or type(seed) is not int or seed != 0:
+        raise p4.IntegrityError(f"{path} is not the seed 0 record of {name}")
+    for set_name, manifest in manifests.items():
+        found = record["sets"][set_name]
+        if found["status"] != manifest.status:
+            raise p4.IntegrityError(
+                f"{path} records the status of {set_name} as "
+                f"{found['status']!r}, its manifest as {manifest.status!r}"
+            )
+        if manifest.status == "available" and (
+            found["manifest_sha256"] != manifest.sha256
+        ):
+            raise p4.IntegrityError(
+                f"{path} was measured on another manifest of {set_name}"
+            )
+
+
 def update_decision(
     run_dir: pathlib.Path, manifests: Mapping[str, pipe.Manifest]
 ) -> decision.Phase4Decision | None:
@@ -1034,8 +1186,10 @@ def update_decision(
         The decision, or None while a checkpoint has no record.
 
     Raises:
-        IntegrityError: A record is not at seed 0 or was measured on other
-            manifests, or the records' settings differ.
+        IntegrityError: A record is malformed, is not the integer seed 0
+            record of its checkpoint, has a set status other than its
+            manifest's or was measured on other manifests, or the records'
+            settings differ.
         ValueError: `decide_phase4` refuses the inputs.
     """
     (run_dir / DECISION).unlink(missing_ok=True)
@@ -1047,24 +1201,62 @@ def update_decision(
     }
     settings: list[dict[str, Any]] = []
     for name, path in paths.items():
-        record = json.loads(_read(path))
-        if record["checkpoint"] != name or record["seed"] != 0:
+        try:
+            record = json.loads(_read(path))
+            _check_record(record, name, path, manifests)
+            settings.append(record["settings"])
+            found = pipe.benchmark_results(record)
+        except (KeyError, TypeError, AttributeError, ValueError) as error:
             raise p4.IntegrityError(
-                f"{path} is not the seed 0 record of {name}"
-            )
-        for set_name, manifest in manifests.items():
-            found = record["sets"][set_name]
-            if manifest.status == "available" and (
-                found.get("manifest_sha256") != manifest.sha256
-            ):
-                raise p4.IntegrityError(
-                    f"{path} was measured on another manifest of {set_name}"
-                )
-        settings.append(record["settings"])
-        for bench_name, result in pipe.benchmark_results(record).items():
+                f"{path} is not a well-formed record of {name}: "
+                f"{type(error).__name__}: {error}"
+            ) from error
+        for bench_name, result in found.items():
             results[bench_name][name] = result
     if any(found != settings[0] for found in settings):
         raise p4.IntegrityError(f"The records in {run_dir} differ in settings")
     decided = decision.decide_phase4(results, settings=settings[0])
     _write(run_dir / DECISION, _canonical(decided.to_dict()))
     return decided
+
+
+@dataclasses.dataclass(frozen=True)
+class Summary:
+    """The verdict block of `summary.md` (a `report.Verdict`).
+
+    Attributes:
+        decision: The overall Phase 4 verdict.
+        reasons: Every failed condition with its numbers, then the
+            checkpoints whose reference directions were reconstructed.
+    """
+
+    decision: str
+    reasons: tuple[str, ...]
+
+
+def summary(
+    decided: decision.Phase4Decision, references: Mapping[str, pipe.Reference]
+) -> Summary:
+    """Returns the verdict block of the run's `summary.md` (memo 3.1, 7).
+
+    Args:
+        decided: The decision of the 18 checkpoints.
+        references: The committed references with their routes.
+
+    Returns:
+        The verdict, every failed condition and the reconstructed (Route B)
+        checkpoints, or "none".
+    """
+    rebuilt = [
+        name
+        for name in pipe.CHECKPOINTS
+        if references[name].route == pipe.RECONSTRUCTED
+    ]
+    listed = ", ".join(rebuilt) if rebuilt else "none"
+    return Summary(
+        decided.decision,
+        (
+            *decided.reasons,
+            f"Reconstructed reference directions (Route B): {listed}",
+        ),
+    )
