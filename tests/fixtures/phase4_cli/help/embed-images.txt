@@ -1,0 +1,19 @@
+usage: clipfam embed-images [-h] [--run RUN] [--device DEVICE] [--seed SEED]
+                            [--model {b32-laion400m-e32,b32-400m-3b,b32-400m-13b,b32-400m-34b}]
+                            [--batch-size BATCH_SIZE]
+                            [--dataset {let-it-wag,cifar100,all}]
+
+Cache image embeddings and zero-shot class texts.
+
+options:
+  -h, --help            show this help message and exit
+  --run RUN             Result directory name (default: embed-images).
+  --device DEVICE       Torch device, for example cpu, cuda or cuda:0.
+  --seed SEED           Seed for sampling, splits and nulls.
+  --model {b32-laion400m-e32,b32-400m-3b,b32-400m-13b,b32-400m-34b}
+                        Checkpoint identifier (default: b32-laion400m-e32).
+  --batch-size BATCH_SIZE
+                        Override the encoder batch size (text: 256; images:
+                        64).
+  --dataset {let-it-wag,cifar100,all}
+                        Image dataset (default: all).

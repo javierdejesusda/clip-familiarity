@@ -1,0 +1,18 @@
+usage: clipfam number [-h] [--run RUN] [--device DEVICE] [--seed SEED]
+                      [--model {b32-laion400m-e32,b32-400m-3b,b32-400m-13b,b32-400m-34b,b32-openai,all}]
+                      [--batch-size BATCH_SIZE] [--stimuli STIMULI]
+
+Measure the number axis and apply the pre-registered rule.
+
+options:
+  -h, --help            show this help message and exit
+  --run RUN             Result directory name (default: number).
+  --device DEVICE       Torch device, for example cpu, cuda or cuda:0.
+  --seed SEED           Seed for sampling, splits and nulls.
+  --model {b32-laion400m-e32,b32-400m-3b,b32-400m-13b,b32-400m-34b,b32-openai,all}
+                        Checkpoint identifier (default: all).
+  --batch-size BATCH_SIZE
+                        Override the encoder batch size (text: 256; images:
+                        64).
+  --stimuli STIMULI     Directory written by clipfam stimuli (default:
+                        data\stimuli).

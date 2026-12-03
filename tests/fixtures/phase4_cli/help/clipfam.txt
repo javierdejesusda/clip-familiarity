@@ -1,0 +1,38 @@
+usage: clipfam [-h]
+               {fetch,embed-text,embed-images,seen,known,ladder,pilot,smoke,gates,number,number-replication,countbench,diagnostics,stimuli,figures,covariates,phase3}
+               ...
+
+Run the CLIP exposure and correctness pilot.
+
+positional arguments:
+  {fetch,embed-text,embed-images,seen,known,ladder,pilot,smoke,gates,number,number-replication,countbench,diagnostics,stimuli,figures,covariates,phase3}
+    fetch               Download pinned input files without running inference.
+    embed-text          Cache projected embeddings for counted concepts.
+    embed-images        Cache image embeddings and zero-shot class texts.
+    seen                Run the held-out text exposure analysis.
+    known               Run class-held-out correctness and cross-modal
+                        analyses.
+    ladder              Compare text exposure across all four checkpoints.
+    pilot               Run both full analyses and apply the pilot decision.
+    smoke               Run the pipeline on a small real-data subset.
+    gates               Run the word frequency and data specificity gates.
+    number              Measure the number axis and apply the pre-registered
+                        rule.
+    number-replication  Replicate the number axis across unseen model
+                        families.
+    countbench          Evaluate real-photograph transfer and AxisCount on
+                        CountBenchQA.
+    diagnostics         Run mechanistic diagnostics on cached number-axis
+                        embeddings.
+    stimuli             Write the number axis image stimuli and their
+                        manifest.
+    figures             Generate publication figures from committed result
+                        JSONs.
+    covariates          Compute the OWLv2 detector covariates and image
+                        statistics of the Phase 3 benchmarks.
+    phase3              Measure Phase 3 checkpoints on the real-image
+                        benchmarks; once all 18 decision checkpoints have run
+                        at seed 0, apply the pre-registered decision.
+
+options:
+  -h, --help            show this help message and exit

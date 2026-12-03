@@ -1,0 +1,20 @@
+usage: clipfam phase3 [-h] [--model MODEL] [--device DEVICE] [--seed SEED]
+                      [--run RUN] [--batch-size BATCH_SIZE]
+                      [--stimuli-root STIMULI_ROOT]
+
+Measure Phase 3 checkpoints on the real-image benchmarks; once all 18 decision
+checkpoints have run at seed 0, apply the pre-registered decision.
+
+options:
+  -h, --help            show this help message and exit
+  --model MODEL         One of the 18 decision checkpoints or the two context
+                        checkpoints, or all of them (default: all).
+  --device DEVICE       Torch device, for example cpu, cuda or cuda:0.
+  --seed SEED           Run seed of every random stream; only seed 0 feeds the
+                        decision (default: 0).
+  --run RUN             Result directory name (default: phase3).
+  --batch-size BATCH_SIZE
+                        Override the text and image embedding batch size.
+  --stimuli-root STIMULI_ROOT
+                        Folder that holds stimuli, stimuli-s1 and stimuli-s2
+                        (default: data).

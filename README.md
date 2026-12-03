@@ -129,6 +129,25 @@ the PixMo rows do not match the official table or the TallyQA scan does not
 keep the expected questions. `phase3` writes `decision.json` only once all
 18 decision checkpoints have run at seed 0.
 
+Phase 4 asks whether the frozen caption direction orders counts of two or
+more on two fresh, count-balanced benchmarks (`coco-fresh`, `pixmo-points`)
+across the same 18 checkpoints, and where "one" falls. Its rule was committed
+before any of its data was fetched; the run sequence is:
+
+```bash
+uv run --no-sync clipfam phase4-reference                # step 1: commit results/phase4-reference/
+uv run --no-sync clipfam fetch --phase4                  # step 2: tables, COCO range reads, PixMo URLs, manifests
+uv run --no-sync clipfam fetch --phase4 --replay         # step 3: after the audit, gates G1 and G4
+uv run --no-sync clipfam phase4 --model all --device cuda  # step 4: gates G2, G3 and G5
+```
+
+`fetch --phase4` takes no other fetch option, and its two options are not
+listed by `fetch --help`. `phase4` refuses to run until the replay has
+written `results/phase4-fetch/freshness.json` for the committed manifests,
+and it writes `decision.json` only once all 18 decision checkpoints have a
+record. [docs/reference.md](docs/reference.md#phase-4-one-versus-many)
+describes every gate and output.
+
 Each command documents its options with `--help`. Most commands accept
 `--seed` and `--run`; a new run name keeps older results.
 [docs/reference.md](docs/reference.md) describes the inputs, options and

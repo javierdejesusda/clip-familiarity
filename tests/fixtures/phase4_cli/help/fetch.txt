@@ -1,0 +1,28 @@
+usage: clipfam fetch [-h] [--run RUN] [--device DEVICE] [--seed SEED]
+                     [--model {b32-laion400m-e32,b32-400m-3b,b32-400m-13b,b32-400m-34b,all}]
+                     [--counts] [--weights] [--let-it-wag] [--cifar100]
+                     [--all] [--gates] [--number] [--replication]
+                     [--countbench] [--phase3]
+
+Download pinned input files without running inference.
+
+options:
+  -h, --help            show this help message and exit
+  --run RUN             Result directory name (default: fetch).
+  --device DEVICE       Torch device, for example cpu, cuda or cuda:0.
+  --seed SEED           Seed for sampling, splits and nulls.
+  --model {b32-laion400m-e32,b32-400m-3b,b32-400m-13b,b32-400m-34b,all}
+                        Checkpoint identifier (default: b32-laion400m-e32).
+  --counts              Fetch counts and class list (default input).
+  --weights             Fetch checkpoint weights selected by --model.
+  --let-it-wag          Fetch all Let It Wag shards.
+  --cifar100            Fetch the CIFAR-100 test shard.
+  --all                 Fetch counts, all four weights and both image
+                        datasets.
+  --gates               Fetch the gate count files and both RN50 checkpoints.
+  --number              Fetch the openai B/32 checkpoint for the number axis.
+  --replication         Fetch the replication checkpoints and tokenizer
+                        assets.
+  --countbench          Fetch the pinned CountBenchQA parquet shard.
+  --phase3              Fetch the Phase 3 checkpoints, detector and
+                        benchmarks, then run their integrity gates.

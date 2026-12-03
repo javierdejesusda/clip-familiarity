@@ -1,0 +1,16 @@
+usage: clipfam countbench [-h] [--run RUN] [--device DEVICE] [--seed SEED]
+                          [--model {b32-laion400m-e32,b32-openai,b32-400m-3b,b32-400m-13b,b32-400m-34b,b16-laion400m-e32,b16-openai,l14-laion400m-e32,l14-openai,siglip-b16-webli,all}]
+                          [--batch-size BATCH_SIZE]
+
+Evaluate real-photograph transfer and AxisCount on CountBenchQA.
+
+options:
+  -h, --help            show this help message and exit
+  --run RUN             Result directory name (default: countbench).
+  --device DEVICE       Torch device, for example cpu, cuda or cuda:0.
+  --seed SEED           Seed for sampling, splits and nulls.
+  --model {b32-laion400m-e32,b32-openai,b32-400m-3b,b32-400m-13b,b32-400m-34b,b16-laion400m-e32,b16-openai,l14-laion400m-e32,l14-openai,siglip-b16-webli,all}
+                        Checkpoint identifier (default: all).
+  --batch-size BATCH_SIZE
+                        Override the encoder batch size (text: 256; images:
+                        64).

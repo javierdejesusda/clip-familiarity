@@ -1,0 +1,13 @@
+usage: clipfam gates [-h] [--run RUN] [--device DEVICE] [--seed SEED]
+                     [--batch-size BATCH_SIZE]
+
+Run the word frequency and data specificity gates.
+
+options:
+  -h, --help            show this help message and exit
+  --run RUN             Result directory name (default: gates).
+  --device DEVICE       Torch device, for example cpu, cuda or cuda:0.
+  --seed SEED           Seed for sampling, splits and nulls.
+  --batch-size BATCH_SIZE
+                        Override the encoder batch size (text: 256; images:
+                        64).
