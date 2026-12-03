@@ -1174,6 +1174,8 @@ _CONTROLS = MappingProxyType(
 """Control columns of partial_wc per set (memo 3.4), before the method."""
 
 _COUNTING = "counting"
+Q6_LABEL = "R0 with a told support"
+"""Name of the told-prior analysis in every output (memo section 5, Q6)."""
 _RANKED_DIRECTIONS = (
     "w",
     "w_AA",
@@ -1573,7 +1575,7 @@ def _primary(
             "a_adj": _float(st.a_adj(sample.items(p_refit, rank), quotas)),
             "difference": _difference(rho_refit, rho_p),
         },
-        "q6": dataclasses.asdict(told),
+        "q6": {"label": Q6_LABEL, **dataclasses.asdict(told)},
         "q7": _q7(sample, p),
     }
 

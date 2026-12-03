@@ -1506,7 +1506,13 @@ class TestMeasure:
     def test_q5_refit_and_q6_told_support(self, metrics: dict) -> None:
         record = metrics["sets"]["coco-fresh"]
         assert set(record["q5"]) == {"rho_wc", "a_adj", "difference"}
-        assert set(record["q6"]) == {"mae", "constant_mae", "null_p5"}
+        assert set(record["q6"]) == {
+            "label",
+            "mae",
+            "constant_mae",
+            "null_p5",
+        }
+        assert record["q6"]["label"] == "R0 with a told support"
         assert record["q6"]["constant_mae"] == pytest.approx(20 / 9)
 
     def test_q7_structure(self, metrics: dict) -> None:
