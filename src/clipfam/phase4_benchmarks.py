@@ -607,7 +607,7 @@ class References:
     """The images every candidate is checked against by F3 and F4.
 
     Attributes:
-        inventory: The reference inventory, after its coverage check.
+        inventory: The reference inventory; `select` checks its coverage.
         pixmo_count_sha256: `image_sha256` of official PixMo-Count, all
             three splits.
     """
@@ -865,6 +865,7 @@ def select(
     obtain: Callable[[p4.Phase4Item], Obtained],
     references: References,
     *,
+    coverage: Mapping[str, frozenset[str] | int],
     expected_categories: Mapping[str, int] = p4.PRE_ELIGIBLE_CATEGORIES,
     expected_tables: Mapping[str, Mapping[str, p4.QuotaRow]] = p4.QUOTA_TABLES,
 ) -> Selection:
@@ -882,8 +883,9 @@ def select(
     Args:
         candidates: Candidates per set name (a subset of `SET_ORDER`).
         obtain: Obtains and decodes the image of an item.
-        references: Images of F3 and F4; the inventory must have passed
-            `check_coverage`.
+        references: Images of F3 and F4.
+        coverage: The committed Phase 3 records the inventory must cover,
+            as in `check_coverage`; checked before any image is obtained.
         expected_categories: Pre-eligible categories per set (memo 2.1).
         expected_tables: Quota tables per set, where the memo has one.
 
@@ -891,13 +893,15 @@ def select(
         The selection log, the manifests and the status of every set.
 
     Raises:
-        IntegrityError: Pre-eligibility differs from the memo, a covariate
-            is not finite, or `obtain` could not read pinned content.
+        IntegrityError: The inventory coverage or pre-eligibility differs
+            from the records, a covariate is not finite, or `obtain` could
+            not read pinned content.
         ValueError: A set name is unknown or a candidate is misplaced.
     """
     unknown = set(candidates) - set(p4.SET_ORDER)
     if unknown:
         raise ValueError(f"Unknown sets: {sorted(unknown)}")
+    check_coverage(references.inventory, coverage)
     walker = _Walker(obtain, references)
     manifests: dict[str, str] = {}
     status: dict[str, str] = {}
@@ -960,6 +964,7 @@ def replay(
     log: str,
     references: References,
     *,
+    coverage: Mapping[str, frozenset[str] | int],
     expected_categories: Mapping[str, int] = p4.PRE_ELIGIBLE_CATEGORIES,
     expected_tables: Mapping[str, Mapping[str, p4.QuotaRow]] = p4.QUOTA_TABLES,
 ) -> Selection:
@@ -973,6 +978,7 @@ def replay(
         candidates: Candidates per set name, from the pinned tables.
         log: Text of the committed `selection_log.jsonl`.
         references: Images of F3 and F4.
+        coverage: As in `select`.
         expected_categories: As in `select`.
         expected_tables: As in `select`.
 
@@ -981,8 +987,9 @@ def replay(
         committed files by the caller.
 
     Raises:
-        IntegrityError: The log is malformed, lacks an image the walk
-            reaches, or differs from the walk.
+        IntegrityError: The inventory coverage differs from the records,
+            the log is malformed, lacks an image the walk reaches, or
+            differs from the walk.
     """
     recorded = _recorded(log)
 
@@ -998,6 +1005,7 @@ def replay(
         candidates,
         obtain,
         references,
+        coverage=coverage,
         expected_categories=expected_categories,
         expected_tables=expected_tables,
     )

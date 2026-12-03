@@ -110,11 +110,19 @@ def _ok(item, facts):
     return bench.Obtained("ok", facts, attempts=(attempt,))
 
 
-def _expect(candidates):
+def _coverage(references):
+    found = {}
+    for entry in references.inventory:
+        found.setdefault(entry.benchmark, set()).add(entry.sha256)
+    return {name: frozenset(hashes) for name, hashes in found.items()}
+
+
+def _expect(candidates, references=_NO_REFS):
     tables = {
         name: bench.pre_eligible(cells) for name, cells in candidates.items()
     }
     return {
+        "coverage": _coverage(references),
         "expected_categories": {name: len(t) for name, t in tables.items()},
         "expected_tables": tables,
     }
@@ -125,7 +133,7 @@ def _select(candidates, obtain=None, references=_NO_REFS):
         candidates,
         obtain or _Obtain(),
         references,
-        **_expect(candidates),
+        **_expect(candidates, references),
     )
 
 
@@ -390,6 +398,7 @@ def test_pre_eligible_mismatch_stops_the_fetch():
             candidates,
             _Obtain(),
             _NO_REFS,
+            coverage={},
             expected_categories=wrong_count,
             expected_tables=expect["expected_tables"],
         )
@@ -401,6 +410,7 @@ def test_pre_eligible_mismatch_stops_the_fetch():
             candidates,
             obtain,
             _NO_REFS,
+            coverage={},
             expected_categories=expect["expected_categories"],
             expected_tables={p4.COCO_FRESH: table},
         )
@@ -411,7 +421,33 @@ def test_registry_tables_are_the_default_expectation():
     ids = _Ids()
     candidates = {p4.COCO_FRESH: _categories(p4.COCO_FRESH, _names("c"), ids)}
     with pytest.raises(p4.IntegrityError, match="pre-eligible"):
-        bench.select(candidates, _Obtain(), _NO_REFS)
+        bench.select(candidates, _Obtain(), _NO_REFS, coverage={})
+
+
+@pytest.mark.parametrize(
+    "change",
+    ["extra hash", "missing hash", "missing benchmark", "extra benchmark"],
+)
+def test_select_checks_coverage_before_any_fetch(change):
+    candidates, overrides, references, _ = _planted()
+    expect = _expect(candidates, references)
+    coverage = dict(expect["coverage"])
+    if change == "extra hash":
+        coverage["countbench"] |= {_sha("not embedded")}
+    elif change == "missing hash":
+        coverage["countbench"] = frozenset()
+    elif change == "missing benchmark":
+        del coverage["countbench"]
+    else:
+        coverage["pixmo-val"] = 0
+    expect["coverage"] = coverage
+    obtain = _Obtain(overrides)
+    with pytest.raises(p4.IntegrityError, match="coverage"):
+        bench.select(candidates, obtain, references, **expect)
+    assert obtain.calls == []
+    selection = _select(candidates, _Obtain(overrides), references)
+    with pytest.raises(p4.IntegrityError, match="coverage"):
+        bench.replay(candidates, selection.log, references, **expect)
 
 
 def test_quotas_and_exact_balance():
@@ -817,7 +853,7 @@ def test_replay_reproduces_every_manifest_byte_for_byte():
     candidates, overrides, references, _ = _planted()
     selection = _select(candidates, _Obtain(overrides), references)
     replayed = bench.replay(
-        candidates, selection.log, references, **_expect(candidates)
+        candidates, selection.log, references, **_expect(candidates, references)
     )
     assert replayed.manifests == selection.manifests
     assert replayed.log == selection.log
@@ -843,7 +879,7 @@ def _edited(log, image_id, **changes):
 def test_replay_fails_on_an_edited_log():
     candidates, overrides, references, plants = _planted()
     selection = _select(candidates, _Obtain(overrides), references)
-    expect = _expect(candidates)
+    expect = _expect(candidates, references)
     available = next(
         line["image_id"]
         for line in _log(selection)
@@ -916,7 +952,9 @@ def test_replay_refuses_an_outcome_without_byte_facts(target, outcome):
     assert _outcome(selection, image_id) == "available"
     log = _edited(selection.log, image_id, outcome=outcome, **_NO_FACTS)
     with pytest.raises(p4.IntegrityError, match="replay"):
-        bench.replay(candidates, log, references, **_expect(candidates))
+        bench.replay(
+            candidates, log, references, **_expect(candidates, references)
+        )
 
 
 @pytest.mark.parametrize(
@@ -945,7 +983,7 @@ def test_replay_keeps_a_failure_without_byte_facts(set_name, outcome):
     selection = _select(candidates, _Obtain(overrides), references)
     assert _outcome(selection, image_id) == outcome
     replayed = bench.replay(
-        candidates, selection.log, references, **_expect(candidates)
+        candidates, selection.log, references, **_expect(candidates, references)
     )
     assert replayed.manifests == selection.manifests
 
