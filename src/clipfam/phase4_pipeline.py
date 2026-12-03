@@ -851,6 +851,9 @@ def load_manifest(path: pathlib.Path) -> Manifest:
 def load_manifests(directory: pathlib.Path) -> dict[str, Manifest]:
     """Loads the four committed manifests; both primary sets must be available.
 
+    The primary sets are loaded and checked first, so an unavailable primary
+    set reports G1 even when the walk stopped before any secondary set (A14).
+
     Args:
         directory: `results/phase4-fetch/`.
 
@@ -861,16 +864,15 @@ def load_manifests(directory: pathlib.Path) -> dict[str, Manifest]:
         IntegrityError: A manifest is missing or fails G1, or a primary set
             is unavailable (the run stops at G1 before any embedding).
     """
-    manifests = {
-        name: load_manifest(directory / f"manifest-{name}.json")
-        for name in p4.SET_ORDER
-    }
-    for name in p4.PRIMARY_SETS:
-        if manifests[name].status != "available":
+    secondary = [name for name in p4.SET_ORDER if name not in p4.PRIMARY_SETS]
+    manifests = {}
+    for name in (*p4.PRIMARY_SETS, *secondary):
+        manifests[name] = load_manifest(directory / f"manifest-{name}.json")
+        if name in p4.PRIMARY_SETS and manifests[name].status != "available":
             raise p4.IntegrityError(
                 f"Gate G1: primary set {name} is {manifests[name].status}"
             )
-    return manifests
+    return {name: manifests[name] for name in p4.SET_ORDER}
 
 
 def check_prominent_tables(

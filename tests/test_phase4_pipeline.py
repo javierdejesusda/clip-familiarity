@@ -899,6 +899,18 @@ class TestItemRules:
         assert ids.tolist() == expected
         assert ids.dtype.kind == "i"
 
+    def test_unavailable_primary_reports_g1_without_secondaries(
+        self, tmp_path: pathlib.Path
+    ) -> None:
+        _Fixture(phase4_registry.COCO_FRESH).write(tmp_path)
+        _Fixture(phase4_registry.PIXMO_POINTS, status="unavailable").write(
+            tmp_path
+        )
+        with pytest.raises(
+            phase4_registry.IntegrityError, match="G1: primary set pixmo"
+        ):
+            pipe.load_manifests(tmp_path)
+
 
 def _prominent_candidates(drop: int = 0) -> list:
     from clipfam import phase4_benchmarks
