@@ -298,6 +298,19 @@ def test_coco_f1_and_f2_drop_images_before_the_walk():
     assert tables.drops == {"F1": 2, "F2": 2}
 
 
+def test_coco_f2_ignores_the_coco_flickr_ids():
+    images = [_image(1, "http://farm1.staticflickr.com/1/33_ab.jpg")]
+    tables = _coco_tables(
+        images,
+        [_annotation(1, 1, 10)],
+        _CATEGORIES,
+        flickr=bench.FlickrIds(coco=frozenset({33})),
+    )
+    kept = {c.item.image_id for c in tables.candidates[p4.COCO_FRESH]}
+    assert kept == {"1"}
+    assert tables.drops == {"F1": 0, "F2": 0}
+
+
 def _row(sha, label, points, method="pointing", url=None):
     return {
         "image_sha256": sha,
@@ -717,6 +730,140 @@ def test_planted_duplicates_are_dropped_with_the_right_outcome():
         "F5": 2,
         "F6": 2,
     }
+
+
+def _replant(candidates, overrides, set_name, category, index, **changes):
+    candidate = _key_sorted(candidates[set_name], category, 10)[index]
+    image_id = candidate.item.image_id
+    overrides[image_id] = _ok(candidate.item, _facts(image_id, **changes))
+    return image_id
+
+
+def _planted_ids(candidates):
+    coco = _key_sorted(candidates[p4.COCO_FRESH], "c00", 10)
+    pixmo = _key_sorted(candidates[p4.PIXMO_POINTS], "book", 10)
+    return coco, _facts(coco[0].item.image_id), _facts(pixmo[0].item.image_id)
+
+
+def test_freshness_rules_apply_in_order_f3_f4_f5_f6():
+    candidates, overrides, references, _ = _planted()
+    _, keep, kept_pixmo = _planted_ids(candidates)
+    official = next(iter(references.pixmo_count_sha256))
+    countbench = references.inventory[0].dhash
+    plants = {
+        "F3": _replant(
+            candidates,
+            overrides,
+            p4.COCO_FRESH,
+            "c01",
+            1,
+            sha256=official,
+            dhash=countbench,
+        ),
+        "F4:countbench": _replant(
+            candidates,
+            overrides,
+            p4.PIXMO_POINTS,
+            "building",
+            2,
+            sha256=keep.sha256,
+            dhash=countbench ^ 0b1,
+        ),
+        "F5": _replant(
+            candidates,
+            overrides,
+            p4.PIXMO_POINTS,
+            "building",
+            3,
+            sha256=keep.sha256,
+            dhash=kept_pixmo.dhash ^ 0b10,
+        ),
+    }
+    selection = _select(candidates, _Obtain(overrides), references)
+    for outcome, image_id in plants.items():
+        assert _outcome(selection, image_id) == outcome
+
+
+@pytest.mark.parametrize(("bits", "outcome"), [(5, "available"), (4, "F4")])
+def test_inventory_near_duplicate_threshold(bits, outcome):
+    ids = _Ids()
+    candidates = {p4.COCO_FRESH: _categories(p4.COCO_FRESH, _names("c"), ids)}
+    inventory = (bench.InventoryEntry("countbench", _sha("cb"), 0),)
+    references = bench.References(inventory, frozenset())
+    image_id = _key_sorted(candidates[p4.COCO_FRESH], "c01", 10)[
+        0
+    ].item.image_id
+    obtain = _Obtain()
+    _replant(
+        candidates,
+        obtain.overrides,
+        p4.COCO_FRESH,
+        "c01",
+        0,
+        dhash=(1 << bits) - 1,
+    )
+    selection = _select(candidates, obtain, references)
+    expected = "F4:countbench" if outcome == "F4" else outcome
+    assert _outcome(selection, image_id) == expected
+
+
+@pytest.mark.parametrize(("bits", "outcome"), [(5, "available"), (4, "F6")])
+def test_accepted_near_duplicate_threshold(bits, outcome):
+    ids = _Ids()
+    candidates = {p4.COCO_FRESH: _categories(p4.COCO_FRESH, _names("c"), ids)}
+    first = _key_sorted(candidates[p4.COCO_FRESH], "c00", 10)[0].item.image_id
+    obtain = _Obtain()
+    image_id = _replant(
+        candidates,
+        obtain.overrides,
+        p4.COCO_FRESH,
+        "c01",
+        0,
+        dhash=_facts(first).dhash ^ ((1 << bits) - 1),
+    )
+    selection = _select(candidates, obtain)
+    assert _outcome(selection, first) == "available"
+    assert _outcome(selection, image_id) == outcome
+
+
+@pytest.mark.parametrize("count", [1, 2])
+def test_a_boundary_cell_with_29_available_abandons_its_category(count):
+    ids = _Ids()
+    target = _category(p4.COCO_FRESH, "aaa", ids)
+    rest = _categories(p4.COCO_FRESH, _names("c"), ids)
+    lost = _key_sorted(target, "aaa", count)[7].item.image_id
+    obtain = _Obtain({lost: bench.Obtained("decode_error", range_attempts=1)})
+    selection = _select({p4.COCO_FRESH: target + rest}, obtain)
+    manifest = _manifest(selection, p4.COCO_FRESH)
+    assert "aaa" not in manifest["quotas"]
+    assert not _items(manifest, "aaa")
+    lines = [line for line in _log(selection) if line["category"] == "aaa"]
+    assert {line["count"] for line in lines} == set(range(count, 11))
+    reached = [line for line in lines if line["count"] == count]
+    assert len(reached) == 30
+    assert sum(line["outcome"] == "available" for line in reached) == 29
+    assert len(manifest["quotas"]) == 10
+
+
+def test_an_image_accepted_beyond_the_quota_still_blocks_later_images():
+    candidates, overrides, references, _ = _planted()
+    coco, _, _ = _planted_ids(candidates)
+    beyond = coco[15].item.image_id
+    near = _facts(beyond).dhash
+    later_coco = _replant(
+        candidates, overrides, p4.COCO_FRESH, "c01", 5, dhash=near ^ 0b111
+    )
+    later_pixmo = _replant(
+        candidates, overrides, p4.PIXMO_POINTS, "book", 5, dhash=near ^ 0b1
+    )
+    selection = _select(candidates, _Obtain(overrides), references)
+    manifest = _manifest(selection, p4.COCO_FRESH)
+    assert manifest["quotas"]["c00"] == 10
+    assert len(_items(manifest, "c00", 10)) == 10
+    assert int(beyond) not in {i["image_id"] for i in manifest["items"]}
+    assert _outcome(selection, beyond) == "available"
+    assert _outcome(selection, later_coco) == "F6"
+    assert _outcome(selection, later_pixmo) == "F5"
 
 
 def test_log_lines_record_attempts_and_byte_facts_without_urls():
