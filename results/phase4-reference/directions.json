@@ -1,0 +1,266 @@
+{
+ "caption_order_sha256": "66eab982d4a515df8d6ebc69338b7f999d93f2f1e4bea3b5a6ccefc435d1e4f8",
+ "checkpoints": {
+  "b16-laion400m-e32": {
+   "cache_sha256": "41ffc69decfc1a18b7ca2dbfc53d864e7bd99bc93c01d21e0003f0757933168e",
+   "route": "verified",
+   "scalars": {
+    "cos_aa_bb": 0.9757045244731637,
+    "cos_aa_w": 0.9935266505026905,
+    "cos_bb_w": 0.9939227317927688,
+    "r0_intercept": 2.0203953036396083,
+    "r0_sigma": 0.6342628523540927,
+    "r0_slope": 3.6127568909333334,
+    "reading_aa_on_bb": 0.8659863024562469,
+    "reading_bb_on_aa": 0.8571035321775202
+   }
+  },
+  "b16-openai": {
+   "cache_sha256": "a59b34dd5b93395f2c4cb6ace67fc4d0e529ce0df7e272ac66911271a6dc143e",
+   "route": "verified",
+   "scalars": {
+    "cos_aa_bb": 0.964879111075275,
+    "cos_aa_w": 0.9896488482918975,
+    "cos_bb_w": 0.9922076208941866,
+    "r0_intercept": 2.038360892054259,
+    "r0_sigma": 0.6664092238886792,
+    "r0_slope": 6.2557395779450005,
+    "reading_aa_on_bb": 0.8452039719928107,
+    "reading_bb_on_aa": 0.8296172241452335
+   }
+  },
+  "b32-400m-13b": {
+   "cache_sha256": "c45ecc9a950bd032353d8060a3d1063850dbe8dd77c2a39d85dcd309bf2906ce",
+   "route": "verified",
+   "scalars": {
+    "cos_aa_bb": 0.9742891816567416,
+    "cos_aa_w": 0.993157781003923,
+    "cos_bb_w": 0.9934489101180787,
+    "r0_intercept": 2.019436716521361,
+    "r0_sigma": 0.668508782559573,
+    "r0_slope": 3.609152216990419,
+    "reading_aa_on_bb": 0.8391703921808454,
+    "reading_bb_on_aa": 0.8439469761986513
+   }
+  },
+  "b32-400m-34b": {
+   "cache_sha256": "fb9a6b1f212224257eb4c91db561040b3fa3b329500f8ee44176146106304cbd",
+   "route": "verified",
+   "scalars": {
+    "cos_aa_bb": 0.9653103363632625,
+    "cos_aa_w": 0.9898733603391257,
+    "cos_bb_w": 0.9921274618393576,
+    "r0_intercept": 2.0021255836834646,
+    "r0_sigma": 0.6425023089098563,
+    "r0_slope": 3.6785898981067118,
+    "reading_aa_on_bb": 0.8434441778809876,
+    "reading_bb_on_aa": 0.8660701021758574
+   }
+  },
+  "b32-400m-3b": {
+   "cache_sha256": "5ec2c22887ab1c8092c2a2c2ea7b3bc929a2e882239b7c83d87bc3acc8a28213",
+   "route": "verified",
+   "scalars": {
+    "cos_aa_bb": 0.9578428211999349,
+    "cos_aa_w": 0.9891415174588316,
+    "cos_bb_w": 0.9892459202180627,
+    "r0_intercept": 2.0203208560166046,
+    "r0_sigma": 0.6718767050953294,
+    "r0_slope": 4.48226614006377,
+    "reading_aa_on_bb": 0.87704786544485,
+    "reading_bb_on_aa": 0.8891988247883913
+   }
+  },
+  "b32-laion400m-e32": {
+   "cache_sha256": "c4110c3bf93836d9eead2c3698f5504ce9eaa3b4293aaef64bc23c4d6c4a201c",
+   "route": "verified",
+   "scalars": {
+    "cos_aa_bb": 0.9717913843056658,
+    "cos_aa_w": 0.9924145111400469,
+    "cos_bb_w": 0.9929958173830232,
+    "r0_intercept": 2.0202711002642664,
+    "r0_sigma": 0.6882719716035139,
+    "r0_slope": 3.5961760974379406,
+    "reading_aa_on_bb": 0.841516784329943,
+    "reading_bb_on_aa": 0.8457067703104746
+   }
+  },
+  "b32-openai": {
+   "cache_sha256": "8baa6eebc230f34583a009531643041bf317b3da10ebb144514b366a2e8d56e8",
+   "route": "verified",
+   "scalars": {
+    "cos_aa_bb": 0.9195590170919011,
+    "cos_aa_w": 0.9747260735885054,
+    "cos_bb_w": 0.9831268537917237,
+    "r0_intercept": 2.0856352227549246,
+    "r0_sigma": 0.6481018340245146,
+    "r0_slope": 7.462672575356572,
+    "reading_aa_on_bb": 0.874114875258478,
+    "reading_bb_on_aa": 0.8773830643232925
+   }
+  },
+  "dfn-b16-dfn2b": {
+   "cache_sha256": "697251fa359f4874b4b92c602c09e21494e0ca8f28aa78b7a313227ed588a620",
+   "route": "verified",
+   "scalars": {
+    "cos_aa_bb": 0.9825835949997924,
+    "cos_aa_w": 0.9951210517430075,
+    "cos_bb_w": 0.995938289595301,
+    "r0_intercept": 1.8657661330512043,
+    "r0_sigma": 0.6588335798405057,
+    "r0_slope": 4.03616445816089,
+    "reading_aa_on_bb": 0.8302876219021187,
+    "reading_bb_on_aa": 0.8572711316167414
+   }
+  },
+  "dfn-l14-dfn2b": {
+   "cache_sha256": "5d931eb87fb06132f8744e1415e858beed95c501afe58a81dff951ab6a9674c4",
+   "route": "verified",
+   "scalars": {
+    "cos_aa_bb": 0.9742810768843281,
+    "cos_aa_w": 0.9930047332347283,
+    "cos_bb_w": 0.9938497395674798,
+    "r0_intercept": 1.915526732850244,
+    "r0_sigma": 0.6061793231708055,
+    "r0_slope": 3.761038583686207,
+    "reading_aa_on_bb": 0.8587795265697328,
+    "reading_bb_on_aa": 0.8390865924612347
+   }
+  },
+  "eva02-b16-merged2b": {
+   "cache_sha256": "83c8c99c64d640d059ffb5bbb54438a8910e781e95a1475ba024dd9171bc3eee",
+   "route": "verified",
+   "scalars": {
+    "cos_aa_bb": 0.9824548853979096,
+    "cos_aa_w": 0.9951995979167613,
+    "cos_bb_w": 0.9958544805530437,
+    "r0_intercept": 2.027762163674881,
+    "r0_sigma": 0.7180351861569239,
+    "r0_slope": 3.983969051957024,
+    "reading_aa_on_bb": 0.7954269385440969,
+    "reading_bb_on_aa": 0.78654416826537
+   }
+  },
+  "eva02-l14-merged2b": {
+   "cache_sha256": "bd0e779052c09863ecd8f0f2a61eb0e65865558f626cb0873bfb2b1716405971",
+   "route": "verified",
+   "scalars": {
+    "cos_aa_bb": 0.9772834436094167,
+    "cos_aa_w": 0.9940806181109761,
+    "cos_bb_w": 0.9943391675083431,
+    "r0_intercept": 1.8517045235590024,
+    "r0_sigma": 0.6670959470873127,
+    "r0_slope": 3.935002103768642,
+    "reading_aa_on_bb": 0.7906503545262908,
+    "reading_bb_on_aa": 0.8131924791015502
+   }
+  },
+  "l14-laion400m-e32": {
+   "cache_sha256": "f5d51eda8e0589d9a4ebc4870e6e814fb64d3f9c179113e11f9d3f2e03408c55",
+   "route": "verified",
+   "scalars": {
+    "cos_aa_bb": 0.9757876752283453,
+    "cos_aa_w": 0.9933859267109739,
+    "cos_bb_w": 0.9939895704870009,
+    "r0_intercept": 1.890632650572943,
+    "r0_sigma": 0.6189992430874162,
+    "r0_slope": 3.314892385794772,
+    "reading_aa_on_bb": 0.8545057408695906,
+    "reading_bb_on_aa": 0.8534163445146525
+   }
+  },
+  "l14-openai": {
+   "cache_sha256": "f112fc5ecec717c178ad475a31195ba45b2cc814f9c07836a1e28b2a723a88f2",
+   "route": "verified",
+   "scalars": {
+    "cos_aa_bb": 0.9567203898731371,
+    "cos_aa_w": 0.9885196580795936,
+    "cos_bb_w": 0.9889998307692489,
+    "r0_intercept": 1.9701546756772774,
+    "r0_sigma": 0.644587117899713,
+    "r0_slope": 4.806908940147754,
+    "reading_aa_on_bb": 0.8133600785407715,
+    "reading_bb_on_aa": 0.8281088291922423
+   }
+  },
+  "metaclip-b16-fullcc": {
+   "cache_sha256": "f42d1f7b6f0fff5fc666d5d88546ba7913d99a51303e9e1dd66ede242e2be63a",
+   "route": "verified",
+   "scalars": {
+    "cos_aa_bb": 0.9664440472488919,
+    "cos_aa_w": 0.9902221947095396,
+    "cos_bb_w": 0.9923086882560284,
+    "r0_intercept": 1.962593478994792,
+    "r0_sigma": 0.6463145509614777,
+    "r0_slope": 5.79513241805935,
+    "reading_aa_on_bb": 0.8875228303961786,
+    "reading_bb_on_aa": 0.8751204718938055
+   }
+  },
+  "metaclip-l14-fullcc": {
+   "cache_sha256": "7843b1efa9ebd103e06ce3bb22dd8d5371b43707b977d87d483bab73b4c7002c",
+   "route": "verified",
+   "scalars": {
+    "cos_aa_bb": 0.9643809401846131,
+    "cos_aa_w": 0.9900576619431277,
+    "cos_bb_w": 0.9915649102107331,
+    "r0_intercept": 1.9546144197318134,
+    "r0_sigma": 0.6618004088625573,
+    "r0_slope": 4.235422493219481,
+    "reading_aa_on_bb": 0.8257624370431447,
+    "reading_bb_on_aa": 0.8399245896573411
+   }
+  },
+  "siglip-b16-webli": {
+   "cache_sha256": "a6e029a921c8264b8b0543a5d8d408c00eff4d63ce5b8110c194ad65b4798446",
+   "route": "verified",
+   "scalars": {
+    "cos_aa_bb": 0.9796524531966031,
+    "cos_aa_w": 0.9941386015334379,
+    "cos_bb_w": 0.9952572558520046,
+    "r0_intercept": 1.898969295072855,
+    "r0_sigma": 0.6842168015140505,
+    "r0_slope": 3.748922705443708,
+    "reading_aa_on_bb": 0.8250920392862596,
+    "reading_bb_on_aa": 0.826600434239251
+   }
+  },
+  "siglip2-b16-webli": {
+   "cache_sha256": "64876b5ebb9da84843bfca6396eac0a953f0e695945218db5c1555cf741632e4",
+   "route": "verified",
+   "scalars": {
+    "cos_aa_bb": 0.9745875144438083,
+    "cos_aa_w": 0.9929003859744716,
+    "cos_bb_w": 0.9940200321748544,
+    "r0_intercept": 1.974679235075436,
+    "r0_sigma": 0.6861417931173885,
+    "r0_slope": 4.106172290123686,
+    "reading_aa_on_bb": 0.8322150154531632,
+    "reading_bb_on_aa": 0.8254272381647021
+   }
+  },
+  "siglip2-l16-256-webli": {
+   "cache_sha256": "8d4506a0aa7955593fe18164d539526c597e981cab37e9e4c827f6fefaaebdb9",
+   "route": "verified",
+   "scalars": {
+    "cos_aa_bb": 0.981165791789702,
+    "cos_aa_w": 0.9945287168796622,
+    "cos_bb_w": 0.9955163468249205,
+    "r0_intercept": 2.0568973196462905,
+    "r0_sigma": 0.6751858529173995,
+    "r0_slope": 3.1730246751435094,
+    "reading_aa_on_bb": 0.8280250294726317,
+    "reading_bb_on_aa": 0.822745647137162
+   }
+  }
+ },
+ "directions": [
+  "w",
+  "w_AA",
+  "w_BB",
+  "v_pl",
+  "w_2to10",
+  "w_2to10_AA",
+  "w_2to10_BB"
+ ]
+}
