@@ -7,6 +7,7 @@ import math
 import pytest
 
 from clipfam import phase3_registry
+from clipfam import phase4_registry
 from clipfam.analysis import crossmodel
 from clipfam.analysis import phase4_decision as d
 
@@ -133,7 +134,8 @@ def test_constants_are_the_preregistered_values():
     assert d.CHANCE == 0.5
     assert d.EQUIVALENCE_MARGIN == 0.05
     assert d.PERMUTATIONS == 1000
-    assert d.PROMINENCE_LOW == 0.02
+    assert not hasattr(d, "PROMINENCE_LOW")
+    assert phase4_registry.PROMINENCE_LOW == 0.02
     assert d.DECISION_BENCHMARKS == _BENCHES
     assert d.DIRECTIONS == ("w", "w_AA", "w_BB")
     assert d.NULL_BANDS == ("random", "permuted_text", "covariance_matched")
@@ -814,14 +816,13 @@ _SETTING_MUTANTS = [
     ("MIN_CATEGORY", 19),
     ("MIN_DISTINCT", 2),
     ("PERMUTATIONS", 999),
-    ("PROMINENCE_LOW", 0.03),
 ]
 
 
 def test_mutation_pass_covers_every_constant():
     covered = {name for name, _ in _THRESHOLD_MUTANTS + _SETTING_MUTANTS}
     assert covered | {"FORMAL_CLAIMS"} == set(d.CONSTANTS)
-    assert len(d.CONSTANTS) == 17
+    assert len(d.CONSTANTS) == 16
 
 
 @pytest.mark.parametrize(("name", "value"), _THRESHOLD_MUTANTS)
@@ -837,5 +838,14 @@ def test_mutating_a_setting_rejects_the_recorded_settings(
 ):
     _decide(_boundary_inputs())
     monkeypatch.setattr(d, name, value)
+    with pytest.raises(ValueError, match="Pre-registered"):
+        _decide(_boundary_inputs())
+
+
+def test_mutating_the_registry_prominence_rejects_the_recorded_settings(
+    monkeypatch,
+):
+    _decide(_boundary_inputs())
+    monkeypatch.setattr(phase4_registry, "PROMINENCE_LOW", 0.03)
     with pytest.raises(ValueError, match="Pre-registered"):
         _decide(_boundary_inputs())

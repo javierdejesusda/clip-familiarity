@@ -1,11 +1,11 @@
 """The pre-registered Phase 4 decision rule and its decision constants.
 
 Section 7 of the Phase 4 design, applied to per-checkpoint statistics that
-other modules compute. The registry, quota, walk and fetch constants of that
-section live in ``phase4_registry``; every other constant lives here. An
-undefined or non-finite value fails every condition that needs it. The
-random-intercept tests take the values of all 18 checkpoints and are never
-fitted on a subset.
+other modules compute. The registry, quota, walk, fetch and prominence
+constants of that section live in ``phase4_registry``; every other constant
+lives here. An undefined or non-finite value fails every condition that
+needs it. The random-intercept tests take the values of all 18 checkpoints
+and are never fitted on a subset.
 """
 
 from collections.abc import Callable
@@ -16,6 +16,7 @@ import math
 from types import MappingProxyType
 
 from clipfam import phase3_registry
+from clipfam import phase4_registry
 from clipfam.analysis import crossmodel
 from clipfam.analysis import gates
 
@@ -35,8 +36,6 @@ MIN_DISTINCT = 3
 CHANCE = 0.5
 EQUIVALENCE_MARGIN = 0.05
 PERMUTATIONS = 1000
-PROMINENCE_LOW = 0.02
-"""Maximum `cover` of an item in the exploratory low-prominence stratum."""
 CONSTANTS = (
     "MIN_RHO",
     "STRONG_RHO",
@@ -54,7 +53,6 @@ CONSTANTS = (
     "CHANCE",
     "EQUIVALENCE_MARGIN",
     "PERMUTATIONS",
-    "PROMINENCE_LOW",
 )
 """The section 7 constants owned by this module, in the order of the design."""
 _SETTINGS = (
@@ -65,7 +63,6 @@ _SETTINGS = (
     "MIN_CATEGORY",
     "MIN_DISTINCT",
     "PERMUTATIONS",
-    "PROMINENCE_LOW",
 )
 _NO_SPREAD = 1e-9
 """Spread of the 18 values, relative to their largest magnitude, at or below
@@ -238,9 +235,11 @@ def preregistered_settings() -> dict[str, float]:
     Returns:
         Lower-case constant name to value, for NULL_SAMPLES, BOOTSTRAP,
         MAX_UNDEFINED_REPLICATES, LEVEL, MIN_CATEGORY, MIN_DISTINCT,
-        PERMUTATIONS and PROMINENCE_LOW.
+        PERMUTATIONS, and PROMINENCE_LOW of phase4_registry.
     """
-    return {name.lower(): globals()[name] for name in _SETTINGS}
+    settings = {name.lower(): globals()[name] for name in _SETTINGS}
+    settings["prominence_low"] = phase4_registry.PROMINENCE_LOW
+    return settings
 
 
 def _value(value: float | None) -> float | None:
