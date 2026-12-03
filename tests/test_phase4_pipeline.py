@@ -1523,6 +1523,33 @@ class TestMeasure:
         assert q7["without_person"] is not None
         assert set(q7) >= {"overlap", "no_overlap"}
 
+    def test_q7_mean_is_undefined_with_an_undefined_category(
+        self, run: _Run, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from clipfam.analysis import seen
+
+        class FirstUndefined:
+            calls = 0
+
+            def spearman(self, x, y) -> float:
+                FirstUndefined.calls += 1
+                return float("nan") if self.calls == 1 else seen.spearman(x, y)
+
+        monkeypatch.setattr(pipe, "seen", FirstUndefined())
+        sets = run.measure()["sets"]
+        q7 = sets["coco-fresh"]["q7"]
+        assert q7["per_category"]["boat"] is None
+        assert all(
+            value is not None
+            for name, value in q7["per_category"].items()
+            if name != "boat"
+        )
+        assert q7["unweighted_mean"] is None
+        pixmo = sets["pixmo-points"]["q7"]
+        assert pixmo["unweighted_mean"] == pytest.approx(
+            np.mean(list(pixmo["per_category"].values()))
+        )
+
     def test_t5_plural_on_the_ranking_set(self, metrics: dict) -> None:
         plural = metrics["sets"]["coco-fresh"]["plural"]
         q1 = metrics["sets"]["coco-fresh"]["q1"]

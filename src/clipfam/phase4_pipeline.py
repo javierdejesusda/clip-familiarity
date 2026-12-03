@@ -1401,14 +1401,19 @@ def _strata(sample: _Sample, p: _arrays.FloatArray) -> dict[str, Any]:
 
 
 def _q7(sample: _Sample, p: _arrays.FloatArray) -> dict[str, Any]:
-    """Per-category structure of rho_wc (exploratory)."""
+    """Per-category structure of rho_wc (exploratory).
+
+    The unweighted mean is undefined when any category value is undefined
+    (memo 3.4).
+    """
     mask = sample.ranking
     items = sample.items(p, mask)
     per_category = {
         name: _float(seen.spearman(*items.of(name, "score", "count")))
         for name in sorted(sample.quotas)
     }
-    defined = [v for v in per_category.values() if v is not None]
+    values = list(per_category.values())
+    defined = [v for v in values if v is not None]
 
     def over(names: Sequence[str]) -> float | None:
         if not names:
@@ -1421,7 +1426,9 @@ def _q7(sample: _Sample, p: _arrays.FloatArray) -> dict[str, Any]:
     overlap = sensitivity.overlaps_object_noun(names)
     return {
         "per_category": per_category,
-        "unweighted_mean": float(np.mean(defined)) if defined else None,
+        "unweighted_mean": float(np.mean(defined))
+        if len(defined) == len(values)
+        else None,
         "without_person": over([n for n in names if n != "person"])
         if "person" in names
         else None,
