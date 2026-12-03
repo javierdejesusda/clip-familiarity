@@ -871,14 +871,16 @@ def select(
 ) -> Selection:
     """Walks the sets with the stop rule and F3 to F6 (memo section 3.2).
 
-    Sets are walked in `SET_ORDER`; inside a set the pre-eligible
-    categories in ascending byte order, inside a category the counts 10
-    down to 1 and inside a cell the candidates in key order. A cell stops
-    at `cell_need(N)` available candidates or the end of its queue; a cell
-    that ends below `cell_floor(N)` abandons its category. Each image is
-    obtained and checked once, when the walk first reaches it, and keeps
-    that outcome. F4 reports the first Phase 3 benchmark, in ascending name
-    order, holding a near duplicate.
+    The inventory coverage and the candidates and pre-eligibility of every
+    set are checked before the first image is obtained. Sets are walked in
+    `SET_ORDER`; inside a set the pre-eligible categories in ascending byte
+    order, inside a category the counts 10 down to 1 and inside a cell the
+    candidates in key order. A cell stops at `cell_need(N)` available
+    candidates or the end of its queue; a cell that ends below
+    `cell_floor(N)` abandons its category. Each image is obtained and
+    checked once, when the walk first reaches it, and keeps that outcome.
+    F4 reports the first Phase 3 benchmark, in ascending name order,
+    holding a near duplicate.
 
     Args:
         candidates: Candidates per set name (a subset of `SET_ORDER`).
@@ -902,9 +904,7 @@ def select(
     if unknown:
         raise ValueError(f"Unknown sets: {sorted(unknown)}")
     check_coverage(references.inventory, coverage)
-    walker = _Walker(obtain, references)
-    manifests: dict[str, str] = {}
-    status: dict[str, str] = {}
+    tables: dict[str, dict[str, p4.QuotaRow]] = {}
     for set_name in p4.SET_ORDER:
         if set_name not in candidates:
             continue
@@ -921,7 +921,12 @@ def select(
             raise p4.IntegrityError(
                 f"{set_name}: the quota table differs from memo section 2.1"
             )
-        manifests[set_name] = walker.walk(set_name, cells, table)
+        tables[set_name] = table
+    walker = _Walker(obtain, references)
+    manifests: dict[str, str] = {}
+    status: dict[str, str] = {}
+    for set_name, table in tables.items():
+        manifests[set_name] = walker.walk(set_name, candidates[set_name], table)
         status[set_name] = json.loads(manifests[set_name])["status"]
     log = "".join(line + "\n" for line in walker.lines)
     return Selection(log, manifests, status)

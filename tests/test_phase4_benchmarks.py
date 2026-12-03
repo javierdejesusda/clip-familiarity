@@ -417,6 +417,32 @@ def test_pre_eligible_mismatch_stops_the_fetch():
     assert obtain.calls == []
 
 
+@pytest.mark.parametrize("failure", ["categories", "table", "misplaced"])
+def test_a_later_set_failing_pre_eligibility_stops_before_any_fetch(failure):
+    ids = _Ids()
+    candidates = {
+        p4.COCO_FRESH: _categories(p4.COCO_FRESH, _names("c"), ids),
+        p4.PIXMO_POINTS: _categories(p4.PIXMO_POINTS, _pixmo_names(), ids),
+        p4.PIXMO_MIXED: _categories(p4.PIXMO_MIXED, _pixmo_names(), ids),
+    }
+    expect = _expect(candidates)
+    error = p4.IntegrityError
+    if failure == "categories":
+        expect["expected_categories"][p4.PIXMO_MIXED] = 11
+    elif failure == "table":
+        table = dict(expect["expected_tables"][p4.PIXMO_MIXED])
+        table["book"] = p4.QuotaRow(11, table["book"].available)
+        expect["expected_tables"][p4.PIXMO_MIXED] = table
+    else:
+        stray = candidates[p4.PIXMO_POINTS][0]
+        candidates[p4.PIXMO_MIXED] = [stray, *candidates[p4.PIXMO_MIXED]]
+        error = ValueError
+    obtain = _Obtain()
+    with pytest.raises(error):
+        bench.select(candidates, obtain, _NO_REFS, **expect)
+    assert obtain.calls == []
+
+
 def test_registry_tables_are_the_default_expectation():
     ids = _Ids()
     candidates = {p4.COCO_FRESH: _categories(p4.COCO_FRESH, _names("c"), ids)}
