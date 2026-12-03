@@ -1033,7 +1033,10 @@ def test_an_unavailable_primary_set_stops_the_walk(primary):
     }
     first = _names("c")[0] if primary == p4.COCO_FRESH else "book"
     lost = _key_sorted(candidates[primary], first, 10)[0].item.image_id
-    obtain = _Obtain({lost: bench.Obtained("decode_error")})
+    attempts = ()
+    if primary in p4.PIXMO_SETS:
+        attempts = (p4.AliasAttempt(0, _sha("alias"), "ok", 200, 9),)
+    obtain = _Obtain({lost: bench.Obtained("decode_error", attempts=attempts)})
     selection = _select(candidates, obtain)
     walked = p4.SET_ORDER[: p4.SET_ORDER.index(primary) + 1]
     assert list(selection.manifests) == list(walked)
@@ -1188,6 +1191,9 @@ def test_replay_keeps_a_failure_without_byte_facts(set_name, outcome):
     image_id = _key_sorted(candidates[set_name], category, 10)[3].item.image_id
     if set_name in p4.COCO_SETS:
         overrides[image_id] = bench.Obtained(outcome, range_attempts=1)
+    elif outcome == "decode_error":
+        attempt = p4.AliasAttempt(0, _sha("alias"), "ok", 200, 9)
+        overrides[image_id] = bench.Obtained(outcome, attempts=(attempt,))
     else:
         attempt = p4.AliasAttempt(0, _sha("alias"), outcome, None, 0)
         overrides[image_id] = bench.Obtained(outcome, attempts=(attempt,))
@@ -1197,6 +1203,220 @@ def test_replay_keeps_a_failure_without_byte_facts(set_name, outcome):
         candidates, selection.log, references, **_expect(candidates, references)
     )
     assert replayed.manifests == selection.manifests
+
+
+def _attempt(index, outcome, status=None, received=0):
+    return {
+        "index": index,
+        "url_sha256": _sha(f"alias:{index}"),
+        "outcome": outcome,
+        "status": status,
+        "received": received,
+    }
+
+
+def _replay_edited(target, **changes):
+    candidates, overrides, references, plants = _planted()
+    selection = _select(candidates, _Obtain(overrides), references)
+    image_id = {
+        "available": _tamper_targets(candidates)["pixmo in manifest"],
+        "failed": plants["http_404"][0].item.image_id,
+        "decoded": plants["decode_error"][0].item.image_id,
+    }[target]
+    changes = {
+        key: value(_facts(image_id).size) if callable(value) else value
+        for key, value in changes.items()
+    }
+    log = _edited(selection.log, image_id, **changes)
+    replayed = bench.replay(
+        candidates, log, references, **_expect(candidates, references)
+    )
+    assert replayed.manifests == selection.manifests
+    return replayed
+
+
+_OK = _attempt(0, "ok", 200, 9)
+
+
+@pytest.mark.parametrize(
+    ("target", "changes"),
+    [
+        pytest.param(
+            "failed",
+            {"outcome": "timeout", "attempts": [_attempt(0, "ok", 200, 9)]},
+            id="fetch failure after an ok attempt",
+        ),
+        pytest.param(
+            "decoded",
+            {"outcome": "timeout"},
+            id="decode line edited to a fetch failure",
+        ),
+        pytest.param(
+            "failed",
+            {
+                "outcome": "timeout",
+                "attempts": [
+                    _attempt(0, "timeout"),
+                    _attempt(1, "ok", 200, 9),
+                ],
+            },
+            id="final attempt ok under a fetch failure",
+        ),
+        pytest.param(
+            "failed",
+            {"outcome": "timeout"},
+            id="outcome differs from the first attempt",
+        ),
+        pytest.param(
+            "failed",
+            {
+                "outcome": "http_404",
+                "attempts": [
+                    _attempt(0, "timeout"),
+                    _attempt(1, "http_404", 404),
+                ],
+            },
+            id="outcome is the last attempt, not the first",
+        ),
+        pytest.param(
+            "available",
+            {
+                "attempts": lambda size: [
+                    _attempt(0, "ok", 200, size),
+                    _attempt(1, "ok", 200, size),
+                ]
+            },
+            id="non-final attempt ok with byte facts",
+        ),
+        pytest.param(
+            "decoded",
+            {"attempts": [_OK, _attempt(1, "ok", 200, 9)]},
+            id="non-final attempt ok on a decode failure",
+        ),
+        pytest.param(
+            "available",
+            {
+                "attempts": lambda size: [
+                    _attempt(0, "timeout"),
+                    _attempt(2, "ok", 200, size),
+                ]
+            },
+            id="index gap",
+        ),
+        pytest.param(
+            "available",
+            {"attempts": lambda size: [_attempt(1, "ok", 200, size)]},
+            id="index does not start at zero",
+        ),
+        pytest.param("available", {"attempts": []}, id="empty with facts"),
+        pytest.param("decoded", {"attempts": []}, id="empty on decode"),
+        pytest.param("failed", {"attempts": []}, id="empty on failure"),
+        pytest.param("available", {"attempts": None}, id="missing attempts"),
+        pytest.param(
+            "available",
+            {"attempts": lambda size: [_attempt(0, "ok", 200, size + 1)]},
+            id="received differs from size",
+        ),
+        pytest.param(
+            "available",
+            {"attempts": lambda size: [_attempt(0, "ok", 201, size)]},
+            id="final status not 200 with facts",
+        ),
+        pytest.param(
+            "available",
+            {
+                "attempts": lambda size: [
+                    _attempt(0, "hash_mismatch", 200, size)
+                ]
+            },
+            id="final attempt a failure with facts",
+        ),
+        pytest.param(
+            "decoded",
+            {"attempts": [_attempt(0, "timeout")]},
+            id="decode failure after a fetch failure",
+        ),
+        pytest.param(
+            "decoded",
+            {"attempts": [_attempt(0, "ok", 404, 9)]},
+            id="decode failure after a non-200 ok",
+        ),
+        *(
+            pytest.param(
+                "failed",
+                {
+                    "outcome": f"http_{status:03d}",
+                    "attempts": [_attempt(0, f"http_{status:03d}", status)],
+                },
+                id=f"http_{status:03d}",
+            )
+            for status in (200, 0, 99, 100)
+        ),
+        pytest.param(
+            "failed",
+            {
+                "outcome": "http_404",
+                "attempts": [_attempt(0, "http_200", 200), _OK],
+            },
+            id="non-final http_200",
+        ),
+    ],
+)
+def test_replay_refuses_an_internally_inconsistent_pixmo_line(target, changes):
+    with pytest.raises(p4.IntegrityError, match="replay"):
+        _replay_edited(target, **changes)
+
+
+@pytest.mark.parametrize(
+    ("target", "changes"),
+    [
+        *(
+            pytest.param(
+                "failed",
+                {
+                    "outcome": f"http_{status}",
+                    "attempts": [_attempt(0, f"http_{status}", status)],
+                },
+                id=f"http_{status}",
+            )
+            for status in (101, 404, 999)
+        ),
+        pytest.param(
+            "failed",
+            {
+                "outcome": "timeout",
+                "attempts": [
+                    _attempt(0, "timeout"),
+                    _attempt(1, "http_503", 503),
+                    _attempt(2, "blocked_address"),
+                ],
+            },
+            id="every attempt failed, outcome of the first",
+        ),
+        pytest.param(
+            "available",
+            {
+                "attempts": lambda size: [
+                    _attempt(0, "redirect_limit", 302),
+                    _attempt(1, "ok", 200, size),
+                ]
+            },
+            id="ok after a failed alias",
+        ),
+        pytest.param(
+            "decoded",
+            {
+                "attempts": [
+                    _attempt(0, "too_large", 200, 99),
+                    _attempt(1, "ok", 200, 9),
+                ]
+            },
+            id="decode failure after a failed alias",
+        ),
+    ],
+)
+def test_replay_keeps_a_consistent_pixmo_line(target, changes):
+    _replay_edited(target, **changes)
 
 
 @pytest.mark.parametrize(
@@ -1212,6 +1432,9 @@ def test_replay_keeps_a_failure_without_byte_facts(set_name, outcome):
         (p4.PIXMO_POINTS, "F3"),
         (p4.PIXMO_POINTS, "available"),
         (p4.PIXMO_POINTS, "lost"),
+        (p4.PIXMO_POINTS, "http_200"),
+        (p4.PIXMO_POINTS, "http_100"),
+        (p4.PIXMO_POINTS, "http_000"),
     ],
 )
 def test_select_refuses_an_outcome_without_byte_facts(set_name, outcome):
