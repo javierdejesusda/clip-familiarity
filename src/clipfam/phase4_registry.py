@@ -956,49 +956,46 @@ _CHUNK = 1 << 16
 _URL_SAFE = "/:@!$&'()*+,;=%?"
 
 
-_NAT64 = ipaddress.IPv6Network("64:ff9b::/96")
+_IPV6_GLOBAL_UNICAST = ipaddress.IPv6Network("2000::/3")
+_IPV6_TUNNELS = (
+    ipaddress.IPv6Network("2002::/16"),
+    ipaddress.IPv6Network("2001::/32"),
+)
 
 
 class BlockedAddressError(Exception):
     """A request would reach a non-public address or downgrade to http."""
 
 
-def _embedded_ipv4(ip: ipaddress.IPv6Address) -> ipaddress.IPv4Address | None:
-    if ip.ipv4_mapped is not None:
-        return ip.ipv4_mapped
-    if ip.sixtofour is not None:
-        return ip.sixtofour
-    if ip.teredo is not None:
-        return ip.teredo[1]
-    if ip in _NAT64:
-        return ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
-    return None
-
-
 def check_address(address: str, *, allow_loopback: bool = False) -> None:
-    """Refuses an IP address that is not globally routable.
+    """Refuses an IP address that is not global unicast.
 
-    Multicast is refused too, since `is_global` admits it. An IPv6 address
-    that embeds an IPv4 address (mapped, 6to4, the Teredo client or the
-    NAT64 prefix 64:ff9b::/96) is judged by that IPv4 address.
+    IPv4 must be global, not multicast and not reserved. IPv6 must lie in
+    2000::/3, be global and not multicast, and lie outside the 6to4
+    (2002::/16) and Teredo (2001::/32) tunnels; every IPv6 form that embeds
+    an IPv4 address outside those prefixes is thereby refused too.
 
     Args:
         address: Resolved IPv4 or IPv6 address, optionally with a zone.
         allow_loopback: Accept loopback addresses; only local tests set it.
 
     Raises:
-        BlockedAddressError: The address, or the IPv4 address it embeds, is
-            not global or is multicast, except loopback when
-            `allow_loopback` is set.
+        BlockedAddressError: The address fails the rule above, except
+            loopback when `allow_loopback` is set.
     """
-    ip: ipaddress.IPv4Address | ipaddress.IPv6Address = ipaddress.ip_address(
-        address.split("%")[0]
-    )
-    if isinstance(ip, ipaddress.IPv6Address):
-        ip = _embedded_ipv4(ip) or ip
+    ip = ipaddress.ip_address(address.split("%")[0])
     if allow_loopback and ip.is_loopback:
         return
-    if not ip.is_global or ip.is_multicast:
+    if isinstance(ip, ipaddress.IPv4Address):
+        allowed = ip.is_global and not ip.is_multicast and not ip.is_reserved
+    else:
+        allowed = (
+            ip in _IPV6_GLOBAL_UNICAST
+            and ip.is_global
+            and not ip.is_multicast
+            and not any(ip in tunnel for tunnel in _IPV6_TUNNELS)
+        )
+    if not allowed:
         raise BlockedAddressError(f"Non-global address: {address}")
 
 
