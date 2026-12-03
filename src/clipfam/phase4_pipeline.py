@@ -364,14 +364,56 @@ def _check_scalars(
 ) -> dict[str, float]:
     values = {}
     for name in SCALARS:
-        value = side.scalars[name]
-        if value is None or abs(value - committed[name]) > tolerance:
+        value, expected = side.scalars[name], committed[name]
+        if (
+            value is None
+            or not math.isfinite(value)
+            or not math.isfinite(expected)
+            or not abs(value - expected) <= tolerance
+        ):
             raise p4.IntegrityError(
                 f"{checkpoint}: scalar {name} is {value}, committed "
-                f"{committed[name]} (tolerance {tolerance})"
+                f"{expected} (tolerance {tolerance})"
             )
         values[name] = float(value)
     return values
+
+
+def _unit_vector(member: str, vector: npt.ArrayLike) -> _arrays.FloatArray:
+    """Returns vector as float64 when it is a finite 1D unit vector.
+
+    Raises:
+        IntegrityError: The vector is not one-dimensional, not finite or
+            not of unit norm.
+    """
+    array = np.asarray(vector, dtype=np.float64)
+    if (
+        array.ndim != 1
+        or not np.all(np.isfinite(array))
+        or not math.isclose(float(np.linalg.norm(array)), 1.0, abs_tol=1e-9)
+    ):
+        raise p4.IntegrityError(
+            f"{member} is not a finite one-dimensional unit vector"
+        )
+    return array
+
+
+def _reference(
+    checkpoint: str,
+    route: str,
+    digest: str | None,
+    side: TextSide,
+    committed: Mapping[str, float],
+) -> Reference:
+    tolerance = (
+        VERIFIED_TOLERANCE if route == VERIFIED else (RECONSTRUCTED_TOLERANCE)
+    )
+    scalars = _check_scalars(checkpoint, side, committed, tolerance)
+    directions = {
+        name: _unit_vector(f"{checkpoint}/{name}", side.directions[name])
+        for name in DIRECTIONS
+    }
+    return Reference(route, digest, scalars, directions)
 
 
 def export_reference(
@@ -402,8 +444,10 @@ def export_reference(
 
     Raises:
         ValueError: The checkpoint is not one of the 18.
-        IntegrityError: A recomputed scalar differs from the committed value,
-            or neither route is possible.
+        IntegrityError: A recomputed or committed scalar is not finite or
+            the two differ beyond the route's tolerance, a direction is not
+            a finite one-dimensional unit vector, or neither route is
+            possible.
     """
     if checkpoint not in CHECKPOINTS:
         raise ValueError(f"Not a decision checkpoint: {checkpoint!r}")
@@ -414,20 +458,14 @@ def export_reference(
         if digest == CACHE_SHA256[checkpoint]:
             with np.load(cache_path, allow_pickle=False) as data:
                 side = text_side(data["raw"])
-            scalars = _check_scalars(
-                checkpoint, side, committed, VERIFIED_TOLERANCE
-            )
-            return Reference(VERIFIED, digest, scalars, side.directions)
+            return _reference(checkpoint, VERIFIED, digest, side, committed)
     if embed_captions is None:
         raise p4.IntegrityError(
             f"{checkpoint}: no route; the pinned cache is absent or fails its "
             "digest and no encoder was given"
         )
     side = text_side(embed_captions(texts))
-    scalars = _check_scalars(
-        checkpoint, side, committed, RECONSTRUCTED_TOLERANCE
-    )
-    return Reference(RECONSTRUCTED, None, scalars, side.directions)
+    return _reference(checkpoint, RECONSTRUCTED, None, side, committed)
 
 
 def _npy(array: _arrays.FloatArray) -> bytes:
@@ -449,13 +487,19 @@ def write_references(
     Args:
         directory: Target directory, created when missing.
         references: Reference per checkpoint.
+
+    Raises:
+        IntegrityError: A direction is not a finite one-dimensional unit
+            vector.
     """
     directory.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(directory / REFERENCE_ARRAYS, "w") as archive:
         for name in sorted(references):
             for key in sorted(DIRECTIONS):
-                info = zipfile.ZipInfo(f"{name}/{key}.npy", _ZIP_DATE)
-                archive.writestr(info, _npy(references[name].directions[key]))
+                member = f"{name}/{key}"
+                vector = _unit_vector(member, references[name].directions[key])
+                info = zipfile.ZipInfo(f"{member}.npy", _ZIP_DATE)
+                archive.writestr(info, _npy(vector))
     sidecar = {
         "caption_order_sha256": CAPTION_ORDER_SHA256,
         "directions": list(DIRECTIONS),
@@ -473,6 +517,14 @@ def write_references(
     )
 
 
+def _expected_digest(name: str, route: object) -> str | None:
+    if route == VERIFIED:
+        return CACHE_SHA256[name]
+    if route == RECONSTRUCTED:
+        return None
+    raise p4.IntegrityError(f"{name}: unknown route {route!r}")
+
+
 def load_references(directory: pathlib.Path) -> dict[str, Reference]:
     """Loads the committed reference directions.
 
@@ -483,39 +535,60 @@ def load_references(directory: pathlib.Path) -> dict[str, Reference]:
         Reference per checkpoint, in the order of CHECKPOINTS.
 
     Raises:
-        IntegrityError: The sidecar names an unknown checkpoint, another
-            caption order, or a direction without a finite unit array.
+        IntegrityError: A file is missing, the sidecar names an unknown
+            checkpoint, another caption order, another direction list, a
+            route other than VERIFIED or RECONSTRUCTED, a cache digest other
+            than the pinned one on a verified route or any digest on a
+            reconstructed one, or a scalar that is missing or not finite, or
+            a direction has no finite one-dimensional unit array.
     """
-    sidecar = json.loads((directory / REFERENCE_SIDECAR).read_text("utf-8"))
+    sidecar_path = directory / REFERENCE_SIDECAR
+    arrays_path = directory / REFERENCE_ARRAYS
+    for path in (sidecar_path, arrays_path):
+        if not path.is_file():
+            raise p4.IntegrityError(f"No committed reference file {path}")
+    sidecar = json.loads(sidecar_path.read_text("utf-8"))
     if sidecar.get("caption_order_sha256") != CAPTION_ORDER_SHA256:
         raise p4.IntegrityError(
             "The references were built on another caption order"
+        )
+    if sidecar.get("directions") != list(DIRECTIONS):
+        raise p4.IntegrityError(
+            f"The references hold the directions {sidecar.get('directions')}"
         )
     entries = sidecar["checkpoints"]
     unknown = sorted(set(entries) - set(CHECKPOINTS))
     if unknown:
         raise p4.IntegrityError(f"References of unknown checkpoints: {unknown}")
     references = {}
-    with np.load(directory / REFERENCE_ARRAYS, allow_pickle=False) as data:
+    with np.load(arrays_path, allow_pickle=False) as data:
         for name in (n for n in CHECKPOINTS if n in entries):
+            entry = entries[name]
+            route = entry["route"]
+            digest = _expected_digest(name, route)
+            if entry["cache_sha256"] != digest:
+                raise p4.IntegrityError(
+                    f"{name}: route {route} records the cache digest "
+                    f"{entry['cache_sha256']!r}, expected {digest!r}"
+                )
+            scalars = entry["scalars"]
+            if set(scalars) != set(SCALARS) or not all(
+                _is_real(scalars[key]) for key in SCALARS
+            ):
+                raise p4.IntegrityError(
+                    f"{name}: the scalars {scalars} are not the eight finite "
+                    "values of SCALARS"
+                )
             directions = {}
             for key in DIRECTIONS:
                 member = f"{name}/{key}"
                 if member not in data.files:
                     raise p4.IntegrityError(f"No reference array {member}")
-                vector = np.asarray(data[member], dtype=np.float64)
-                if not np.all(np.isfinite(vector)) or not math.isclose(
-                    float(np.linalg.norm(vector)), 1.0, abs_tol=1e-9
-                ):
-                    raise p4.IntegrityError(
-                        f"{member} is not a finite unit vector"
-                    )
-                directions[key] = vector
-            entry = entries[name]
+                directions[key] = _unit_vector(member, data[member])
             references[name] = Reference(
-                route=entry["route"],
-                cache_sha256=entry["cache_sha256"],
-                scalars={key: float(entry["scalars"][key]) for key in SCALARS},
+                route=route,
+                cache_sha256=digest,
+                scalars={key: float(scalars[key]) for key in SCALARS},
                 directions=directions,
             )
     return references
@@ -539,9 +612,15 @@ def check_g3(
         recomputed direction with its reference.
 
     Raises:
-        IntegrityError: A reference of the 18 checkpoints is missing, a
-            direction is missing, or a cosine is below G3_MIN_COSINE.
+        IntegrityError: The checkpoint is not one of the 18, a reference
+            of the 18 checkpoints is missing, a direction is missing or has
+            another shape than its reference, or a cosine is undefined or
+            below G3_MIN_COSINE.
     """
+    if checkpoint not in CHECKPOINTS:
+        raise p4.IntegrityError(
+            f"Gate G3: {checkpoint!r} is not a decision checkpoint"
+        )
     missing = [name for name in CHECKPOINTS if name not in references]
     if missing:
         raise p4.IntegrityError(
@@ -556,8 +635,16 @@ def check_g3(
             )
         vector = np.asarray(recomputed[name], dtype=np.float64)
         ref = reference.directions[name]
-        cosine = float(
-            vector @ ref / (np.linalg.norm(vector) * np.linalg.norm(ref))
+        if vector.shape != ref.shape:
+            raise p4.IntegrityError(
+                f"Gate G3: {checkpoint} direction {name} has shape "
+                f"{vector.shape}, its reference {ref.shape}"
+            )
+        norm = float(np.linalg.norm(vector) * np.linalg.norm(ref))
+        cosine = (
+            float(vector @ ref) / norm
+            if norm > 0 and math.isfinite(norm)
+            else math.nan
         )
         if not cosine >= G3_MIN_COSINE:
             raise p4.IntegrityError(

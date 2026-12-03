@@ -234,6 +234,57 @@ class TestExport:
                 embed_captions=lambda texts: raw,
             )
 
+    @pytest.mark.parametrize("side", ["committed", "recomputed"])
+    def test_a_nan_scalar_is_refused(
+        self,
+        tmp_path: pathlib.Path,
+        monkeypatch: pytest.MonkeyPatch,
+        side: str,
+    ) -> None:
+        raw = _raw()
+        committed = dict(pipe.text_side(raw).scalars)
+        if side == "committed":
+            committed["r0_sigma"] = float("nan")
+        else:
+            original = pipe.text_side
+
+            def nan_side(values) -> pipe.TextSide:
+                result = original(values)
+                scalars = dict(result.scalars, r0_sigma=float("nan"))
+                return dataclasses.replace(result, scalars=scalars)
+
+            monkeypatch.setattr(pipe, "text_side", nan_side)
+        path = _cache(tmp_path, raw)
+        _pin(monkeypatch, "b32-openai", path)
+        with pytest.raises(phase4_registry.IntegrityError, match="r0_sigma"):
+            pipe.export_reference(
+                "b32-openai",
+                _phase3_json(committed),
+                cache_path=path,
+                embed_captions=_no_embedding,
+            )
+
+    def test_route_b_refuses_a_non_finite_direction(
+        self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from clipfam import captions
+
+        raw = _raw()
+        committed = dict(pipe.text_side(raw).scalars)
+        start = len(captions.count_captions()) + len(
+            captions.readout_captions()
+        )
+        poisoned = raw.copy()
+        poisoned[start : start + len(captions.plural_captions())] = np.nan
+        monkeypatch.setattr(pipe, "CACHE_SHA256", {"b32-openai": "0" * 64})
+        with pytest.raises(phase4_registry.IntegrityError, match="v_pl"):
+            pipe.export_reference(
+                "b32-openai",
+                _phase3_json(committed),
+                cache_path=tmp_path / "missing.npz",
+                embed_captions=lambda texts: poisoned,
+            )
+
     def test_no_route_without_cache_or_encoder(
         self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -309,20 +360,133 @@ class TestReferenceFiles:
         assert sidecar["checkpoints"]["b16-openai"]["route"] == "verified"
         assert sidecar["checkpoints"]["b32-openai"]["cache_sha256"] is None
 
-    def test_load_refuses_a_sidecar_without_arrays(
+    def test_load_refuses_an_unknown_checkpoint(
         self, tmp_path: pathlib.Path
     ) -> None:
-        refs = _references()
-        pipe.write_references(tmp_path, refs)
-        sidecar = json.loads((tmp_path / "directions.json").read_text())
-        sidecar["checkpoints"]["b32-laion2b-countercurate"] = sidecar[
-            "checkpoints"
-        ]["b32-openai"]
-        (tmp_path / "directions.json").write_text(json.dumps(sidecar))
+        pipe.write_references(tmp_path, _references())
+
+        def add(sidecar: dict) -> None:
+            entries = sidecar["checkpoints"]
+            entries["b32-laion2b-countercurate"] = entries["b32-openai"]
+
+        _edit_sidecar(tmp_path, add)
         with pytest.raises(
             phase4_registry.IntegrityError, match="countercurate"
         ):
             pipe.load_references(tmp_path)
+
+    def test_load_refuses_a_sidecar_without_arrays(
+        self, tmp_path: pathlib.Path
+    ) -> None:
+        pipe.write_references(tmp_path, _references())
+        _edit_arrays(tmp_path, lambda arrays: arrays.pop("b16-openai/w_AA"))
+        with pytest.raises(
+            phase4_registry.IntegrityError, match="No reference array"
+        ):
+            pipe.load_references(tmp_path)
+
+    @pytest.mark.parametrize(
+        ("edit", "match"),
+        [
+            pytest.param(
+                lambda a: a.__setitem__("b16-openai/w", 2 * a["b16-openai/w"]),
+                "unit",
+                id="non-unit",
+            ),
+            pytest.param(
+                lambda a: a.__setitem__(
+                    "b16-openai/w",
+                    np.reshape(a["b16-openai/w"], (2, _DIM // 2)),
+                ),
+                "one-dimensional",
+                id="two-dimensional",
+            ),
+        ],
+    )
+    def test_load_refuses_a_bad_vector(
+        self, tmp_path: pathlib.Path, edit, match: str
+    ) -> None:
+        pipe.write_references(tmp_path, _references())
+        _edit_arrays(tmp_path, edit)
+        with pytest.raises(phase4_registry.IntegrityError, match=match):
+            pipe.load_references(tmp_path)
+
+    @pytest.mark.parametrize(
+        ("edit", "match"),
+        [
+            pytest.param(
+                lambda s: s.__setitem__("caption_order_sha256", "0" * 64),
+                "caption order",
+                id="caption-order",
+            ),
+            pytest.param(
+                lambda s: s["checkpoints"]["b32-openai"].__setitem__(
+                    "route", "bogus"
+                ),
+                "route",
+                id="bad-route",
+            ),
+            pytest.param(
+                lambda s: s["checkpoints"]["b16-openai"].__setitem__(
+                    "cache_sha256", None
+                ),
+                "digest",
+                id="verified-without-digest",
+            ),
+            pytest.param(
+                lambda s: s["checkpoints"]["b16-openai"].__setitem__(
+                    "cache_sha256", "0" * 64
+                ),
+                "digest",
+                id="verified-with-another-digest",
+            ),
+            pytest.param(
+                lambda s: s["checkpoints"]["b32-openai"].__setitem__(
+                    "cache_sha256", pipe.CACHE_SHA256["b32-openai"]
+                ),
+                "digest",
+                id="reconstructed-with-a-digest",
+            ),
+            pytest.param(
+                lambda s: s["checkpoints"]["b32-openai"]["scalars"].__setitem__(
+                    "r0_sigma", float("nan")
+                ),
+                "scalar",
+                id="nan-scalar",
+            ),
+        ],
+    )
+    def test_load_refuses_a_bad_sidecar(
+        self, tmp_path: pathlib.Path, edit, match: str
+    ) -> None:
+        pipe.write_references(tmp_path, _references())
+        _edit_sidecar(tmp_path, edit)
+        with pytest.raises(phase4_registry.IntegrityError, match=match):
+            pipe.load_references(tmp_path)
+
+    @pytest.mark.parametrize("name", ["directions.json", "directions.npz"])
+    def test_load_refuses_a_missing_file(
+        self, tmp_path: pathlib.Path, name: str
+    ) -> None:
+        pipe.write_references(tmp_path, _references())
+        (tmp_path / name).unlink()
+        with pytest.raises(phase4_registry.IntegrityError, match=name):
+            pipe.load_references(tmp_path)
+
+
+def _edit_sidecar(directory: pathlib.Path, edit) -> None:
+    path = directory / "directions.json"
+    sidecar = json.loads(path.read_text())
+    edit(sidecar)
+    path.write_text(json.dumps(sidecar))
+
+
+def _edit_arrays(directory: pathlib.Path, edit) -> None:
+    path = directory / "directions.npz"
+    with np.load(path) as data:
+        arrays = {name: data[name] for name in data.files}
+    edit(arrays)
+    np.savez(path, **arrays)
 
 
 class TestGateG3:
@@ -349,6 +513,26 @@ class TestGateG3:
         recomputed = dict(refs["b32-openai"].directions)
         del recomputed["v_pl"]
         with pytest.raises(phase4_registry.IntegrityError, match="v_pl"):
+            pipe.check_g3(refs, "b32-openai", recomputed)
+
+    def test_unknown_checkpoint_fails(self) -> None:
+        refs = _references()
+        recomputed = dict(refs["b32-openai"].directions)
+        with pytest.raises(phase4_registry.IntegrityError, match="G3"):
+            pipe.check_g3(refs, "b32-laion2b-countercurate", recomputed)
+
+    def test_another_shape_fails(self) -> None:
+        refs = _references()
+        recomputed = dict(refs["b32-openai"].directions)
+        recomputed["w"] = np.append(recomputed["w"], 0.0)
+        with pytest.raises(phase4_registry.IntegrityError, match="shape"):
+            pipe.check_g3(refs, "b32-openai", recomputed)
+
+    def test_zero_vector_fails_without_a_warning(self) -> None:
+        refs = _references()
+        recomputed = dict(refs["b32-openai"].directions)
+        recomputed["w_AA"] = np.zeros(_DIM)
+        with pytest.raises(phase4_registry.IntegrityError, match="w_AA"):
             pipe.check_g3(refs, "b32-openai", recomputed)
 
     def test_cosine_below_the_floor_fails(self) -> None:
