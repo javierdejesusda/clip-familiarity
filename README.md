@@ -19,6 +19,7 @@ approximate number axis: does a direction built only from captions such as
 | Number axis replication | Does the same rule hold on five unseen checkpoints from three families? | continue | `results/number-replication/` |
 | CountBenchQA | Does the caption-built axis transfer to real photographs, and does reranking with it reduce counting error? | continue | `results/countbench/` |
 | Phase 3 | Does the axis rank counts on two new real-image benchmarks across 18 checkpoints, and does a calibration that reads no test-set statistic turn it into better counting? | kill | `results/phase3/` |
+| Phase 4 | Does the frozen caption direction order counts of two or more on two fresh, count-balanced benchmarks across the same 18 checkpoints, and where does "one" fall? | kill (transfer `not_replicated`, one versus many `partial`) | `results/phase4/` |
 
 What the numbers support:
 
@@ -35,10 +36,11 @@ What the numbers support:
   ranks the counts of the 491 CountBenchQA photographs (2 to 10 objects) at
   Spearman 0.72 to 0.81 in all ten checkpoints. In every model this clears
   the random, permuted-text and covariance-matched null directions. It is
-  also 0.95 to 1.02 times a ridge probe trained on the photographs with
-  5-fold cross-validation. The pre-registered ratio `tau_CB` (1.11 to 1.33)
-  instead divides by a weaker difference-of-means probe, so it does not mean
-  the direction beats supervised training.
+  also 0.95 to 1.02 times a 5-fold cross-validated ridge reader trained on
+  the photographs, which is a reference, not an upper bound. The
+  pre-registered ratio `tau_CB` (1.11 to 1.33) instead divides by a weaker
+  difference-of-means probe, so it does not mean the direction beats
+  supervised training.
 - **AxisCount.** This reranks zero-shot count captions using the axis, at a
   weight of 0.5. It lowers mean absolute count error by 0.11 to 0.29 in all
   ten checkpoints, with paired bootstrap 95% intervals below zero. Top-1
@@ -46,10 +48,11 @@ What the numbers support:
   - The method z-scores the projections over the evaluation images and maps
     them onto evenly spaced candidate counts. It therefore assumes counts are
     spread evenly over 2 to 10, which holds for CountBenchQA (44 to 60 images
-    per count). Read it as a transductive result on this benchmark, not as a
-    general counting repair.
+    per count). AxisCount is a transductive result under uniform counts and
+    offers no counting repair. `CB_repair` is only the committed name of the
+    gate that tests it.
   - The pre-registered random-direction null always sits above the zero-shot
-    error, so it cannot fail. The repair verdict rests on the bootstrap
+    error, so it cannot fail. The `CB_repair` verdict rests on the bootstrap
     interval alone.
 - **Scale.** Caption projections grow close to linearly over 1 to 10 and
   compress like a logarithm over 1 to 100, for digits and number words
@@ -58,7 +61,7 @@ What the numbers support:
   calibration beats a log one in all ten models. That comparison follows the
   benchmark's count distribution and says little about the representation.
 - **Phase 3 (pre-registered, decision kill).** Transfer is
-  `not_replicated` and the repair verdict is `none`. P1 fails on both
+  `not_replicated` and the `repair` verdict is `none`. P1 fails on both
   decision benchmarks. On `pixmo-test` the only failing test is T4, which is
   not assessable in all 18 checkpoints: the OWLv2 detector's Spearman with N
   is 0.366, below the 0.50 instrument minimum, and the rule counts that as
@@ -75,9 +78,11 @@ What the numbers support:
   `not_replicated` and the one-versus-many verdict is `partial`. On two
   fresh, count-balanced benchmarks the count condition of P1 fails:
   `rho_wc` reaches 0.30 in 1 of 18 checkpoints on `coco-fresh` and in 0 of
-  18 on `pixmo-points` (T1), while T2, T4 and T5 fail nowhere. The boundary
-  prediction met its gates on `coco-fresh` (`dissociated`) and not on
-  `pixmo-points` (`inconclusive`, 8 of 18). P3 fails (0 of 18). Under the
+  18 on `pixmo-points` (T1), while T2, T4 and T5 fail nowhere. The
+  one-versus-many label is `dissociated` on `coco-fresh` and
+  `inconclusive` on `pixmo-points` (8 of 18), so the one-versus-many
+  verdict is `partial` and the boundary statement about where "one" falls
+  is not made. P3 fails (0 of 18). Under the
   rule, the CountBenchQA ordering result did not meet the pre-registered
   gates on balanced ground-truth data, and neither post hoc account met its
   gates on fresh data.
@@ -174,7 +179,10 @@ output fields of every command.
   for the P2 pilot and `gates.json` for the gates). The diagnostics have no
   verdict.
 - `results/<run>/<model>.json` holds the metrics, together with the seeds,
-  package versions, Git SHA and whether the working tree was dirty.
+  package versions, Git SHA and whether the working tree was dirty. The
+  Phase 4 records are the exception: they carry no Git SHA or package
+  versions, and the run commit (`41866d2`) is stated in
+  [docs/reference.md](docs/reference.md#phase-4-results).
 - The decision thresholds are constants in `src/clipfam/report.py` (P2
   pilot) and `src/clipfam/analysis/` (`gates.py`, `number.py`,
   `countbench.py` and `phase3_decision.py`). Each was committed before the
