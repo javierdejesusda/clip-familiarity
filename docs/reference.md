@@ -196,8 +196,10 @@ verdict header in `summary.md` (`continue`, `transfer_only`, or `kill`).
 the evaluation images and map them onto evenly spaced candidate counts, so they
 use evaluation-set statistics and assume counts spread roughly evenly over 2 to
 10 (CountBenchQA has 44 to 60 images per count). The random-direction
-reranking null sits above the zero-shot error in every model, so the repair
-verdict rests on the paired bootstrap interval.
+reranking null sits above the zero-shot error in every model, so the verdict
+of the AxisCount gate (named `CB_repair` in the committed record) rests on the
+paired bootstrap interval. The gate name is not a claim: AxisCount is a
+transductive result under uniform counts and offers no counting repair.
 
 To run mechanistic diagnostics on cached number-axis embeddings (digit vs word
 scale decomposition, difference-of-means vs ridge geometry, and
@@ -664,8 +666,10 @@ The pre-registered run is in `results/phase4/`: the 18 checkpoint JSONs,
 `decision.json` and `summary.md`. The fetch records are in
 `results/phase4-fetch/`. Every file was written from a clean Linux checkout
 of `41866d2` at seed 0 on `cuda`, a Colab L4 GPU, with the default batch
-sizes. All 18 reference directions are `verified` (Route A); no checkpoint
-was reconstructed (Route B). Gates G2, G3 and G5 held: every image and
+sizes. The Phase 4 records carry no `git_sha` or `package_versions` field
+(unlike `results/phase3/<checkpoint>.json`), so this paragraph is where the
+run commit `41866d2` is recorded. All 18 reference directions are
+`verified` (Route A); no checkpoint was reconstructed (Route B). Gates G2, G3 and G5 held: every image and
 cache key matched its manifest, the smallest cosine between a recomputed
 direction and its reference is 1 - 9.5e-13 (minimum `1 - 1e-6`), and all
 18 checkpoints have a record on both primary benchmarks.
@@ -714,8 +718,13 @@ Why the verdicts follow:
   requires the count condition as well. Under the rule, the CountBenchQA
   ordering result did not meet the pre-registered gates on balanced
   ground-truth data.
-- One versus many is `partial`. On `coco-fresh` the boundary prediction met
-  its gates (`dissociated`); the inversion sub-label is not established. On
+- One versus many is `partial`. On `coco-fresh` the label is `dissociated`;
+  the inversion sub-label is not established (`inversion_not_established`).
+  The two inverted lines (`P2_coco-fresh_inverted_count` and
+  `P2_coco-fresh_inverted`) test that sub-label only. They are not verdict
+  conditions, and their failure changes neither verdict, although
+  `summary.md` and `decision.json` (`failed`) list them with the failed
+  conditions. On
   `pixmo-points` condition (b) or (c) fails in 10 checkpoints, so the count
   condition is not met (8 of 18) and the label is `inconclusive`. (o) holds
   in no checkpoint on either benchmark. Reported with the label: the lower
