@@ -23,6 +23,7 @@ from clipfam import fetch
 from clipfam import models
 from clipfam import phase3_registry
 from clipfam import phase4_registry
+from clipfam import phase5_parity
 
 OPENAI_TEMPLATES = "openai-imagenet-80"
 """The 80 OpenAI ImageNet prompt templates (`OPENAI_IMAGENET_TEMPLATES`)."""
@@ -803,6 +804,14 @@ FLICKR30K = phase3_registry.RepoPin(
 )
 """Flickr30k 1k test guard images of protocol section 1."""
 IMAGENET_1K_REPO = "ILSVRC/imagenet-1k"
+PARITY_ORDER = (
+    "Parity subsets take the first images of each class in the dataset "
+    "order of ILSVRC/imagenet-1k at the pinned revision: shard order, then "
+    "row order, over validation_files in the listed order. This order is "
+    "shuffled relative to the ILSVRC2012_val numbering. Parity never uses "
+    "ImageNet-V2."
+)
+"""The loader parity order rule (ruling L5(b) on protocol line 48)."""
 LOCK_PACKAGES = ("open_clip_torch", "transformers", "torch")
 PERCEPTION_MODELS_COMMIT = "not used: PE loads through open_clip"
 """The Perception Encoder repository is not a loader of any encoder."""
@@ -918,7 +927,7 @@ def _encoder_record(encoder: Phase5Encoder) -> dict[str, Any]:
     }
 
 
-def _datasets(imagenet_revision: str | None) -> dict[str, Any]:
+def _datasets(imagenet_revision: str) -> dict[str, Any]:
     repo_id, revision, files = fetch._IMAGE_SOURCES["countbench"]
     return {
         "coco": [dataclasses.asdict(f) for f in phase4_registry.COCO_FILES],
@@ -941,6 +950,8 @@ def _datasets(imagenet_revision: str | None) -> dict[str, Any]:
             "repo_id": IMAGENET_1K_REPO,
             "revision": imagenet_revision,
             "repo_type": "dataset",
+            "validation_files": list(phase5_parity.VALIDATION_FILES),
+            "parity_order": PARITY_ORDER,
         },
     }
 
@@ -948,7 +959,7 @@ def _datasets(imagenet_revision: str | None) -> dict[str, Any]:
 def build_lock(
     *,
     package_versions: Mapping[str, str] | None = None,
-    imagenet_revision: str | None = None,
+    imagenet_revision: str = phase5_parity.IMAGENET_REVISION,
 ) -> dict[str, Any]:
     """Builds the lock file contents of protocol section 2.
 
@@ -956,7 +967,7 @@ def build_lock(
         package_versions: Versions of `LOCK_PACKAGES`; the installed versions
             when None.
         imagenet_revision: Pinned `ILSVRC/imagenet-1k` revision used by
-            loader parity, or None until it is known.
+            loader parity.
 
     Returns:
         A JSON-ready mapping whose last key is the (empty) parity list.

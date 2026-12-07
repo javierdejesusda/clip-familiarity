@@ -13,6 +13,7 @@ from clipfam import fetch
 from clipfam import models
 from clipfam import phase3_registry
 from clipfam import phase4_registry
+from clipfam import phase5_parity as parity
 from clipfam import phase5_registry as p5
 
 _PHASE4_NAMES = (
@@ -716,13 +717,39 @@ def test_build_lock_records_the_protocol_contents():
     json.dumps(lock)
 
 
+def test_build_lock_records_the_parity_order_rule():
+    datasets = p5.build_lock(package_versions=_VERSIONS)["datasets"]
+    imagenet = datasets["imagenet_1k"]
+    assert imagenet == {
+        "repo_id": "ILSVRC/imagenet-1k",
+        "revision": parity.IMAGENET_REVISION,
+        "repo_type": "dataset",
+        "validation_files": list(parity.VALIDATION_FILES),
+        "parity_order": p5.PARITY_ORDER,
+    }
+    assert imagenet["revision"] == "49e2ee26f3810fb5a7536bbf732a7b07389a47b5"
+    assert imagenet["validation_files"][0].startswith("data/validation-")
+    assert "first images of each class" in p5.PARITY_ORDER
+    assert "shard order, then row order" in p5.PARITY_ORDER
+    assert "ILSVRC2012_val" in p5.PARITY_ORDER
+    assert "never uses ImageNet-V2" in p5.PARITY_ORDER
+
+
+def test_build_lock_records_an_explicit_imagenet_revision():
+    lock = p5.build_lock(package_versions=_VERSIONS, imagenet_revision="abc")
+    assert lock["datasets"]["imagenet_1k"]["revision"] == "abc"
+
+
+def test_build_lock_is_byte_stable(tmp_path):
+    first = tmp_path / "first.json"
+    second = tmp_path / "second.json"
+    p5.write_lock_file(first, p5.build_lock(package_versions=_VERSIONS))
+    p5.write_lock_file(second, p5.build_lock(package_versions=_VERSIONS))
+    assert first.read_bytes() == second.read_bytes()
+
+
 def test_build_lock_pins_the_dataset_revisions():
     datasets = p5.build_lock(package_versions=_VERSIONS)["datasets"]
-    assert datasets["imagenet_1k"] == {
-        "repo_id": "ILSVRC/imagenet-1k",
-        "revision": None,
-        "repo_type": "dataset",
-    }
     assert datasets["coco"][0]["revision"] == phase4_registry.COCO_REVISION
     assert (
         datasets["countbench"]["revision"]
