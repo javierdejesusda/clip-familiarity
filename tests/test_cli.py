@@ -2019,3 +2019,131 @@ def test_figures_cli_calls_generator_without_writing_results(
     )
     assert calls == [(res_dir, fig_dir)]
     assert (fig_dir / "fig1.png").is_file()
+
+
+def test_phase5_split_passes_its_own_directories(cli, monkeypatch, tmp_path):
+    from clipfam import phase5_data
+
+    calls = []
+    monkeypatch.setenv("CLIPFAM_RESULTS_DIR", str(tmp_path / "elsewhere"))
+    monkeypatch.setattr(
+        phase5_data, "prepare_split", lambda **kwargs: calls.append(kwargs)
+    )
+
+    status = cli.main(
+        [
+            "phase5-split",
+            "--results-dir",
+            str(tmp_path / "root"),
+            "--data-dir",
+            str(tmp_path / "data"),
+            "--cache-dir",
+            str(tmp_path / "cache"),
+            "--workers",
+            "2",
+        ]
+    )
+
+    assert status == 0
+    assert calls == [
+        {
+            "results_dir": tmp_path / "root" / "phase5-split",
+            "manifests_dir": tmp_path / "root" / "phase4-fetch",
+            "data_dir": tmp_path / "data",
+            "cache_dir": tmp_path / "cache",
+            "workers": 2,
+        }
+    ]
+
+
+def test_phase5_runs_the_stage_with_its_own_results_root(
+    cli, monkeypatch, tmp_path
+):
+    from clipfam import phase5_run
+
+    seen = []
+    monkeypatch.setenv("CLIPFAM_RESULTS_DIR", str(tmp_path / "elsewhere"))
+    monkeypatch.setattr(phase5_run, "run", lambda args: seen.append(args) or 3)
+
+    status = cli.main(
+        [
+            "phase5",
+            "--stage",
+            "decide",
+            "--results-dir",
+            str(tmp_path / "results"),
+        ]
+    )
+
+    assert status == 3
+    assert [(a.stage, a.results_dir) for a in seen] == [
+        ("decide", tmp_path / "results")
+    ]
+
+
+def test_phase5_reports_an_integrity_error_as_exit_1(cli, monkeypatch, capsys):
+    from clipfam import phase4_registry
+    from clipfam import phase5_run
+
+    def fail(args):
+        raise phase4_registry.IntegrityError("cache key mismatch")
+
+    monkeypatch.setattr(phase5_run, "run", fail)
+
+    assert cli.main(["phase5", "--stage", "decide"]) == 1
+    assert "clipfam phase5: cache key mismatch" in capsys.readouterr().err
+
+
+def test_phase5_split_writes_where_phase5_reads(cli, monkeypatch, tmp_path):
+    from clipfam import phase5_data
+    from clipfam import phase5_run
+
+    written = []
+    read = []
+
+    def load_split(path):
+        read.append(path)
+        raise ValueError("stop once the split path is known")
+
+    monkeypatch.setattr(
+        phase5_data,
+        "prepare_split",
+        lambda **kwargs: written.append(kwargs["results_dir"]),
+    )
+    monkeypatch.setattr(phase5_run, "_split_loader", lambda: load_split)
+    root = ["--results-dir", str(tmp_path / "root")]
+
+    assert cli.main(["phase5-split", *root]) == 0
+    assert (
+        cli.main(["phase5", "--stage", "smoke", "--device", "cpu", *root]) == 1
+    )
+
+    assert written == read == [tmp_path / "root" / "phase5-split"]
+
+
+def test_phase5_commands_default_to_the_clipfam_results_dir(
+    cli, monkeypatch, tmp_path
+):
+    from clipfam import phase5_data
+    from clipfam import phase5_run
+
+    split_calls = []
+    stage_roots = []
+    monkeypatch.setenv("CLIPFAM_RESULTS_DIR", str(tmp_path / "env"))
+    monkeypatch.setattr(
+        phase5_data,
+        "prepare_split",
+        lambda **kwargs: split_calls.append(kwargs),
+    )
+    monkeypatch.setattr(
+        phase5_run,
+        "run",
+        lambda args: stage_roots.append(args.results_dir) or 0,
+    )
+
+    assert cli.main(["phase5-split"]) == 0
+    assert cli.main(["phase5", "--stage", "decide"]) == 0
+
+    assert split_calls[0]["results_dir"] == tmp_path / "env" / "phase5-split"
+    assert split_calls[0]["manifests_dir"] == tmp_path / "env" / "phase4-fetch"
+    assert stage_roots == [tmp_path / "env"]
