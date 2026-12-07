@@ -1,5 +1,6 @@
 import dataclasses
 import hashlib
+import math
 
 import numpy as np
 import pytest
@@ -666,3 +667,134 @@ def test_a1m_weights_categories_by_unequal_quotas():
     )
     expected = (12 * 2 * 5 / 9 + 12 * 5 * 1.0) / (12 * 7)
     assert ps.a1m(ranking, boundary, quotas) == pytest.approx(expected)
+
+
+def _direct_multiplicities(n, replicates, seed):
+    rng = np.random.default_rng(list(seed))
+    return np.stack(
+        [
+            np.bincount(rng.integers(0, n, size=n), minlength=n)
+            for _ in range(replicates)
+        ]
+    )
+
+
+def test_image_draws_default_seed_is_the_phase4_seed():
+    draws = ps.image_draws([30, 4, 100, 4, 7], replicates=25)
+
+    np.testing.assert_array_equal(draws.ids, [4, 7, 30, 100])
+    np.testing.assert_array_equal(
+        draws.multiplicities, _direct_multiplicities(4, 25, (0, 4))
+    )
+    assert draws.multiplicities.dtype == np.int32
+
+
+def test_image_draws_default_equals_an_explicit_phase4_seed():
+    images = ["b1", "0f", "a2", "c3"]
+
+    default = ps.image_draws(images, replicates=40)
+    explicit = ps.image_draws(images, replicates=40, seed=ps.BOOTSTRAP_SEED)
+
+    np.testing.assert_array_equal(default.ids, explicit.ids)
+    np.testing.assert_array_equal(
+        default.multiplicities, explicit.multiplicities
+    )
+
+
+def test_image_draws_uses_the_given_seed():
+    draws = ps.image_draws(range(6), replicates=30, seed=(0, 5))
+
+    np.testing.assert_array_equal(
+        draws.multiplicities, _direct_multiplicities(6, 30, (0, 5))
+    )
+    assert not np.array_equal(
+        draws.multiplicities, ps.image_draws(range(6), 30).multiplicities
+    )
+
+
+def test_percentile_interval_default_percentiles_are_2_5_and_97_5():
+    values = [float(v) for v in range(1, 101)]
+
+    interval = ps.percentile_interval(values)
+
+    low, high = np.percentile(values, (2.5, 97.5))
+    assert interval == ps.Interval(low=low, high=high, undefined=0)
+
+
+def test_percentile_interval_default_cap_is_unchanged():
+    defined = [float(v) for v in range(100)]
+
+    assert ps.percentile_interval(defined + [None] * 20).low is not None
+    assert ps.percentile_interval(defined + [None] * 21).low is None
+
+
+def test_percentile_interval_uses_the_given_percentiles():
+    values = [float(v) for v in range(1, 101)]
+
+    interval = ps.percentile_interval(values, percentiles=(5.0, 95.0))
+
+    low, high = np.percentile(values, (5.0, 95.0))
+    assert interval == ps.Interval(low=low, high=high, undefined=0)
+
+
+def _toy_embeddings():
+    rng = np.random.default_rng(3)
+    image_x = rng.normal(size=(4, 6))
+    class_text_x = rng.normal(size=(4, 9, 6))
+    return image_x, class_text_x
+
+
+def _toy_probabilities(image_x, class_text_x, logit_scale):
+    x = image_x / np.linalg.norm(image_x, axis=1, keepdims=True)
+    t = class_text_x / np.linalg.norm(class_text_x, axis=2, keepdims=True)
+    return special.softmax(logit_scale * np.einsum("md,mkd->mk", x, t), axis=1)
+
+
+def test_zero_shot_expectation_is_unchanged():
+    image_x, class_text_x = _toy_embeddings()
+
+    expected = _toy_probabilities(image_x, class_text_x, 50.0) @ np.arange(
+        2.0, 11.0
+    )
+
+    np.testing.assert_allclose(
+        ps.zero_shot_expectation(image_x, class_text_x, 50.0),
+        expected,
+        rtol=1e-12,
+    )
+
+
+def test_zero_shot_log2_expectation_on_two_candidates_by_hand():
+    # softmax([0, ln 3]) = (1/4, 3/4); E[log2 N] over N in (2, 4) is
+    # 1/4 * 1 + 3/4 * 2 = 1.75.
+    image_x = np.array([[1.0, 0.0]])
+    class_text_x = np.array([[[0.0, 1.0], [0.5, math.sqrt(0.75)]]])
+
+    s = ps.zero_shot_log2_expectation(
+        image_x, class_text_x, math.log(3.0) / 0.5, counts=(2, 4)
+    )
+
+    np.testing.assert_allclose(s, [1.75], rtol=1e-12)
+
+
+def test_zero_shot_log2_expectation_defaults_to_counts_2_to_10():
+    image_x, class_text_x = _toy_embeddings()
+
+    expected = _toy_probabilities(image_x, class_text_x, 50.0) @ np.log2(
+        np.arange(2.0, 11.0)
+    )
+
+    np.testing.assert_allclose(
+        ps.zero_shot_log2_expectation(image_x, class_text_x, 50.0),
+        expected,
+        rtol=1e-12,
+    )
+
+
+def test_zero_shot_log2_expectation_rejects_mismatched_counts():
+    image_x, class_text_x = _toy_embeddings()
+
+    with pytest.raises(ValueError, match="counts"):
+        ps.zero_shot_log2_expectation(
+            image_x, class_text_x, 50.0, counts=(2, 3)
+        )

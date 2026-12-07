@@ -314,6 +314,23 @@ def _axis_scores(
     return -((z_img[:, None] - z_grid[None, :]) ** 2)
 
 
+def count_predictions(
+    scores: npt.ArrayLike, counts_arr: npt.ArrayLike
+) -> npt.NDArray[np.int64]:
+    """Returns the count of each item's highest-scoring candidate.
+
+    Args:
+        scores: Candidate scores, shape (items, len(counts_arr)); ties go to
+            the first candidate.
+        counts_arr: Candidate counts in the score column order.
+
+    Returns:
+        counts_arr[argmax(scores, axis=1)], one count per item.
+    """
+    counts = np.asarray(counts_arr, dtype=np.int64)
+    return counts[np.argmax(np.asarray(scores), axis=1)]
+
+
 def _count_metrics(
     scores: _arrays.FloatArray,
     n: npt.NDArray[np.int64],
@@ -321,7 +338,7 @@ def _count_metrics(
     *,
     logit_scale: float | None = None,
 ) -> CountMetrics:
-    pred = counts_arr[np.argmax(scores, axis=1)]
+    pred = count_predictions(scores, counts_arr)
     expected_spearman = None
     if logit_scale is not None:
         probs = special.softmax(logit_scale * scores, axis=1)

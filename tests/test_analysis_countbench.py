@@ -363,3 +363,29 @@ def test_decide_countbench_continue_transfer_only_and_kill():
     }
     with pytest.raises(ValueError, match="PRIMARY_ALPHA"):
         cb.decide_countbench(bad_alpha, _ALL_FAMILIES)
+
+
+def test_count_predictions_take_the_argmax_candidate_count():
+    scores = np.array([[0.1, 0.9, 0.3], [0.7, 0.2, 0.1], [0.2, 0.2, 0.5]])
+
+    predictions = cb.count_predictions(scores, np.array([2, 3, 4]))
+
+    np.testing.assert_array_equal(predictions, [3, 2, 4])
+    assert predictions.dtype == np.int64
+
+
+def test_baseline_top1_is_the_mean_of_correct_count_predictions():
+    rng = np.random.default_rng(11)
+    image_x = rng.normal(size=(30, _DIM))
+    cand = rng.normal(size=(30, len(_COUNTS), _DIM))
+    image_n = rng.choice(_COUNTS, size=30)
+
+    result = cb.axis_counting_eval(
+        image_x, cand, image_n, _axis(0), 10.0, n_resamples=0, n_random=0
+    )
+
+    x = _unit(image_x)
+    s_base = np.einsum("md,mkd->mk", x, _unit(cand))
+    predictions = cb.count_predictions(s_base, np.array(_COUNTS))
+    assert result.baseline.top1 == float(np.mean(predictions == image_n))
+    assert result.baseline.mae == float(np.mean(np.abs(predictions - image_n)))
