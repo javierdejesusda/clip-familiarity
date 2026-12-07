@@ -31,6 +31,7 @@ import numpy.typing as npt
 import pyarrow.parquet as pq
 
 from clipfam import models
+from clipfam import near_index
 from clipfam import phase3_pipeline
 from clipfam import phase3_registry
 from clipfam import phase4_benchmarks as bench
@@ -803,37 +804,8 @@ def fetch(
     return selection
 
 
-_BLOCKS = p4.DHASH_MAX_DISTANCE + 1
-_BOUNDS = tuple(64 * i // _BLOCKS for i in range(_BLOCKS + 1))
-
-
-class _NearIndex:
-    """Difference hashes indexed for the queries of rules F4 to F6.
-
-    Two hashes within DHASH_MAX_DISTANCE agree exactly on at least one of
-    DHASH_MAX_DISTANCE + 1 disjoint bit blocks, so only hashes sharing a
-    block are compared, with `phase4_registry.near_duplicate`.
-    """
-
-    def __init__(self) -> None:
-        self._buckets: dict[tuple[int, int], list[tuple[int, object]]] = {}
-
-    def _parts(self, dhash: int) -> Iterator[tuple[int, int]]:
-        for block in range(_BLOCKS):
-            low, high = _BOUNDS[block], _BOUNDS[block + 1]
-            yield block, (dhash >> low) & ((1 << (high - low)) - 1)
-
-    def add(self, dhash: int, owner: object) -> None:
-        for part in self._parts(dhash):
-            self._buckets.setdefault(part, []).append((dhash, owner))
-
-    def near(self, dhash: int) -> list[object]:
-        found: dict[int, object] = {}
-        for part in self._parts(dhash):
-            for other, owner in self._buckets.get(part, ()):
-                if p4.near_duplicate(dhash, other):
-                    found.setdefault(id(owner), owner)
-        return list(found.values())
+_NearIndex = near_index.NearIndex[object]
+"""The index of rules F4 to F6; see `near_index.NearIndex`."""
 
 
 @dataclasses.dataclass(frozen=True)
