@@ -229,9 +229,9 @@ _LADDER_SPECS = frozenset(
 
 
 def _checkpoint_globals(
-    spec: ModelSpec,
+    spec: ModelSpec, legacy_numpy: bool = False
 ) -> contextlib.AbstractContextManager[None]:
-    if spec not in _LADDER_SPECS:
+    if spec not in _LADDER_SPECS and not legacy_numpy:
         return contextlib.nullcontext()
     # The pinned training checkpoints include a legacy NumPy float64 metric.
     scalar = importlib.import_module("numpy._core.multiarray").scalar
@@ -249,12 +249,24 @@ def fetch_model(spec: ModelSpec) -> pathlib.Path:
     return fetch.fetch_model_weights(spec.repo_id, spec.filename, spec.revision)
 
 
-def _hf_tokenizer_repo(spec: ModelSpec) -> str | None:
+def _text_config(spec: ModelSpec) -> dict[str, Any]:
     config = open_clip.get_model_config(spec.architecture) or {}
-    text_cfg = config.get("text_cfg") or {}
-    repo = text_cfg.get("hf_tokenizer_name")
+    return dict(config.get("text_cfg") or {})
+
+
+def _hf_tokenizer_repo(
+    spec: ModelSpec, checkpoint_tokenizer: bool = False
+) -> str | None:
+    repo = _text_config(spec).get("hf_tokenizer_name")
     if not repo:
+        if checkpoint_tokenizer:
+            raise ValueError(
+                f"{spec.architecture} has no Hugging Face tokenizer to take "
+                "from the checkpoint repository"
+            )
         return None
+    if checkpoint_tokenizer:
+        return spec.repo_id
     if repo != spec.repo_id:
         raise ValueError(
             f"HF tokenizer repo {repo!r} does not match {spec.repo_id!r}"
@@ -262,20 +274,26 @@ def _hf_tokenizer_repo(spec: ModelSpec) -> str | None:
     return str(repo)
 
 
-def fetch_model_assets(spec: ModelSpec) -> tuple[pathlib.Path, ...]:
+def fetch_model_assets(
+    spec: ModelSpec, *, checkpoint_tokenizer: bool = False
+) -> tuple[pathlib.Path, ...]:
     """Returns the pinned checkpoint and any tokenizer assets for a model.
 
     Args:
         spec: Model registry entry.
+        checkpoint_tokenizer: Take the Hugging Face tokenizer files from the
+            pinned checkpoint repository even when the architecture names
+            another tokenizer repository.
 
     Returns:
         Local paths starting with the checkpoint file.
 
     Raises:
         ValueError: The architecture's Hugging Face tokenizer repo differs
-            from the pinned checkpoint repository.
+            from the pinned checkpoint repository, or `checkpoint_tokenizer`
+            is set for an architecture without a Hugging Face tokenizer.
     """
-    hf_repo = _hf_tokenizer_repo(spec)
+    hf_repo = _hf_tokenizer_repo(spec, checkpoint_tokenizer)
     paths = [fetch_model(spec)]
     if hf_repo is not None:
         paths.extend(
@@ -285,19 +303,58 @@ def fetch_model_assets(spec: ModelSpec) -> tuple[pathlib.Path, ...]:
     return tuple(paths)
 
 
-def load_model(spec: ModelSpec, device: str | torch.device) -> ModelHandle:
+def _tokenizer(
+    spec: ModelSpec, *, hf: bool, checkpoint_tokenizer: bool = False
+) -> ClipTokenizer:
+    if not hf:
+        tokenizer: ClipTokenizer = open_clip.get_tokenizer(spec.architecture)
+        return tokenizer
+    from transformers import PreTrainedConfig
+
+    options: dict[str, Any] = {
+        "revision": spec.revision,
+        "token": False,
+        "config": PreTrainedConfig(),
+    }
+    if not checkpoint_tokenizer:
+        tokenizer = open_clip.get_tokenizer(spec.architecture, **options)
+        return tokenizer
+    text_cfg = _text_config(spec)
+    tokenizer = open_clip.tokenizer.HFTokenizer(
+        spec.repo_id,
+        context_length=text_cfg["context_length"],
+        **dict(text_cfg.get("tokenizer_kwargs") or {}),
+        **options,
+    )
+    return tokenizer
+
+
+def load_model(
+    spec: ModelSpec,
+    device: str | torch.device,
+    *,
+    checkpoint_tokenizer: bool = False,
+    legacy_numpy_checkpoint: bool = False,
+) -> ModelHandle:
     """Loads an evaluation model from its pinned local checkpoint.
 
     Args:
         spec: Model registry entry.
         device: Torch device for inference.
+        checkpoint_tokenizer: Build the Hugging Face tokenizer from the files
+            of the pinned checkpoint repository, with the architecture's
+            context length and cleaning, instead of the tokenizer repository
+            the architecture names.
+        legacy_numpy_checkpoint: Allow the NumPy scalar and dtype globals of
+            a training checkpoint under weights-only unpickling.
 
     Returns:
         The evaluation model, input transforms and exponentiated logit scale.
 
     Raises:
         ValueError: The architecture's Hugging Face tokenizer repo differs
-            from the pinned checkpoint repository.
+            from the pinned checkpoint repository, or `checkpoint_tokenizer`
+            is set for an architecture without a Hugging Face tokenizer.
     """
     options: dict[str, Any] = {}
     if spec.pretrained_tag is not None:
@@ -312,9 +369,9 @@ def load_model(spec: ModelSpec, device: str | torch.device) -> ModelHandle:
             "image_interpolation": config["interpolation"],
             "image_resize_mode": config["resize_mode"],
         }
-    assets = fetch_model_assets(spec)
+    assets = fetch_model_assets(spec, checkpoint_tokenizer=checkpoint_tokenizer)
     checkpoint = assets[0]
-    with _checkpoint_globals(spec):
+    with _checkpoint_globals(spec, legacy_numpy_checkpoint):
         model, _, preprocess = open_clip.create_model_and_transforms(
             spec.architecture,
             pretrained=str(checkpoint),
@@ -323,20 +380,11 @@ def load_model(spec: ModelSpec, device: str | torch.device) -> ModelHandle:
             **options,
         )
     model.eval()
-    tokenizer_kwargs: dict[str, Any] = {}
-    if len(assets) > 1:
-        from transformers import PreTrainedConfig
-
-        tokenizer_kwargs = {
-            "revision": spec.revision,
-            "token": False,
-            "config": PreTrainedConfig(),
-        }
     return ModelHandle(
         model=model,
         preprocess=preprocess,
-        tokenizer=open_clip.get_tokenizer(
-            spec.architecture, **tokenizer_kwargs
+        tokenizer=_tokenizer(
+            spec, hf=len(assets) > 1, checkpoint_tokenizer=checkpoint_tokenizer
         ),
         logit_scale=float(model.logit_scale.detach().exp().item()),
         device=device,

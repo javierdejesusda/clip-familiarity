@@ -117,7 +117,9 @@ def test_pinned_ladder_loads_numpy_metrics_without_unsafe_unpickling(
     monkeypatch.setattr(models.open_clip, "get_tokenizer", lambda _: None)
     safe_before = torch.serialization.get_safe_globals()
     models.load_model(models.MODEL_SPECS["b32-400m-3b"], "cpu")
-    assert torch.serialization.get_safe_globals() == safe_before
+    # The context rebuilds the registry set on exit, so only its contents,
+    # not its iteration order, are restored.
+    assert set(torch.serialization.get_safe_globals()) == set(safe_before)
 
 
 @pytest.mark.filterwarnings("ignore:.*cache-system uses symlinks.*:UserWarning")
