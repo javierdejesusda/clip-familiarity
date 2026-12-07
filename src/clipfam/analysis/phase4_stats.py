@@ -398,7 +398,10 @@ class ImageDraws:
 
 
 def image_draws(
-    image_ids: npt.ArrayLike, replicates: int = BOOTSTRAP
+    image_ids: npt.ArrayLike,
+    replicates: int = BOOTSTRAP,
+    *,
+    seed: tuple[int, ...] = BOOTSTRAP_SEED,
 ) -> ImageDraws:
     """Draws the image bootstrap replicates of one set.
 
@@ -407,15 +410,17 @@ def image_draws(
             integers and PixMo hashes as lowercase hex strings; duplicates
             are allowed.
         replicates: Number of replicates.
+        seed: Seed sequence of the fresh generator, BOOTSTRAP_SEED (0, 4)
+            for Phase 4.
 
     Returns:
         For r = 0..replicates - 1, in order, the multiplicities of
-        rng.integers(0, n, size=n) with rng = default_rng([0, 4]) over the
-        n ascending distinct identifiers.
+        rng.integers(0, n, size=n) with rng = default_rng(list(seed)) over
+        the n ascending distinct identifiers.
     """
     ids = np.unique(np.asarray(image_ids))
     n = len(ids)
-    rng = np.random.default_rng(list(BOOTSTRAP_SEED))
+    rng = np.random.default_rng(list(seed))
     multiplicities = np.empty((replicates, n), dtype=np.int32)
     for r in range(replicates):
         multiplicities[r] = np.bincount(rng.integers(0, n, size=n), minlength=n)
@@ -476,8 +481,10 @@ class Interval:
     """A percentile bootstrap interval.
 
     Attributes:
-        low: 2.5th percentile of the defined replicates, or None.
-        high: 97.5th percentile of the defined replicates, or None.
+        low: Lower percentile of the defined replicates (2.5th in Phase 4),
+            or None.
+        high: Upper percentile of the defined replicates (97.5th in Phase
+            4), or None.
         undefined: Number of undefined replicates.
     """
 
@@ -489,6 +496,8 @@ class Interval:
 def percentile_interval(
     values: list[float | None],
     max_undefined: int = MAX_UNDEFINED_REPLICATES,
+    *,
+    percentiles: tuple[float, float] = INTERVAL_PERCENTILES,
 ) -> Interval:
     """Summarizes replicate values as a percentile interval.
 
@@ -496,6 +505,8 @@ def percentile_interval(
         values: One value per replicate, None where undefined.
         max_undefined: Most undefined replicates that still give an
             interval.
+        percentiles: Lower and upper percentiles, INTERVAL_PERCENTILES
+            (2.5, 97.5) for Phase 4.
 
     Returns:
         The interval of the defined replicates (numpy.percentile, default
@@ -507,7 +518,7 @@ def percentile_interval(
     undefined = len(values) - len(defined)
     if undefined > max_undefined or not defined:
         return Interval(low=None, high=None, undefined=undefined)
-    low, high = np.percentile(defined, INTERVAL_PERCENTILES)
+    low, high = np.percentile(defined, percentiles)
     return Interval(low=float(low), high=float(high), undefined=undefined)
 
 
@@ -609,14 +620,57 @@ def zero_shot_expectation(
     Returns:
         The sum over k in 2..10 of k * softmax(zs_prior scores)_k.
     """
-    base = axiscount.zero_shot_scores(image_x, class_text_x)
-    scores = axiscount.zs_prior_scores(
-        base, logit_scale, np.ones(len(RANKING_COUNTS))
+    probabilities = _zero_shot_probabilities(
+        image_x, class_text_x, logit_scale, len(RANKING_COUNTS)
     )
-    probabilities = special.softmax(scores, axis=1)
     return np.asarray(
         probabilities @ np.array(RANKING_COUNTS, dtype=np.float64)
     )
+
+
+def _zero_shot_probabilities(
+    image_x: npt.ArrayLike,
+    class_text_x: npt.ArrayLike,
+    logit_scale: float,
+    candidates: int,
+) -> FloatArray:
+    base = axiscount.zero_shot_scores(image_x, class_text_x)
+    scores = axiscount.zs_prior_scores(base, logit_scale, np.ones(candidates))
+    return np.asarray(special.softmax(scores, axis=1), dtype=np.float64)
+
+
+def zero_shot_log2_expectation(
+    image_x: npt.ArrayLike,
+    class_text_x: npt.ArrayLike,
+    logit_scale: float,
+    *,
+    counts: tuple[int, ...] = RANKING_COUNTS,
+) -> FloatArray:
+    """Computes the zero-shot expected log2 N (Phase 5 readout s).
+
+    Uses the softmax of zero_shot_expectation with log2 N in place of N.
+
+    Args:
+        image_x: Image embedding of each item, shape (items, dim).
+        class_text_x: Caption embeddings of the item's phrase, one per entry
+            of `counts`, shape (items, len(counts), dim).
+        logit_scale: The checkpoint's exponentiated logit scale.
+        counts: The candidate counts, in the caption order.
+
+    Returns:
+        The sum over the candidates k of log2 k * softmax(logit_scale *
+        cos)_k.
+
+    Raises:
+        ValueError: The caption axis does not match `counts`, a count is not
+            positive, or the shapes or logit scale are invalid.
+    """
+    if np.asarray(class_text_x).shape[1:2] != (len(counts),):
+        raise ValueError("class_text_x needs one caption per entry of counts")
+    probabilities = _zero_shot_probabilities(
+        image_x, class_text_x, logit_scale, len(counts)
+    )
+    return np.asarray(probabilities @ _log2_counts(counts))
 
 
 @dataclasses.dataclass(frozen=True)
