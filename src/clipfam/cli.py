@@ -44,6 +44,8 @@ from clipfam import phase4_benchmarks
 from clipfam import phase4_pipeline
 from clipfam import phase4_registry
 from clipfam import phase4_run
+from clipfam import phase5_data
+from clipfam import phase5_run
 from clipfam import report
 from clipfam.analysis import _arrays
 from clipfam.analysis import controls
@@ -118,6 +120,11 @@ def _seed(value: str) -> int:
     if not 0 <= number < 2**32:
         raise argparse.ArgumentTypeError("Expected a seed in [0, 2**32)")
     return number
+
+
+def _results_root() -> Path:
+    """Returns the results root: CLIPFAM_RESULTS_DIR, else `results`."""
+    return Path(os.environ.get("CLIPFAM_RESULTS_DIR", _RESULTS_DIR))
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -462,6 +469,25 @@ def _parser() -> argparse.ArgumentParser:
         help="Override the text and image embedding batch size.",
     )
     step.set_defaults(seed=0)
+    phase5_root = _results_root()
+    description = (
+        "Build the Phase 5 exclusion and dev closures, the dev split and the "
+        "S2 fitting set, and save the images that the scoring stages read."
+    )
+    step = commands.add_parser(
+        "phase5-split", help=description, description=description
+    )
+    phase5_data.configure_parser(step)
+    step.set_defaults(results_dir=phase5_root)
+    description = (
+        "Run a Phase 5 stage: the throughput smoke and projection, step A, "
+        "the decision (parity loop, kill rule, C* and base) or gate S2."
+    )
+    step = commands.add_parser(
+        "phase5", help=description, description=description
+    )
+    phase5_run.configure_parser(step)
+    step.set_defaults(results_dir=phase5_root)
     return parser
 
 
@@ -2427,6 +2453,29 @@ def _write_stimuli(args: argparse.Namespace) -> None:
     _LOG.info("Wrote %d of %d stimuli to %s", written, len(records), out)
 
 
+def _phase5(args: argparse.Namespace) -> int:
+    """Runs a Phase 5 command, which takes its directories from its flags.
+
+    The results root defaults to CLIPFAM_RESULTS_DIR, else `results`.
+
+    Args:
+        args: Parsed flags of `phase5-split` or `phase5`.
+
+    Returns:
+        The command's exit status, or 1 when it fails with an input,
+        integrity or file error.
+    """
+    logging.basicConfig(level=logging.WARNING, format="%(message)s")
+    logging.getLogger("clipfam").setLevel(logging.INFO)
+    try:
+        if args.command == "phase5-split":
+            return phase5_data.run(args)
+        return phase5_run.run(args)
+    except (OSError, ValueError, phase4_registry.IntegrityError) as error:
+        print(f"clipfam {args.command}: {error}", file=sys.stderr)
+        return 1
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Runs a command and returns its process exit code."""
     parser = _parser()
@@ -2437,7 +2486,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         alone = ["fetch", "--phase4", *(["--replay"] if args.replay else [])]
         if vars(args) != vars(parser.parse_args(alone)):
             parser.error("--phase4 takes no other option")
-    args.results_dir = Path(os.environ.get("CLIPFAM_RESULTS_DIR", _RESULTS_DIR))
+    if args.command in ("phase5-split", "phase5"):
+        return _phase5(args)
+    args.results_dir = _results_root()
     logging.basicConfig(level=logging.WARNING, format="%(message)s")
     _LOG.setLevel(logging.INFO)
     try:

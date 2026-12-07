@@ -22,6 +22,8 @@ _EXISTING = sorted(
     path.stem for path in _HELP.glob("*.txt") if path.stem != _TOP_LEVEL
 )
 _NEW_COMMANDS = ("phase4-reference", "phase4")
+_LATER_COMMANDS = ("phase5-split", "phase5")
+"""Commands added after Phase 4; the snapshots predate them."""
 _PROVENANCE = ("git_dirty", "git_sha", "package_versions")
 
 
@@ -55,12 +57,13 @@ def _portable(text: str) -> str:
 
 
 def _without_new_commands(text: str) -> str:
-    for name in _NEW_COMMANDS:
+    added = (*_NEW_COMMANDS, *_LATER_COMMANDS)
+    for name in added:
         text = text.replace(f",{name}}}", "}").replace(f",{name},", ",")
     kept = []
     skipping = False
     for line in text.splitlines(keepends=True):
-        if any(line.startswith(f"    {name} ") for name in _NEW_COMMANDS):
+        if any(line.startswith(f"    {name} ") for name in added):
             skipping = True
             continue
         if skipping and line.startswith(" " * 24):
@@ -71,7 +74,7 @@ def _without_new_commands(text: str) -> str:
 
 
 def test_the_snapshots_cover_every_existing_command() -> None:
-    new = set(_NEW_COMMANDS)
+    new = {*_NEW_COMMANDS, *_LATER_COMMANDS}
 
     assert sorted(set(_subcommands()) - new) == _EXISTING
     assert len(_EXISTING) == 17
