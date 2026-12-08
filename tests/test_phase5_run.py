@@ -1,4 +1,5 @@
 import argparse
+import collections
 from collections.abc import Callable
 from collections.abc import Iterable
 from collections.abc import Sequence
@@ -569,6 +570,130 @@ def test_step_a_refuses_a_result_measured_on_other_inputs(
     with pytest.raises(p4.IntegrityError, match="other inputs"):
         _step_a(
             tmp_path, ["b16-openai"], data=dataclasses.replace(data, t1=other)
+        )
+
+
+def test_primary_manifests_leave_out_only_the_unavailable_t3_images() -> None:
+    fetch_dir = pathlib.Path("results/phase4-fetch")
+    full_t1, full_t3 = (
+        run.ranking_manifest(pipe.load_manifest(fetch_dir / name))
+        for name in (
+            "manifest-coco-fresh.json",
+            "manifest-pixmo-points.json",
+        )
+    )
+    pinned = set(run.T3_UNAVAILABLE_IMAGES)
+
+    t1, t3 = run.primary_manifests(pathlib.Path("results"))
+
+    assert len(pinned) == 15
+    assert list(run.T3_UNAVAILABLE_IMAGES) == sorted(pinned)
+    assert pinned <= set(run.item_images(full_t3))
+    assert t1 == full_t1
+    assert (len(full_t3.items), len(t3.items)) == (1_746, 1_731)
+    assert t3.quotas == full_t3.quotas
+    assert t3.sha256 == full_t3.sha256
+    assert t3.items == tuple(
+        i for i in full_t3.items if str(i["image_id"]) not in pinned
+    )
+    left_out = collections.Counter(
+        i["category"] for i in full_t3.items if str(i["image_id"]) in pinned
+    )
+    assert left_out == {
+        "building": 2,
+        "chair": 1,
+        "flower": 1,
+        "person": 2,
+        "plant": 2,
+        "sign": 3,
+        "window": 4,
+    }
+
+
+def test_primary_manifests_refuse_a_t3_without_every_pinned_image(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pinned = (*run.T3_UNAVAILABLE_IMAGES, "0" * 64)
+    monkeypatch.setattr(run, "T3_UNAVAILABLE_IMAGES", pinned)
+
+    with pytest.raises(p4.IntegrityError, match="lacks 1 of the 16"):
+        run.primary_manifests(pathlib.Path("results"))
+
+
+def test_without_images_keeps_the_quotas_and_hash() -> None:
+    manifest, _ = _manifest("pixmo-points", T3_CATEGORIES, False, 3000)
+    present = str(manifest.items[3]["image_id"])
+
+    kept = run.without_images(manifest, [present, "f" * 64])
+
+    assert kept.items == manifest.items[:3] + manifest.items[4:]
+    assert kept.quotas == manifest.quotas
+    assert kept.sha256 == manifest.sha256
+
+
+def _unreadable(
+    read: Callable[[str, str], bytes], image_id: str
+) -> Callable[[str, str], bytes]:
+    def read_or_fail(set_name: str, other: str) -> bytes:
+        if other == image_id:
+            raise FileNotFoundError(other)
+        return read(set_name, other)
+
+    return read_or_fail
+
+
+def _without_first_t3_image(
+    t3: pipe.Manifest, read: Callable[[str, str], bytes]
+) -> dict[str, Any]:
+    """Drops the first T3 image and makes its bytes unreadable."""
+    first = str(t3.items[0]["image_id"])
+    return {
+        "t3": run.without_images(t3, [first]),
+        "read_phase4": _unreadable(read, first),
+    }
+
+
+def test_step_a_scores_t3_without_the_images_left_out(
+    tmp_path: pathlib.Path,
+) -> None:
+    data = _data()
+    data = dataclasses.replace(
+        data, **_without_first_t3_image(data.t3, data.read_phase4)
+    )
+
+    _step_a(tmp_path, ["siglip2-b16-webli"], data=data)
+
+    result = _result(tmp_path, "siglip2-b16-webli")
+    assert result["t3_excluded"] == list(run.T3_UNAVAILABLE_IMAGES)
+    assert result["t3"]["items"] == 17
+    assert result["t3"]["images"] == 17
+    assert result["t3"]["s"]["weighted"] is not None
+
+
+def test_step_a_refuses_a_result_measured_on_other_t3_items(
+    tmp_path: pathlib.Path,
+) -> None:
+    _step_a(tmp_path, ["b16-openai"])
+    data = _data()
+    data = dataclasses.replace(
+        data, **_without_first_t3_image(data.t3, data.read_phase4)
+    )
+
+    with pytest.raises(p4.IntegrityError, match="other inputs"):
+        _step_a(tmp_path, ["b16-openai"], data=data)
+
+
+def test_step_a_still_refuses_a_missing_t3_image(
+    tmp_path: pathlib.Path,
+) -> None:
+    data = _data()
+    read = _unreadable(data.read_phase4, str(data.t3.items[0]["image_id"]))
+
+    with pytest.raises(p4.IntegrityError, match="is missing"):
+        _step_a(
+            tmp_path,
+            ["siglip2-b16-webli"],
+            data=dataclasses.replace(data, read_phase4=read),
         )
 
 
@@ -1532,6 +1657,7 @@ def test_s2_fits_on_the_fitting_set_and_reads_the_gate_on_d_b(
     ]
     assert heads.score_sets == [18, 18, 18]
     assert record["base"] == "siglip2-b16-webli"
+    assert record["sets"]["t3_excluded"] == list(run.T3_UNAVAILABLE_IMAGES)
     assert record["gate"]["passed"] is True
     assert record["gate"]["point"] == pytest.approx(record["contrast"]["point"])
     assert record["contrast"]["replicates"] == 200
@@ -1616,6 +1742,12 @@ def _other_t3(tmp_path: pathlib.Path) -> dict[str, Any]:
     return {"inputs": dataclasses.replace(inputs, t3=t3)}
 
 
+def _other_t3_items(tmp_path: pathlib.Path) -> dict[str, Any]:
+    inputs = _s2_inputs()
+    changes = _without_first_t3_image(inputs.t3, inputs.read_phase4)
+    return {"inputs": dataclasses.replace(inputs, **changes)}
+
+
 def _other_replicates(tmp_path: pathlib.Path) -> dict[str, Any]:
     return {"replicates": 300}
 
@@ -1640,6 +1772,7 @@ def _other_loader_fixes(tmp_path: pathlib.Path) -> dict[str, Any]:
         _other_fitting,
         _other_halves,
         _other_t3,
+        _other_t3_items,
         _other_replicates,
         _other_step_a_inputs,
         _other_loader_fixes,
@@ -1782,6 +1915,35 @@ def test_run_decide_writes_the_lock_and_exits_for_an_owed_fix(
     assert "one loader fix is owed for b32-openai" in caplog.text
     lock_content = json.loads(lock.read_text(encoding="utf-8"))
     assert lock_content["datasets"]["imagenet_1k"]["revision"] == "rev-in"
+
+
+def test_s2_scores_t3_without_the_images_left_out(
+    tmp_path: pathlib.Path,
+) -> None:
+    _decision(tmp_path / run.STEP_A_RUN, "siglip2-b16-webli")
+    inputs = _s2_inputs()
+    changes = _without_first_t3_image(inputs.t3, inputs.read_phase4)
+    extract = ExtractStub()
+
+    record = _s2(
+        tmp_path,
+        inputs=dataclasses.replace(inputs, **changes),
+        extract=extract,
+    )
+
+    assert record["sets"]["t3_items"] == 17
+    t3_call = next(c for c in extract.calls if c["set"] == "T3")
+    assert len(t3_call["ids"]) == 17
+    assert record["descriptive"]["T3"]["H_nl"]["weighted"] is not None
+
+
+def test_s2_still_refuses_a_missing_t3_image(tmp_path: pathlib.Path) -> None:
+    _decision(tmp_path / run.STEP_A_RUN, "siglip2-b16-webli")
+    inputs = _s2_inputs()
+    read = _unreadable(inputs.read_phase4, str(inputs.t3.items[0]["image_id"]))
+
+    with pytest.raises(p4.IntegrityError, match="is missing"):
+        _s2(tmp_path, inputs=dataclasses.replace(inputs, read_phase4=read))
 
 
 def test_run_step_a_needs_the_projection(tmp_path: pathlib.Path) -> None:

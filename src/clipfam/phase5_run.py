@@ -109,6 +109,31 @@ T2_SET = "T2"
 T1_SET = "T1"
 T3_SET = "T3"
 D_SET = "D"
+T3_UNAVAILABLE_IMAGES = (
+    "1252115f208b37f8e9aeb1ecc3399c40882c68d6c2b552b2623b60408cacbb0a",
+    "1a80153a3361f254897cbefd0cf5454a0188ce523f3bad0093ae4c02dcf4dd0b",
+    "1eb54a58310c87ba0d478f4453f5ed4fd9f3a18a8b827c835b85554872d86782",
+    "28a87ff2724342d4bd1deb48a832fad23c65f548c0340ddcdc341f9ac91dd8ce",
+    "28f857b2dc6ff16cc212161097e598c6d1eb76189add46f3ac9fb2ee5e06e476",
+    "44ad961f07cc7005d83834c7bcd3b2d45d93a224b7a86098a13d0c037d2e71ea",
+    "45952814b2a572b97d411ba1b4333ecbdfb3c5145c0560bb5840b4cdb27d67c0",
+    "5c61f8d734257e52b0834987c79bfde7d62afa07785d9a833bcca8146ee42ad7",
+    "7c3f3ac1c1ce7996083ecf5a4ac871b5c93d0e803edd081613f29ea23d914a9b",
+    "9030e968039d0a86d205821d65bfd185ae7b85df04d30c7e01f80d5320256bfc",
+    "913d2eeef2cd04a59a6f6bbae9c2e183f2d3d69de9d47dca99e77da158df743a",
+    "9b9a9fa56f3bf2588bb1bc03b5c44d4b97f167b0d2dbdddcc65dfe018c121c0d",
+    "c4c443b7447d17a1accbd3fb384051d6da81ddec7c967ae716c6c7f8188cb8ac",
+    "e066e22fcf469a48a39e146f3ec47c8a00a6d0c30f12b8fb5e9307d95f23c219",
+    "e4435fa6d103adb41deda15c2fdd138cf9a7ca261724625ad9c223916aeb7673",
+)
+"""PixMo-Points ranking images no source serves with their manifest bytes.
+
+Deviation from the protocol's T3 (owner decision of 2026-12-08), recorded
+as `t3_excluded` in the step-A and S2 records: step A and S2 score T3 on its
+other ranking items with the manifest quotas unchanged, so the `rho_wc`
+weights stay fixed. Only these images are left out; any other missing T3
+image still fails gate G2.
+"""
 DROP_REASON = (
     "dropped to T2 and loader parity only: the step-A projection exceeds "
     "4 L4 hours (protocol line 52)"
@@ -422,6 +447,33 @@ def ranking_manifest(manifest: pipe.Manifest) -> pipe.Manifest:
     )
 
 
+def without_images(
+    manifest: pipe.Manifest, image_ids: Iterable[str]
+) -> pipe.Manifest:
+    """Leaves the items of some images out of a manifest.
+
+    Args:
+        manifest: A loaded Phase 4 manifest.
+        image_ids: Identifiers of the images to leave out.
+
+    Returns:
+        The manifest without their items, its quotas and hash unchanged, so
+        the `rho_wc` weights stay fixed.
+    """
+    drop = set(image_ids)
+    return dataclasses.replace(
+        manifest,
+        items=tuple(
+            i for i in manifest.items if str(i["image_id"]) not in drop
+        ),
+    )
+
+
+def item_images(manifest: pipe.Manifest) -> list[str]:
+    """Returns the sorted distinct image ids of a manifest's items."""
+    return sorted({str(item["image_id"]) for item in manifest.items})
+
+
 def embedding_key(
     set_name: str,
     image_sha256: Sequence[str],
@@ -693,12 +745,13 @@ def inputs_fingerprint(data: StepAData, dropped: bool) -> str:
         dropped: Whether the encoder was reduced to T2 and parity.
 
     Returns:
-        SHA-256 of the manifests, D, the CountBench files, the ImageNet
-        revision and the drop status.
+        SHA-256 of the manifests, the T3 images scored, D, the CountBench
+        files, the ImageNet revision and the drop status.
     """
     parts = {
         "t1": data.t1.sha256,
         "t3": data.t3.sha256,
+        "t3_images": item_images(data.t3),
         "dev": [dataclasses.astuple(item) for item in data.dev.items],
         "countbench": list(data.countbench.identity),
         "imagenet": data.imagenet.revision,
@@ -840,6 +893,7 @@ def run_encoder(
         "contamination": encoder.contamination,
         "seed": 0,
         "inputs_sha256": inputs_fingerprint(data, dropped),
+        "t3_excluded": list(T3_UNAVAILABLE_IMAGES),
         "dropped": dropped,
         "drop_reason": DROP_REASON if dropped else None,
         "loader_fixes": loader_fixes,
@@ -1912,7 +1966,8 @@ def s2_inputs_fingerprint(
     Returns:
         SHA-256 of the base with its step-A loader fixes and inputs, the
         fitting cells, the D items with their halves, the T1 and T3
-        manifests and the replicates; cached tokens are checked apart.
+        manifests, the T3 images scored and the replicates; cached tokens
+        are checked apart.
     """
     parts = {
         "base": base,
@@ -1922,6 +1977,7 @@ def s2_inputs_fingerprint(
         "dev": [dataclasses.astuple(item) for item in inputs.dev.items],
         "t1": inputs.t1.sha256,
         "t3": inputs.t3.sha256,
+        "t3_images": item_images(inputs.t3),
         "replicates": replicates,
     }
     return hashlib.sha256(
@@ -2112,6 +2168,7 @@ def run_s2(
                 "d_b": len(cells[d_b].rows),
                 "t1_items": len(inputs.t1.items),
                 "t3_items": len(inputs.t3.items),
+                "t3_excluded": list(T3_UNAVAILABLE_IMAGES),
             },
         }
     )
@@ -2219,10 +2276,12 @@ def primary_manifests(
         results_dir: Results root holding `phase4-fetch/`.
 
     Returns:
-        The `coco-fresh` and `pixmo-points` manifests, ranking items only.
+        The `coco-fresh` and `pixmo-points` manifests, ranking items only,
+        T3 without `T3_UNAVAILABLE_IMAGES`.
 
     Raises:
-        IntegrityError: A manifest fails gate G1.
+        IntegrityError: A manifest fails gate G1, or T3 does not hold every
+            image of `T3_UNAVAILABLE_IMAGES`.
     """
     fetch_dir = results_dir / phase4_run.FETCH_RUN
     t1, t3 = (
@@ -2231,7 +2290,13 @@ def primary_manifests(
         )
         for name in (p4.COCO_FRESH, p4.PIXMO_POINTS)
     )
-    return t1, t3
+    lacking = set(T3_UNAVAILABLE_IMAGES) - set(item_images(t3))
+    if lacking:
+        raise p4.IntegrityError(
+            f"T3 lacks {len(lacking)} of the {len(T3_UNAVAILABLE_IMAGES)} "
+            "pinned unavailable images; the deviation names all of them"
+        )
+    return t1, without_images(t3, T3_UNAVAILABLE_IMAGES)
 
 
 def coco_reader(data_dir: pathlib.Path) -> Callable[[int], bytes]:
