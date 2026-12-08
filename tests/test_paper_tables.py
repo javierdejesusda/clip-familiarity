@@ -55,8 +55,9 @@ def _cell(table: object, row: list[str], column: str) -> str:
 def test_tracked_results_lists_the_committed_files(data: ModuleType) -> None:
     tracked = data.tracked_results(ROOT)
 
-    assert len(tracked) == 116
+    assert len(tracked) == 148
     assert "results/phase4/decision.json" in tracked
+    assert "results/phase5-step-a/decision.json" in tracked
     assert all(path.startswith("results/") for path in tracked)
 
 
