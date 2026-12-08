@@ -20,6 +20,7 @@ approximate number axis: does a direction built only from captions such as
 | CountBenchQA | Does the caption-built axis transfer to real photographs, and does reranking with it reduce counting error? | continue | `results/countbench/` |
 | Phase 3 | Does the axis rank counts on two new real-image benchmarks across 18 checkpoints, and does a calibration that reads no test-set statistic turn it into better counting? | kill | `results/phase3/` |
 | Phase 4 | Does the frozen caption direction order counts of two or more on two fresh, count-balanced benchmarks across the same 18 checkpoints, and where does "one" fall? | kill (transfer `not_replicated`, one versus many `partial`) | `results/phase4/` |
+| Phase 5 step A | Across 26 public dual encoders, does any reach the published CountBench figure, which base should step B adapt, and does a frozen token readout beat the linear ones by enough to justify the token arms? | kill rule not fired; base `siglip2-b16-webli`; S2 not passed | `results/phase5-step-a/`, `results/phase5-s2/` |
 
 What the numbers support:
 
@@ -88,6 +89,17 @@ What the numbers support:
   gates on fresh data.
   [docs/reference.md](docs/reference.md#phase-4-results) lists every
   condition, the fetch facts and the audit.
+- **Phase 5 step A (pre-registered).** All 24 G-frozen and both G-tuned
+  encoders were measured. The kill rule does not fire: the best T2 is
+  378 of 491 (`siglip2-so400m-384`, which is also C\*), below the 394
+  threshold. Base selection picks `siglip2-b16-webli` (D probe `rho_wc`
+  0.366), the smallest vision tower among the eligible candidates within
+  0.01 of the best (0.370). Gate S2 does not pass: on D_b the frozen token
+  head beats the better ridge readout by 0.040 (95% interval -0.006 to 0.086), short of the
+  0.05 minimum, so B1 and B2 are dropped. T3 is scored on 1,728 of 1,746
+  items (17 unavailable images, disclosed).
+  [docs/reference.md](docs/reference.md#phase-5-step-a-results) gives every
+  number and the deviations.
 
 Every result before Phase 3 uses one stimulus seed, null bands of 100
 samples and a single real-image benchmark. The diagnostics in

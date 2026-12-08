@@ -776,6 +776,70 @@ and analysis ran on one L4 runtime for 4.4 hours (about 11.9 units at 2.73
 units per hour, derived from the usage rate), about 13.4 units in total
 against the 20-unit cap.
 
+## Phase 5 step A results
+
+Phase 5 step A, base selection and gate S2 are in `results/phase5-step-a/`
+(one record per encoder, `projection.json`, `smoke.json` and
+`decision.json`), `results/phase5-s2/siglip2-b16-webli.json` and
+`results/phase5-split/` (the dev split and its removals). Every file was
+written in one Colab L4 session from a clean Linux checkout of `9649d36` at
+seed 0 on `cuda`. An earlier session stopped at its compute cap before its
+records were saved, so no record here comes from it.
+
+Two disclosed deviations touch T3 (`pixmo-points` ranking items):
+
+- T3 is scored on 1,728 of its 1,746 items. The 17 images in
+  `phase5_run.T3_UNAVAILABLE_IMAGES` (18 items) are served by no source with
+  their manifest bytes; every record lists them in `t3_excluded`, and the
+  manifest quotas are unchanged.
+- During this run the only URL of one more image (`3d2c8deb...`) answered
+  HTTP 403 to the package's fetcher. The same URL, fetched from another
+  machine with a browser user agent, returned bytes whose sha256 and size
+  (915,991) equal the manifest entry, so the image is the same and was used.
+
+Step A measured all 24 G-frozen and both G-tuned encoders; the projection
+(9.38 L4 hours) dropped none. No loader parity check failed and no loader
+fix was used: the six eligible base candidates passed the 10,000-image check
+and the other 18 G-frozen encoders the 1,000-image check. The two G-tuned
+encoders, outside every selection, have no parity result.
+
+- **Kill rule: not fired.** The highest T2 among the G-frozen encoders is
+  378 of 491 (`siglip2-so400m-384`), below the 394 threshold.
+- **C\*: `siglip2-so400m-384`** (T2 378), the highest T2 among the 24
+  G-checked encoders. The G-tuned encoders, reported apart, reach 201
+  (`vismin-l14`) and 167 (`b32-laion2b-countercurate`).
+- **Base: `siglip2-b16-webli`.** The rule takes the highest D probe
+  `rho_wc` and, within 0.01 of it, the smaller vision tower:
+
+  | Eligible candidate | D probe `rho_wc` | Vision parameters |
+  | --- | --- | --- |
+  | `siglip2-so400m-224` | 0.3695 | 427.7M |
+  | `siglip2-b16-webli` (chosen) | 0.3663 | 92.9M |
+  | `siglip2-l16-256-webli` | 0.3662 | 316.0M |
+  | `PE-Core-L14-336` | 0.3610 | 317.2M |
+  | `siglip2-so400m-384` | 0.3569 | 428.3M |
+  | `siglip-b16-webli` | 0.3412 | 92.9M |
+
+  The three OpenAI candidates are not eligible: their MIT license covers the
+  repository code, with no license evidence for the weights.
+  `decision.json` (`base.rows`) gives the reasons for every encoder.
+- **S2: not passed, so B1 and B2 are dropped.** On D_b (1,107 items),
+  weighted `rho_wc` is 0.3979 for H_lin, 0.4293 for H_mid and 0.4697 for
+  H_nl. The contrast H_nl minus max(H_lin, H_mid) is 0.0404, with a paired
+  bootstrap 95% interval of -0.0062 to 0.0863 (10,000 resamples). The gate
+  needs at least 0.05 and a lower endpoint above 0, so both parts fail. S2
+  gates only B1 and B2; B4a, B4b, CD and DM do not depend on it. The OWLv2
+  count reference D_ref reaches a weighted 0.634 on D_b (descriptive, an
+  optimistic reference with no decision role).
+
+The dev split (`split.json`): 2,349 dev items (D_a 1,242, D_b 1,107), 19,569
+fitting cells and 111,947 training cells from a pool of 116,295 images.
+
+Compute: step A took 5.9 L4 hours (projected 9.38, budget 4, the excess
+charged to the cap) and S2 28 minutes. The session ran 8.3 hours and used
+22.3 units; all Phase 5 sessions so far used 41.4 units. Step B runs only
+after a second owner go.
+
 ## Storage and time
 
 The full input set is about 11 GB: 0.4 MB of count and class-list files, 6.1 GB

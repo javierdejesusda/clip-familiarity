@@ -1,0 +1,894 @@
+{
+ "audit": [],
+ "base": {
+  "choice": "siglip2-b16-webli",
+  "highest_rho_wc": 0.3695059468771112,
+  "margin": 0.01,
+  "max_vision_params": 450000000,
+  "rows": [
+   {
+    "d_probe_rho_wc": 0.3348633967714765,
+    "eligible": false,
+    "name": "b16-laion400m-e32",
+    "reasons": [
+     "not a base candidate",
+     "corpus 'LAION' is not WebLI, PE or OpenAI WIT",
+     "10,000-image loader parity not passed"
+    ],
+    "vision_params": 86192640
+   },
+   {
+    "d_probe_rho_wc": 0.33708877376730806,
+    "eligible": false,
+    "name": "b32-laion400m-e32",
+    "reasons": [
+     "not a base candidate",
+     "corpus 'LAION' is not WebLI, PE or OpenAI WIT",
+     "10,000-image loader parity not passed"
+    ],
+    "vision_params": 87849216
+   },
+   {
+    "d_probe_rho_wc": 0.3265951590075528,
+    "eligible": false,
+    "name": "l14-laion400m-e32",
+    "reasons": [
+     "not a base candidate",
+     "corpus 'LAION' is not WebLI, PE or OpenAI WIT",
+     "10,000-image loader parity not passed"
+    ],
+    "vision_params": 303966208
+   },
+   {
+    "d_probe_rho_wc": 0.3290440003216449,
+    "eligible": false,
+    "name": "b32-400m-3b",
+    "reasons": [
+     "not a base candidate",
+     "license 'none stated' is not Apache-2.0 or MIT",
+     "no license evidence covering the weights",
+     "corpus 'LAION' is not WebLI, PE or OpenAI WIT",
+     "10,000-image loader parity not passed"
+    ],
+    "vision_params": 87849216
+   },
+   {
+    "d_probe_rho_wc": 0.3297754241452162,
+    "eligible": false,
+    "name": "b32-400m-13b",
+    "reasons": [
+     "not a base candidate",
+     "license 'none stated' is not Apache-2.0 or MIT",
+     "no license evidence covering the weights",
+     "corpus 'LAION' is not WebLI, PE or OpenAI WIT",
+     "10,000-image loader parity not passed"
+    ],
+    "vision_params": 87849216
+   },
+   {
+    "d_probe_rho_wc": 0.3397229435558442,
+    "eligible": false,
+    "name": "b32-400m-34b",
+    "reasons": [
+     "not a base candidate",
+     "license 'none stated' is not Apache-2.0 or MIT",
+     "no license evidence covering the weights",
+     "corpus 'LAION' is not WebLI, PE or OpenAI WIT",
+     "10,000-image loader parity not passed"
+    ],
+    "vision_params": 87849216
+   },
+   {
+    "d_probe_rho_wc": 0.31227135235104586,
+    "eligible": false,
+    "name": "eva02-b16-merged2b",
+    "reasons": [
+     "not a base candidate",
+     "corpus 'LAION-2B plus COYO' is not WebLI, PE or OpenAI WIT",
+     "10,000-image loader parity not passed"
+    ],
+    "vision_params": 86263040
+   },
+   {
+    "d_probe_rho_wc": 0.34459415630703555,
+    "eligible": false,
+    "name": "eva02-l14-merged2b",
+    "reasons": [
+     "not a base candidate",
+     "corpus 'LAION-2B plus COYO' is not WebLI, PE or OpenAI WIT",
+     "10,000-image loader parity not passed"
+    ],
+    "vision_params": 304105152
+   },
+   {
+    "d_probe_rho_wc": 0.3203847405198282,
+    "eligible": false,
+    "name": "b16-openai",
+    "reasons": [
+     "license 'mit (repository code)' is not Apache-2.0 or MIT",
+     "no license evidence covering the weights",
+     "10,000-image loader parity not passed"
+    ],
+    "vision_params": 86192640
+   },
+   {
+    "d_probe_rho_wc": 0.31140360096276215,
+    "eligible": false,
+    "name": "b32-openai",
+    "reasons": [
+     "license 'mit (repository code)' is not Apache-2.0 or MIT",
+     "no license evidence covering the weights",
+     "10,000-image loader parity not passed"
+    ],
+    "vision_params": 87849216
+   },
+   {
+    "d_probe_rho_wc": 0.3033918694914546,
+    "eligible": false,
+    "name": "l14-openai",
+    "reasons": [
+     "license 'mit (repository code)' is not Apache-2.0 or MIT",
+     "no license evidence covering the weights",
+     "10,000-image loader parity not passed"
+    ],
+    "vision_params": 303966208
+   },
+   {
+    "d_probe_rho_wc": 0.30814178745669646,
+    "eligible": false,
+    "name": "dfn-b16-dfn2b",
+    "reasons": [
+     "not a base candidate",
+     "license 'apple-amlr' is not Apache-2.0 or MIT",
+     "corpus 'DFN' is not WebLI, PE or OpenAI WIT",
+     "10,000-image loader parity not passed"
+    ],
+    "vision_params": 86192640
+   },
+   {
+    "d_probe_rho_wc": 0.3125174938072269,
+    "eligible": false,
+    "name": "dfn-l14-dfn2b",
+    "reasons": [
+     "not a base candidate",
+     "license 'apple-amlr' is not Apache-2.0 or MIT",
+     "corpus 'DFN' is not WebLI, PE or OpenAI WIT",
+     "10,000-image loader parity not passed"
+    ],
+    "vision_params": 303966208
+   },
+   {
+    "d_probe_rho_wc": 0.3234763264641155,
+    "eligible": false,
+    "name": "metaclip-b16-fullcc",
+    "reasons": [
+     "not a base candidate",
+     "license 'cc-by-nc-4.0' is not Apache-2.0 or MIT",
+     "corpus 'MetaCLIP' is not WebLI, PE or OpenAI WIT",
+     "10,000-image loader parity not passed"
+    ],
+    "vision_params": 86192640
+   },
+   {
+    "d_probe_rho_wc": 0.31724321791629706,
+    "eligible": false,
+    "name": "metaclip-l14-fullcc",
+    "reasons": [
+     "not a base candidate",
+     "license 'cc-by-nc-4.0' is not Apache-2.0 or MIT",
+     "corpus 'MetaCLIP' is not WebLI, PE or OpenAI WIT",
+     "10,000-image loader parity not passed"
+    ],
+    "vision_params": 303966208
+   },
+   {
+    "d_probe_rho_wc": 0.341201395114257,
+    "eligible": true,
+    "name": "siglip-b16-webli",
+    "reasons": [],
+    "vision_params": 92884224
+   },
+   {
+    "d_probe_rho_wc": 0.36634161445393126,
+    "eligible": true,
+    "name": "siglip2-b16-webli",
+    "reasons": [],
+    "vision_params": 92884224
+   },
+   {
+    "d_probe_rho_wc": 0.3662267610553437,
+    "eligible": true,
+    "name": "siglip2-l16-256-webli",
+    "reasons": [],
+    "vision_params": 315956224
+   },
+   {
+    "d_probe_rho_wc": 0.3695059468771112,
+    "eligible": true,
+    "name": "siglip2-so400m-224",
+    "reasons": [],
+    "vision_params": 427680704
+   },
+   {
+    "d_probe_rho_wc": 0.3568666542423929,
+    "eligible": true,
+    "name": "siglip2-so400m-384",
+    "reasons": [],
+    "vision_params": 428256704
+   },
+   {
+    "d_probe_rho_wc": 0.36104949377159307,
+    "eligible": true,
+    "name": "PE-Core-L14-336",
+    "reasons": [],
+    "vision_params": 317152256
+   },
+   {
+    "d_probe_rho_wc": 0.349775430705002,
+    "eligible": false,
+    "name": "PE-Core-G14-448",
+    "reasons": [
+     "not a base candidate",
+     "vision tower 1882033920 parameters exceeds 450000000",
+     "10,000-image loader parity not passed"
+    ],
+    "vision_params": 1882033920
+   },
+   {
+    "d_probe_rho_wc": 0.3092024903593206,
+    "eligible": false,
+    "name": "metaclip2-h14-worldwide",
+    "reasons": [
+     "not a base candidate",
+     "license 'cc-by-nc-4.0' is not Apache-2.0 or MIT",
+     "corpus 'MetaCLIP 2' is not WebLI, PE or OpenAI WIT",
+     "vision tower 632076800 parameters exceeds 450000000",
+     "10,000-image loader parity not passed"
+    ],
+    "vision_params": 632076800
+   },
+   {
+    "d_probe_rho_wc": 0.3649104196839711,
+    "eligible": false,
+    "name": "dfn5b-h14-378",
+    "reasons": [
+     "not a base candidate",
+     "license 'apple-amlr' is not Apache-2.0 or MIT",
+     "corpus 'DFN' is not WebLI, PE or OpenAI WIT",
+     "vision tower 632682240 parameters exceeds 450000000",
+     "10,000-image loader parity not passed"
+    ],
+    "vision_params": 632682240
+   },
+   {
+    "d_probe_rho_wc": 0.3360925202898159,
+    "eligible": false,
+    "name": "vismin-l14",
+    "reasons": [
+     "not G-frozen",
+     "not a base candidate",
+     "license 'cc-by-4.0' is not Apache-2.0 or MIT",
+     "10,000-image loader parity not passed"
+    ],
+    "vision_params": 303966208
+   },
+   {
+    "d_probe_rho_wc": 0.33273863369728235,
+    "eligible": false,
+    "name": "b32-laion2b-countercurate",
+    "reasons": [
+     "not G-frozen",
+     "not a base candidate",
+     "license 'cc' is not Apache-2.0 or MIT",
+     "no license evidence covering the weights",
+     "corpus 'LAION' is not WebLI, PE or OpenAI WIT",
+     "10,000-image loader parity not passed"
+    ],
+    "vision_params": 87849216
+   }
+  ],
+  "within_margin": [
+   "PE-Core-L14-336",
+   "siglip2-b16-webli",
+   "siglip2-l16-256-webli",
+   "siglip2-so400m-224"
+  ]
+ },
+ "c_star": {
+  "name": "siglip2-so400m-384",
+  "t2_correct": 378,
+  "tied": [
+   "siglip2-so400m-384"
+  ],
+  "total_params": 1136039602
+ },
+ "earlier_runs": [],
+ "g_checked": [
+  "siglip2-so400m-384",
+  "siglip2-l16-256-webli",
+  "siglip2-so400m-224",
+  "dfn5b-h14-378",
+  "dfn-l14-dfn2b",
+  "siglip2-b16-webli",
+  "siglip-b16-webli",
+  "l14-laion400m-e32",
+  "metaclip2-h14-worldwide",
+  "b32-400m-13b",
+  "metaclip-l14-fullcc",
+  "eva02-l14-merged2b",
+  "dfn-b16-dfn2b",
+  "b16-laion400m-e32",
+  "PE-Core-G14-448",
+  "eva02-b16-merged2b",
+  "PE-Core-L14-336",
+  "b32-400m-34b",
+  "b32-laion400m-e32",
+  "b32-400m-3b",
+  "metaclip-b16-fullcc",
+  "l14-openai",
+  "b32-openai",
+  "b16-openai"
+ ],
+ "kill_rule": {
+  "fired": false,
+  "firing": [],
+  "items": 491,
+  "threshold": 394
+ },
+ "parity_labels": {
+  "at_or_above_c_star": [],
+  "c_star": "siglip2-so400m-384",
+  "c_star_t2": 378,
+  "failed": [],
+  "label": "measured under a load that failed parity",
+  "sentences": []
+ },
+ "records": [
+  {
+   "corpus": "LAION",
+   "d_probe_rho_wc": 0.3348633967714765,
+   "group": "g_frozen",
+   "license_evidence": true,
+   "license_id": "mit",
+   "name": "b16-laion400m-e32",
+   "parity_10k": {
+    "fix_used": false,
+    "state": "not_run"
+   },
+   "parity_1k": {
+    "fix_used": false,
+    "state": "passed"
+   },
+   "parity_failed": false,
+   "published": true,
+   "t2_correct": 210,
+   "total_params": 149620737,
+   "vision_params": 86192640
+  },
+  {
+   "corpus": "LAION",
+   "d_probe_rho_wc": 0.33708877376730806,
+   "group": "g_frozen",
+   "license_evidence": true,
+   "license_id": "mit",
+   "name": "b32-laion400m-e32",
+   "parity_10k": {
+    "fix_used": false,
+    "state": "not_run"
+   },
+   "parity_1k": {
+    "fix_used": false,
+    "state": "passed"
+   },
+   "parity_failed": false,
+   "published": true,
+   "t2_correct": 183,
+   "total_params": 151277313,
+   "vision_params": 87849216
+  },
+  {
+   "corpus": "LAION",
+   "d_probe_rho_wc": 0.3265951590075528,
+   "group": "g_frozen",
+   "license_evidence": true,
+   "license_id": "mit",
+   "name": "l14-laion400m-e32",
+   "parity_10k": {
+    "fix_used": false,
+    "state": "not_run"
+   },
+   "parity_1k": {
+    "fix_used": false,
+    "state": "passed"
+   },
+   "parity_failed": false,
+   "published": true,
+   "t2_correct": 264,
+   "total_params": 427616513,
+   "vision_params": 303966208
+  },
+  {
+   "corpus": "LAION",
+   "d_probe_rho_wc": 0.3290440003216449,
+   "group": "g_frozen",
+   "license_evidence": false,
+   "license_id": "none stated",
+   "name": "b32-400m-3b",
+   "parity_10k": {
+    "fix_used": false,
+    "state": "not_run"
+   },
+   "parity_1k": {
+    "fix_used": false,
+    "state": "passed"
+   },
+   "parity_failed": false,
+   "published": true,
+   "t2_correct": 166,
+   "total_params": 151277313,
+   "vision_params": 87849216
+  },
+  {
+   "corpus": "LAION",
+   "d_probe_rho_wc": 0.3297754241452162,
+   "group": "g_frozen",
+   "license_evidence": false,
+   "license_id": "none stated",
+   "name": "b32-400m-13b",
+   "parity_10k": {
+    "fix_used": false,
+    "state": "not_run"
+   },
+   "parity_1k": {
+    "fix_used": false,
+    "state": "passed"
+   },
+   "parity_failed": false,
+   "published": true,
+   "t2_correct": 220,
+   "total_params": 151277313,
+   "vision_params": 87849216
+  },
+  {
+   "corpus": "LAION",
+   "d_probe_rho_wc": 0.3397229435558442,
+   "group": "g_frozen",
+   "license_evidence": false,
+   "license_id": "none stated",
+   "name": "b32-400m-34b",
+   "parity_10k": {
+    "fix_used": false,
+    "state": "not_run"
+   },
+   "parity_1k": {
+    "fix_used": false,
+    "state": "passed"
+   },
+   "parity_failed": false,
+   "published": true,
+   "t2_correct": 189,
+   "total_params": 151277313,
+   "vision_params": 87849216
+  },
+  {
+   "corpus": "LAION-2B plus COYO",
+   "d_probe_rho_wc": 0.31227135235104586,
+   "group": "g_frozen",
+   "license_evidence": true,
+   "license_id": "mit",
+   "name": "eva02-b16-merged2b",
+   "parity_10k": {
+    "fix_used": false,
+    "state": "not_run"
+   },
+   "parity_1k": {
+    "fix_used": false,
+    "state": "passed"
+   },
+   "parity_failed": false,
+   "published": true,
+   "t2_correct": 201,
+   "total_params": 149691137,
+   "vision_params": 86263040
+  },
+  {
+   "corpus": "LAION-2B plus COYO",
+   "d_probe_rho_wc": 0.34459415630703555,
+   "group": "g_frozen",
+   "license_evidence": true,
+   "license_id": "mit",
+   "name": "eva02-l14-merged2b",
+   "parity_10k": {
+    "fix_used": false,
+    "state": "not_run"
+   },
+   "parity_1k": {
+    "fix_used": false,
+    "state": "passed"
+   },
+   "parity_failed": false,
+   "published": true,
+   "t2_correct": 215,
+   "total_params": 427755457,
+   "vision_params": 304105152
+  },
+  {
+   "corpus": "OpenAI WIT",
+   "d_probe_rho_wc": 0.3203847405198282,
+   "group": "g_frozen",
+   "license_evidence": false,
+   "license_id": "mit (repository code)",
+   "name": "b16-openai",
+   "parity_10k": {
+    "fix_used": false,
+    "state": "not_run"
+   },
+   "parity_1k": {
+    "fix_used": false,
+    "state": "passed"
+   },
+   "parity_failed": false,
+   "published": true,
+   "t2_correct": 144,
+   "total_params": 149620737,
+   "vision_params": 86192640
+  },
+  {
+   "corpus": "OpenAI WIT",
+   "d_probe_rho_wc": 0.31140360096276215,
+   "group": "g_frozen",
+   "license_evidence": false,
+   "license_id": "mit (repository code)",
+   "name": "b32-openai",
+   "parity_10k": {
+    "fix_used": false,
+    "state": "not_run"
+   },
+   "parity_1k": {
+    "fix_used": false,
+    "state": "passed"
+   },
+   "parity_failed": false,
+   "published": true,
+   "t2_correct": 148,
+   "total_params": 151277313,
+   "vision_params": 87849216
+  },
+  {
+   "corpus": "OpenAI WIT",
+   "d_probe_rho_wc": 0.3033918694914546,
+   "group": "g_frozen",
+   "license_evidence": false,
+   "license_id": "mit (repository code)",
+   "name": "l14-openai",
+   "parity_10k": {
+    "fix_used": false,
+    "state": "not_run"
+   },
+   "parity_1k": {
+    "fix_used": false,
+    "state": "passed"
+   },
+   "parity_failed": false,
+   "published": true,
+   "t2_correct": 155,
+   "total_params": 427616513,
+   "vision_params": 303966208
+  },
+  {
+   "corpus": "DFN",
+   "d_probe_rho_wc": 0.30814178745669646,
+   "group": "g_frozen",
+   "license_evidence": true,
+   "license_id": "apple-amlr",
+   "name": "dfn-b16-dfn2b",
+   "parity_10k": {
+    "fix_used": false,
+    "state": "not_run"
+   },
+   "parity_1k": {
+    "fix_used": false,
+    "state": "passed"
+   },
+   "parity_failed": false,
+   "published": true,
+   "t2_correct": 211,
+   "total_params": 149620737,
+   "vision_params": 86192640
+  },
+  {
+   "corpus": "DFN",
+   "d_probe_rho_wc": 0.3125174938072269,
+   "group": "g_frozen",
+   "license_evidence": true,
+   "license_id": "apple-amlr",
+   "name": "dfn-l14-dfn2b",
+   "parity_10k": {
+    "fix_used": false,
+    "state": "not_run"
+   },
+   "parity_1k": {
+    "fix_used": false,
+    "state": "passed"
+   },
+   "parity_failed": false,
+   "published": true,
+   "t2_correct": 309,
+   "total_params": 427616513,
+   "vision_params": 303966208
+  },
+  {
+   "corpus": "MetaCLIP",
+   "d_probe_rho_wc": 0.3234763264641155,
+   "group": "g_frozen",
+   "license_evidence": true,
+   "license_id": "cc-by-nc-4.0",
+   "name": "metaclip-b16-fullcc",
+   "parity_10k": {
+    "fix_used": false,
+    "state": "not_run"
+   },
+   "parity_1k": {
+    "fix_used": false,
+    "state": "passed"
+   },
+   "parity_failed": false,
+   "published": true,
+   "t2_correct": 159,
+   "total_params": 149620737,
+   "vision_params": 86192640
+  },
+  {
+   "corpus": "MetaCLIP",
+   "d_probe_rho_wc": 0.31724321791629706,
+   "group": "g_frozen",
+   "license_evidence": true,
+   "license_id": "cc-by-nc-4.0",
+   "name": "metaclip-l14-fullcc",
+   "parity_10k": {
+    "fix_used": false,
+    "state": "not_run"
+   },
+   "parity_1k": {
+    "fix_used": false,
+    "state": "passed"
+   },
+   "parity_failed": false,
+   "published": true,
+   "t2_correct": 216,
+   "total_params": 427616513,
+   "vision_params": 303966208
+  },
+  {
+   "corpus": "WebLI",
+   "d_probe_rho_wc": 0.341201395114257,
+   "group": "g_frozen",
+   "license_evidence": true,
+   "license_id": "apache-2.0",
+   "name": "siglip-b16-webli",
+   "parity_10k": {
+    "fix_used": false,
+    "state": "passed"
+   },
+   "parity_1k": {
+    "fix_used": false,
+    "state": "not_run"
+   },
+   "parity_failed": false,
+   "published": true,
+   "t2_correct": 272,
+   "total_params": 203155970,
+   "vision_params": 92884224
+  },
+  {
+   "corpus": "WebLI",
+   "d_probe_rho_wc": 0.36634161445393126,
+   "group": "g_frozen",
+   "license_evidence": true,
+   "license_id": "apache-2.0",
+   "name": "siglip2-b16-webli",
+   "parity_10k": {
+    "fix_used": false,
+    "state": "passed"
+   },
+   "parity_1k": {
+    "fix_used": false,
+    "state": "not_run"
+   },
+   "parity_failed": false,
+   "published": true,
+   "t2_correct": 287,
+   "total_params": 375187970,
+   "vision_params": 92884224
+  },
+  {
+   "corpus": "WebLI",
+   "d_probe_rho_wc": 0.3662267610553437,
+   "group": "g_frozen",
+   "license_evidence": true,
+   "license_id": "apache-2.0",
+   "name": "siglip2-l16-256-webli",
+   "parity_10k": {
+    "fix_used": false,
+    "state": "passed"
+   },
+   "parity_1k": {
+    "fix_used": false,
+    "state": "not_run"
+   },
+   "parity_failed": false,
+   "published": true,
+   "t2_correct": 365,
+   "total_params": 881526786,
+   "vision_params": 315956224
+  },
+  {
+   "corpus": "WebLI",
+   "d_probe_rho_wc": 0.3695059468771112,
+   "group": "g_frozen",
+   "license_evidence": true,
+   "license_id": "apache-2.0",
+   "name": "siglip2-so400m-224",
+   "parity_10k": {
+    "fix_used": false,
+    "state": "passed"
+   },
+   "parity_1k": {
+    "fix_used": false,
+    "state": "not_run"
+   },
+   "parity_failed": false,
+   "published": true,
+   "t2_correct": 365,
+   "total_params": 1135463602,
+   "vision_params": 427680704
+  },
+  {
+   "corpus": "WebLI",
+   "d_probe_rho_wc": 0.3568666542423929,
+   "group": "g_frozen",
+   "license_evidence": true,
+   "license_id": "apache-2.0",
+   "name": "siglip2-so400m-384",
+   "parity_10k": {
+    "fix_used": false,
+    "state": "passed"
+   },
+   "parity_1k": {
+    "fix_used": false,
+    "state": "not_run"
+   },
+   "parity_failed": false,
+   "published": true,
+   "t2_correct": 378,
+   "total_params": 1136039602,
+   "vision_params": 428256704
+  },
+  {
+   "corpus": "PE",
+   "d_probe_rho_wc": 0.36104949377159307,
+   "group": "g_frozen",
+   "license_evidence": true,
+   "license_id": "apache-2.0",
+   "name": "PE-Core-L14-336",
+   "parity_10k": {
+    "fix_used": false,
+    "state": "passed"
+   },
+   "parity_1k": {
+    "fix_used": false,
+    "state": "not_run"
+   },
+   "parity_failed": false,
+   "published": true,
+   "t2_correct": 192,
+   "total_params": 671138817,
+   "vision_params": 317152256
+  },
+  {
+   "corpus": "PE",
+   "d_probe_rho_wc": 0.349775430705002,
+   "group": "g_frozen",
+   "license_evidence": true,
+   "license_id": "apache-2.0",
+   "name": "PE-Core-G14-448",
+   "parity_10k": {
+    "fix_used": false,
+    "state": "not_run"
+   },
+   "parity_1k": {
+    "fix_used": false,
+    "state": "passed"
+   },
+   "parity_failed": false,
+   "published": true,
+   "t2_correct": 206,
+   "total_params": 2419267841,
+   "vision_params": 1882033920
+  },
+  {
+   "corpus": "MetaCLIP 2",
+   "d_probe_rho_wc": 0.3092024903593206,
+   "group": "g_frozen",
+   "license_evidence": true,
+   "license_id": "cc-by-nc-4.0",
+   "name": "metaclip2-h14-worldwide",
+   "parity_10k": {
+    "fix_used": false,
+    "state": "not_run"
+   },
+   "parity_1k": {
+    "fix_used": false,
+    "state": "passed"
+   },
+   "parity_failed": false,
+   "published": true,
+   "t2_correct": 261,
+   "total_params": 1858783745,
+   "vision_params": 632076800
+  },
+  {
+   "corpus": "DFN",
+   "d_probe_rho_wc": 0.3649104196839711,
+   "group": "g_frozen",
+   "license_evidence": true,
+   "license_id": "apple-amlr",
+   "name": "dfn5b-h14-378",
+   "parity_10k": {
+    "fix_used": false,
+    "state": "not_run"
+   },
+   "parity_1k": {
+    "fix_used": false,
+    "state": "passed"
+   },
+   "parity_failed": false,
+   "published": true,
+   "t2_correct": 361,
+   "total_params": 986714881,
+   "vision_params": 632682240
+  },
+  {
+   "corpus": "OpenAI WIT",
+   "d_probe_rho_wc": 0.3360925202898159,
+   "group": "g_tuned",
+   "license_evidence": true,
+   "license_id": "cc-by-4.0",
+   "name": "vismin-l14",
+   "parity_10k": {
+    "fix_used": false,
+    "state": "not_run"
+   },
+   "parity_1k": {
+    "fix_used": false,
+    "state": "not_run"
+   },
+   "parity_failed": false,
+   "published": true,
+   "t2_correct": 201,
+   "total_params": 427616513,
+   "vision_params": 303966208
+  },
+  {
+   "corpus": "LAION",
+   "d_probe_rho_wc": 0.33273863369728235,
+   "group": "g_tuned",
+   "license_evidence": false,
+   "license_id": "cc",
+   "name": "b32-laion2b-countercurate",
+   "parity_10k": {
+    "fix_used": false,
+    "state": "not_run"
+   },
+   "parity_1k": {
+    "fix_used": false,
+    "state": "not_run"
+   },
+   "parity_failed": false,
+   "published": false,
+   "t2_correct": 167,
+   "total_params": 151277313,
+   "vision_params": 87849216
+  }
+ ]
+}

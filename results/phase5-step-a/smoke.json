@@ -1,0 +1,456 @@
+{
+ "encoders": {
+  "PE-Core-G14-448": {
+   "embedding_width": 1280,
+   "fit_seconds": 3.5272012590003214,
+   "image_seconds": 16.540689434999877,
+   "images": 32,
+   "images_per_second": 1.9346231078064031,
+   "load_seconds": 67.81183020400022,
+   "params": [
+    1882033920,
+    537233921,
+    2419267841
+   ],
+   "text_seconds": 4.252787489000184,
+   "texts": 504,
+   "texts_per_second": 118.51050665089515
+  },
+  "PE-Core-L14-336": {
+   "embedding_width": 1024,
+   "fit_seconds": 2.06415288900007,
+   "image_seconds": 10.134427062999748,
+   "images": 160,
+   "images_per_second": 15.787769649470512,
+   "load_seconds": 22.169741865000105,
+   "params": [
+    317152256,
+    353986561,
+    671138817
+   ],
+   "text_seconds": 2.5758698959998583,
+   "texts": 1008,
+   "texts_per_second": 391.32411212435534
+  },
+  "b16-laion400m-e32": {
+   "embedding_width": 512,
+   "fit_seconds": 0.6217182290001801,
+   "image_seconds": 9.582599518999814,
+   "images": 768,
+   "images_per_second": 80.1452673126175,
+   "load_seconds": 17.918086251000204,
+   "params": [
+    86192640,
+    63428097,
+    149620737
+   ],
+   "text_seconds": 2.5112525379990984,
+   "texts": 2772,
+   "texts_per_second": 1103.8316370239127
+  },
+  "b16-openai": {
+   "embedding_width": 512,
+   "fit_seconds": 0.6217182290001801,
+   "image_seconds": 9.598922367999876,
+   "images": 736,
+   "images_per_second": 76.67527372172717,
+   "load_seconds": 7.045998530999896,
+   "params": [
+    86192640,
+    63428097,
+    149620737
+   ],
+   "text_seconds": 2.380674456999259,
+   "texts": 2268,
+   "texts_per_second": 952.6712034616945
+  },
+  "b32-400m-13b": {
+   "embedding_width": 512,
+   "fit_seconds": 0.6217182290001801,
+   "image_seconds": 9.288402656000471,
+   "images": 1024,
+   "images_per_second": 110.24500529576827,
+   "load_seconds": 11.0913802390005,
+   "params": [
+    87849216,
+    63428097,
+    151277313
+   ],
+   "text_seconds": 2.340157769999678,
+   "texts": 2520,
+   "texts_per_second": 1076.8504723509932
+  },
+  "b32-400m-34b": {
+   "embedding_width": 512,
+   "fit_seconds": 0.6217182290001801,
+   "image_seconds": 9.393069101000037,
+   "images": 1024,
+   "images_per_second": 109.01655135178122,
+   "load_seconds": 11.683108756000365,
+   "params": [
+    87849216,
+    63428097,
+    151277313
+   ],
+   "text_seconds": 2.3448483860001943,
+   "texts": 2520,
+   "texts_per_second": 1074.6963492588861
+  },
+  "b32-400m-3b": {
+   "embedding_width": 512,
+   "fit_seconds": 0.6217182290001801,
+   "image_seconds": 9.297080801999982,
+   "images": 1024,
+   "images_per_second": 110.14209963408275,
+   "load_seconds": 11.68706514600035,
+   "params": [
+    87849216,
+    63428097,
+    151277313
+   ],
+   "text_seconds": 2.3295902979998573,
+   "texts": 2520,
+   "texts_per_second": 1081.7352742942073
+  },
+  "b32-laion2b-countercurate": {
+   "embedding_width": 512,
+   "fit_seconds": 0.6217182290001801,
+   "image_seconds": 9.431702615999711,
+   "images": 1024,
+   "images_per_second": 108.5700049811697,
+   "load_seconds": 10.768715072000305,
+   "params": [
+    87849216,
+    63428097,
+    151277313
+   ],
+   "text_seconds": 2.440986128000077,
+   "texts": 2520,
+   "texts_per_second": 1032.369652204726
+  },
+  "b32-laion400m-e32": {
+   "embedding_width": 512,
+   "fit_seconds": 0.6217182290001801,
+   "image_seconds": 9.35994259799918,
+   "images": 1024,
+   "images_per_second": 109.4023803328553,
+   "load_seconds": 11.00459325599968,
+   "params": [
+    87849216,
+    63428097,
+    151277313
+   ],
+   "text_seconds": 2.3466423120007676,
+   "texts": 2268,
+   "texts_per_second": 966.4873033275717
+  },
+  "b32-openai": {
+   "embedding_width": 512,
+   "fit_seconds": 0.6217182290001801,
+   "image_seconds": 9.467601162000392,
+   "images": 1024,
+   "images_per_second": 108.15833731040281,
+   "load_seconds": 7.051425198000288,
+   "params": [
+    87849216,
+    63428097,
+    151277313
+   ],
+   "text_seconds": 2.3769099549999737,
+   "texts": 2268,
+   "texts_per_second": 954.1800248802547
+  },
+  "dfn-b16-dfn2b": {
+   "embedding_width": 512,
+   "fit_seconds": 0.6217182290001801,
+   "image_seconds": 9.240209913000399,
+   "images": 704,
+   "images_per_second": 76.18874534544025,
+   "load_seconds": 7.810580442999708,
+   "params": [
+    86192640,
+    63428097,
+    149620737
+   ],
+   "text_seconds": 2.4538344639995557,
+   "texts": 2268,
+   "texts_per_second": 924.2677259913204
+  },
+  "dfn-l14-dfn2b": {
+   "embedding_width": 768,
+   "fit_seconds": 1.30260119400009,
+   "image_seconds": 9.807526978000169,
+   "images": 320,
+   "images_per_second": 32.62800099533863,
+   "load_seconds": 13.448959633000413,
+   "params": [
+    303966208,
+    123650305,
+    427616513
+   ],
+   "text_seconds": 2.5764278269998613,
+   "texts": 1260,
+   "texts_per_second": 489.0492125553602
+  },
+  "dfn5b-h14-378": {
+   "embedding_width": 1024,
+   "fit_seconds": 2.06415288900007,
+   "image_seconds": 13.6628834990006,
+   "images": 96,
+   "images_per_second": 7.026335253976375,
+   "load_seconds": 25.069053456000802,
+   "params": [
+    632682240,
+    354032641,
+    986714881
+   ],
+   "text_seconds": 3.2212603940006375,
+   "texts": 504,
+   "texts_per_second": 156.46049631338815
+  },
+  "eva02-b16-merged2b": {
+   "embedding_width": 512,
+   "fit_seconds": 0.6217182290001801,
+   "image_seconds": 9.36357856199993,
+   "images": 704,
+   "images_per_second": 75.18493013526181,
+   "load_seconds": 7.704248555999584,
+   "params": [
+    86263040,
+    63428097,
+    149691137
+   ],
+   "text_seconds": 2.5371438330003,
+   "texts": 2772,
+   "texts_per_second": 1092.567147335108
+  },
+  "eva02-l14-merged2b": {
+   "embedding_width": 768,
+   "fit_seconds": 1.30260119400009,
+   "image_seconds": 9.451011221999579,
+   "images": 288,
+   "images_per_second": 30.472929640545594,
+   "load_seconds": 15.115651739000896,
+   "params": [
+    304105152,
+    123650305,
+    427755457
+   ],
+   "text_seconds": 2.6936122840006647,
+   "texts": 1512,
+   "texts_per_second": 561.3280014279987
+  },
+  "l14-laion400m-e32": {
+   "embedding_width": 768,
+   "fit_seconds": 1.30260119400009,
+   "image_seconds": 9.918037608000304,
+   "images": 352,
+   "images_per_second": 35.490891838932136,
+   "load_seconds": 26.216015667000647,
+   "params": [
+    303966208,
+    123650305,
+    427616513
+   ],
+   "text_seconds": 2.6861903470007746,
+   "texts": 1512,
+   "texts_per_second": 562.8789492480311
+  },
+  "l14-openai": {
+   "embedding_width": 768,
+   "fit_seconds": 1.30260119400009,
+   "image_seconds": 9.676285679000102,
+   "images": 320,
+   "images_per_second": 33.07054076488026,
+   "load_seconds": 12.688257406000048,
+   "params": [
+    303966208,
+    123650305,
+    427616513
+   ],
+   "text_seconds": 2.5295246969999425,
+   "texts": 1260,
+   "texts_per_second": 498.11729511650174
+  },
+  "metaclip-b16-fullcc": {
+   "embedding_width": 512,
+   "fit_seconds": 0.6217182290001801,
+   "image_seconds": 9.232559951999974,
+   "images": 704,
+   "images_per_second": 76.2518741995819,
+   "load_seconds": 8.02589986699968,
+   "params": [
+    86192640,
+    63428097,
+    149620737
+   ],
+   "text_seconds": 2.443586917000175,
+   "texts": 2268,
+   "texts_per_second": 928.1437808581284
+  },
+  "metaclip-l14-fullcc": {
+   "embedding_width": 768,
+   "fit_seconds": 1.30260119400009,
+   "image_seconds": 9.811865742000009,
+   "images": 320,
+   "images_per_second": 32.613573036393035,
+   "load_seconds": 14.853571728000134,
+   "params": [
+    303966208,
+    123650305,
+    427616513
+   ],
+   "text_seconds": 2.5954593970000133,
+   "texts": 1260,
+   "texts_per_second": 485.46319062297147
+  },
+  "metaclip2-h14-worldwide": {
+   "embedding_width": 1024,
+   "fit_seconds": 2.06415288900007,
+   "image_seconds": 10.17976837400056,
+   "images": 192,
+   "images_per_second": 18.860939949318876,
+   "load_seconds": 63.02650698300022,
+   "params": [
+    632076800,
+    1226706945,
+    1858783745
+   ],
+   "text_seconds": 3.207278552000389,
+   "texts": 504,
+   "texts_per_second": 157.14257175624914
+  },
+  "siglip-b16-webli": {
+   "embedding_width": 768,
+   "fit_seconds": 1.30260119400009,
+   "image_seconds": 9.312239533000138,
+   "images": 768,
+   "images_per_second": 82.47210537040087,
+   "load_seconds": 12.030899810999472,
+   "params": [
+    92884224,
+    110271746,
+    203155970
+   ],
+   "text_seconds": 2.3661572920000253,
+   "texts": 1512,
+   "texts_per_second": 639.0107729152538
+  },
+  "siglip2-b16-webli": {
+   "embedding_width": 768,
+   "fit_seconds": 1.30260119400009,
+   "image_seconds": 9.294440434000535,
+   "images": 768,
+   "images_per_second": 82.63004163118141,
+   "load_seconds": 19.949279544999627,
+   "params": [
+    92884224,
+    282303746,
+    375187970
+   ],
+   "text_seconds": 2.367168746000061,
+   "texts": 1512,
+   "texts_per_second": 638.7377336554108
+  },
+  "siglip2-l16-256-webli": {
+   "embedding_width": 1024,
+   "fit_seconds": 2.06415288900007,
+   "image_seconds": 9.952559960000144,
+   "images": 352,
+   "images_per_second": 35.36778491309837,
+   "load_seconds": 31.286890573000164,
+   "params": [
+    315956224,
+    565570562,
+    881526786
+   ],
+   "text_seconds": 2.5079831029997877,
+   "texts": 504,
+   "texts_per_second": 200.95829170346795
+  },
+  "siglip2-so400m-224": {
+   "embedding_width": 1152,
+   "fit_seconds": 2.557576051000069,
+   "image_seconds": 9.897070898000493,
+   "images": 288,
+   "images_per_second": 29.099518733182432,
+   "load_seconds": 36.750926265999624,
+   "params": [
+    427680704,
+    707782898,
+    1135463602
+   ],
+   "text_seconds": 3.396052490999864,
+   "texts": 504,
+   "texts_per_second": 148.40760009914115
+  },
+  "siglip2-so400m-384": {
+   "embedding_width": 1152,
+   "fit_seconds": 2.557576051000069,
+   "image_seconds": 9.907881838000321,
+   "images": 128,
+   "images_per_second": 12.919007522785906,
+   "load_seconds": 36.24534132899953,
+   "params": [
+    428256704,
+    707782898,
+    1136039602
+   ],
+   "text_seconds": 3.3942639699998836,
+   "texts": 504,
+   "texts_per_second": 148.48579970638446
+  },
+  "vismin-l14": {
+   "embedding_width": 768,
+   "fit_seconds": 1.30260119400009,
+   "image_seconds": 9.8229308760001,
+   "images": 320,
+   "images_per_second": 32.57683516656325,
+   "load_seconds": 23.769263848000264,
+   "params": [
+    303966208,
+    123650305,
+    427616513
+   ],
+   "text_seconds": 2.582424362999518,
+   "texts": 1260,
+   "texts_per_second": 487.91361251583544
+  }
+ },
+ "sample_images": [
+  149,
+  164,
+  308,
+  722,
+  965,
+  984,
+  1083,
+  1431,
+  2106,
+  2157,
+  2211,
+  2270,
+  2451,
+  2664,
+  3442,
+  3637,
+  3789,
+  4175,
+  4375,
+  4731,
+  4904,
+  4975,
+  5021,
+  6107,
+  6233,
+  6306,
+  6407,
+  6753,
+  6783,
+  7274,
+  7320,
+  7556
+ ],
+ "seconds": 300.0,
+ "seconds_per_encoder": 11.538461538461538
+}
