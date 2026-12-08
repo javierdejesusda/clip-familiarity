@@ -586,11 +586,11 @@ def test_primary_manifests_leave_out_only_the_unavailable_t3_images() -> None:
 
     t1, t3 = run.primary_manifests(pathlib.Path("results"))
 
-    assert len(pinned) == 15
+    assert len(pinned) == 17
     assert list(run.T3_UNAVAILABLE_IMAGES) == sorted(pinned)
     assert pinned <= set(run.item_images(full_t3))
     assert t1 == full_t1
-    assert (len(full_t3.items), len(t3.items)) == (1_746, 1_731)
+    assert (len(full_t3.items), len(t3.items)) == (1_746, 1_728)
     assert t3.quotas == full_t3.quotas
     assert t3.sha256 == full_t3.sha256
     assert t3.items == tuple(
@@ -602,9 +602,9 @@ def test_primary_manifests_leave_out_only_the_unavailable_t3_images() -> None:
     assert left_out == {
         "building": 2,
         "chair": 1,
-        "flower": 1,
+        "flower": 2,
         "person": 2,
-        "plant": 2,
+        "plant": 4,
         "sign": 3,
         "window": 4,
     }
@@ -616,7 +616,8 @@ def test_primary_manifests_refuse_a_t3_without_every_pinned_image(
     pinned = (*run.T3_UNAVAILABLE_IMAGES, "0" * 64)
     monkeypatch.setattr(run, "T3_UNAVAILABLE_IMAGES", pinned)
 
-    with pytest.raises(p4.IntegrityError, match="lacks 1 of the 16"):
+    expected = f"lacks 1 of the {len(pinned)} "
+    with pytest.raises(p4.IntegrityError, match=expected):
         run.primary_manifests(pathlib.Path("results"))
 
 
