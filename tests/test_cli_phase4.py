@@ -22,7 +22,7 @@ _EXISTING = sorted(
     path.stem for path in _HELP.glob("*.txt") if path.stem != _TOP_LEVEL
 )
 _NEW_COMMANDS = ("phase4-reference", "phase4")
-_LATER_COMMANDS = ("phase5-split", "phase5")
+_LATER_COMMANDS = ("phase5-split", "phase5", "phase5-step-b")
 """Commands added after Phase 4; the snapshots predate them."""
 _PROVENANCE = ("git_dirty", "git_sha", "package_versions")
 

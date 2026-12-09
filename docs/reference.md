@@ -840,6 +840,77 @@ charged to the cap) and S2 28 minutes. The session ran 8.3 hours and used
 22.3 units; all Phase 5 sessions so far used 41.4 units. Step B runs only
 after a second owner go.
 
+## Phase 5 step B
+
+`clipfam phase5-step-b --stage <stage>` runs one step-B stage. Run the
+stages in this order; each one reads what the earlier ones wrote:
+
+| Stage | What it does | Writes |
+| --- | --- | --- |
+| `replay` | Streams the pinned CC3M shards in key order (the next shard read in the background, images hashed by `--workers` threads), applies the E and D difference-hash closures and cuts at 200,000, while one background thread saves the COCO training images the counting sampler can draw | `replay.json` |
+| `smoke` | On CUDA, first runs the slow bf16 trainer test, which must report one pass; then times each arm for half of a 5-minute run to measure r (optimizer steps per hour) and one D_a evaluation (the D_a images decoded beforehand, untimed), giving the steps per configuration | `smoke.json` |
+| `b0` | Scores the frozen base B0: readout s on D_a, D_b, T1 and T3, the Paiss caption swap on T2, the B0 probe (H_lin, ridge on the final embeddings of the S2 fitting set) and the D_a comparator of the futility rule | `b0.json` |
+| `train` | Trains B4a and B4b over the 4-configuration grid with the futility rule; keeps each arm's chosen LoRA with its SHA-256 | `B4a.json`, `B4b.json` |
+| `eval` | Records family F before any test is read, scores the guards (ImageNet-1k 50,000 and Flickr30k 1k) for B0 and every arm in F, scores each arm on D_b, T1, T3 (1,728 items) and T2, then applies H1 to H4, pass, selection and the tiers | `family.json`, `<model>-guards.json`, `<arm>-endpoints.json`, `decision.json` |
+| `cd-dm` | When an arm passes, trains CD and DM (the selected arm's chosen configuration on its original schedule, stopped at its best-D_a step, with the replay captions naming a test category removed), scores both on T1 and adds CD's H2 test and CD minus DM to the decision; otherwise records why it did not run | `CD.json`, `DM.json`, `cd-dm.json` |
+
+Results go to `<results-dir>/phase5-step-b/`; caches, checkpoints, the replay
+pool, the LoRA files and the local ImageNet-1k shards go to
+`<cache-dir>/step-b/`. A training batch holds 64 counting cells (4 blocks of
+16) and 192 replay pairs. It depends only on its step, and one background
+thread builds it two steps ahead into pinned memory.
+
+Images are read and decoded ahead of their consumer in 4 worker threads,
+in their original order, for the training batches, the D_a evaluations and
+the embedding passes; the results equal a sequential pass. The D_a images
+are preprocessed once per arm and kept in CPU memory for its evaluations.
+The guard images are decoded 64 images ahead in a background thread, and
+the ImageNet-1k shards missing from the local cache are downloaded 4 at a
+time before a guard run. A base or arm is loaded only
+when a record it scores is missing, and its memory is freed (garbage
+collected, CUDA cache emptied) as soon as that step ends. The base pins
+the records bind are computed from the registry, without loading the base.
+
+Options: `--device` (default `cuda`), `--batch-size` (images per evaluation
+forward pass, default 64), `--micro-blocks` and `--micro-replay` (training
+micro-batch, defaults 1 and 64), `--grad-checkpointing`, `--workers`
+(replay hashing threads, default 8), `--cap-hours`, and the directories
+`--results-dir`, `--data-dir`, `--phase4-data-dir` and `--cache-dir` as in
+`clipfam phase5`.
+
+Budget. `budget.json` records the measured wall hours of every stage run,
+including a run that fails. Before a stage starts, its projection is
+checked against what remains of `--cap-hours` (default 22, the owner's
+cap), and a stage that would exceed it is refused with exit status 1.
+Raising the cap needs the owner's go. A finished stage projects 0, and
+projections count images by identifier without reading them. The
+projections are: replay 1 h (a fixed estimate); smoke 0.25 h; b0 from the
+images it embeds (D_a, D_b, the fitting set, T1, T3, T2) over the smoke
+run's images per second; eval 0 when family F is empty, else a third of the
+2 h guard budget per guard record still missing (B0 and each arm in F) plus
+the D_b, T1, T3 and T2 images of each arm in F without its endpoint record;
+train from the unfinished share of each arm's 8 h; and cd-dm 0 when no arm
+passes, else the selected arm's best step, less the steps already saved,
+over its r for each of CD and DM not yet written.
+
+Resume. Every write is atomic. A stage that is run again keeps each record
+written from the same inputs and refuses one written from other inputs;
+remove that record to run it again. The smoke and train records bind the
+base checkpoint pin, the preprocessing, the trainer settings and the
+replay pool, and train refuses a smoke record from other inputs. Training
+resumes from the last saved D_a evaluation of each configuration, and the
+CD and DM runs resume from their saved state; a checkpoint directory is
+bound to its arm, settings, replay pool and base, and a checkpoint from
+another run is refused.
+
+The smoke stage runs the slow bf16 CUDA trainer test from the repository
+root, whatever the current directory. It can also be run on its own on the
+training runtime:
+
+```bash
+uv run python -m pytest -q -p no:cacheprovider -m slow tests/test_phase5_train.py::test_gradient_caching_runs_under_bf16_on_cuda
+```
+
 ## Storage and time
 
 The full input set is about 11 GB: 0.4 MB of count and class-list files, 6.1 GB
