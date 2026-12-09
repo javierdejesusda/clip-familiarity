@@ -27,6 +27,7 @@ import multiprocessing
 import pathlib
 from types import MappingProxyType
 from typing import Any
+from typing import NoReturn
 import zipfile
 
 import pyarrow.parquet as pq
@@ -659,6 +660,53 @@ def _cached(
     }
     phase4_run._write(path, phase4_run._canonical(record))
     return hashes
+
+
+def read_hash_cache(
+    path: pathlib.Path, pins: Mapping[str, Any]
+) -> dict[str, int]:
+    """Reads the hashes a step-A stage cached, never computing them.
+
+    Args:
+        path: The cache file.
+        pins: Pins of the sources the stage read.
+
+    Returns:
+        The difference hash of every image by its key as text.
+
+    Raises:
+        IntegrityError: The cache is missing or was written with other pins.
+    """
+
+    def missing() -> NoReturn:
+        raise p4.IntegrityError(f"No difference-hash cache at {path}")
+
+    return _cached(path, pins, missing)
+
+
+def check_split_pins(
+    path: pathlib.Path,
+    pins: Mapping[str, Any],
+    manifest_pins: Mapping[str, str],
+) -> None:
+    """Checks the pins `split.json` records against this checkout.
+
+    Args:
+        path: The `split.json` the pins come from, for the messages.
+        pins: The pins it records.
+        manifest_pins: The manifest pins `reference_sets` read.
+
+    Raises:
+        IntegrityError: The recorded difference-hash distance is not
+            DHASH_MAX_DISTANCE, or the recorded manifests differ.
+    """
+    if pins["dhash_max_distance"] != p4.DHASH_MAX_DISTANCE:
+        raise p4.IntegrityError(f"{path} records another dhash distance")
+    if manifest_pins != pins["manifests"]:
+        raise p4.IntegrityError(
+            f"{path} records other manifests: {pins['manifests']}; "
+            f"read {manifest_pins}"
+        )
 
 
 def reference_sets(
