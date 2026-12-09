@@ -885,6 +885,58 @@ def test_reference_sets_read_the_committed_manifests() -> None:
     assert set(pins) == {p4.COCO_FRESH, p4.PIXMO_POINTS}
 
 
+_MANIFEST_PINS = {p4.COCO_FRESH: "c" * 64, p4.PIXMO_POINTS: "d" * 64}
+
+
+def test_check_split_pins_accepts_the_recorded_pins() -> None:
+    pins = {
+        "dhash_max_distance": p4.DHASH_MAX_DISTANCE,
+        "manifests": dict(_MANIFEST_PINS),
+    }
+    data.check_split_pins(pathlib.Path("split.json"), pins, _MANIFEST_PINS)
+
+
+def test_check_split_pins_refuses_another_dhash_distance() -> None:
+    pins = {"dhash_max_distance": 5, "manifests": dict(_MANIFEST_PINS)}
+    with pytest.raises(p4.IntegrityError, match="another dhash distance"):
+        data.check_split_pins(pathlib.Path("split.json"), pins, _MANIFEST_PINS)
+
+
+def test_check_split_pins_refuses_other_manifests() -> None:
+    pins = {
+        "dhash_max_distance": p4.DHASH_MAX_DISTANCE,
+        "manifests": {**_MANIFEST_PINS, p4.COCO_FRESH: "e" * 64},
+    }
+    with pytest.raises(p4.IntegrityError, match="records other manifests"):
+        data.check_split_pins(pathlib.Path("split.json"), pins, _MANIFEST_PINS)
+
+
+def test_read_hash_cache_reads_a_cache_with_the_same_pins(
+    tmp_path: pathlib.Path,
+) -> None:
+    path = tmp_path / "dhash-flickr30k.json"
+    data._cached(path, {"repo": "r"}, lambda: {"111.jpg": 13})
+    assert data.read_hash_cache(path, {"repo": "r"}) == {"111.jpg": 13}
+
+
+def test_read_hash_cache_refuses_a_cache_with_other_pins(
+    tmp_path: pathlib.Path,
+) -> None:
+    path = tmp_path / "dhash-flickr30k.json"
+    data._cached(path, {"repo": "r"}, lambda: {"111.jpg": 13})
+    with pytest.raises(p4.IntegrityError, match="other pins"):
+        data.read_hash_cache(path, {"repo": "other"})
+
+
+def test_read_hash_cache_refuses_a_missing_cache(
+    tmp_path: pathlib.Path,
+) -> None:
+    path = tmp_path / "dhash-flickr30k.json"
+    with pytest.raises(p4.IntegrityError, match="No difference-hash cache at"):
+        data.read_hash_cache(path, {"repo": "r"})
+    assert not path.exists()
+
+
 def test_countbench_pin_matches_the_phase3_source() -> None:
     repo, revision, files = fetch._IMAGE_SOURCES["countbench"]
     pin = data.COUNTBENCH_FILE
