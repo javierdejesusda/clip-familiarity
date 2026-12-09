@@ -9,8 +9,9 @@ checkpoint kept, the four-configuration grid and the futility rule.
 """
 
 from collections.abc import Callable
-from collections.abc import Iterator
+from collections.abc import Generator
 from collections.abc import Sequence
+import contextlib
 import dataclasses
 import io
 import math
@@ -44,7 +45,7 @@ STATE_FILE = "state.pt"
 _CPU = torch.device("cpu")
 
 type DaCallback = Callable[[nn.Module], float | None]
-type BatchStream = Callable[[int], Iterator["TrainBatch"]]
+type BatchStream = Callable[[int], Generator["TrainBatch"]]
 
 
 @dataclasses.dataclass(frozen=True)
@@ -500,16 +501,33 @@ def encode_batch(
     return _assemble(chunks, outputs)
 
 
-def _rng_state(
+def rng_state(
     device: torch.device,
 ) -> tuple[torch.Tensor, torch.Tensor | None]:
+    """Returns the CPU RNG state and, on CUDA, the device's RNG state.
+
+    Args:
+        device: The training device.
+
+    Returns:
+        Both states as CPU byte tensors; the CUDA state is None off CUDA.
+    """
     cuda = torch.cuda.get_rng_state(device) if device.type == "cuda" else None
     return torch.get_rng_state(), cuda
 
 
-def _set_rng_state(
+def set_rng_state(
     device: torch.device, state: tuple[torch.Tensor, torch.Tensor | None]
 ) -> None:
+    """Restores RNG states saved by `rng_state`.
+
+    Args:
+        device: The training device.
+        state: The CPU state and the CUDA state (or None), CPU byte tensors.
+
+    Raises:
+        TypeError: A state is not a CPU byte tensor.
+    """
     torch.set_rng_state(state[0])
     if state[1] is not None:
         torch.cuda.set_rng_state(state[1], device)
@@ -548,9 +566,9 @@ def gradient_cache_backward(
     states, outputs = [], []
     with torch.no_grad(), parametrize.cached(), _autocast(settings.device):
         for chunk in chunks:
-            states.append(_rng_state(settings.device))
+            states.append(rng_state(settings.device))
             outputs.append(_encode_chunk(model, batch, chunk))
-    after = _rng_state(settings.device)
+    after = rng_state(settings.device)
     leaves = [
         [
             o.detach()
@@ -574,7 +592,7 @@ def gradient_cache_backward(
     )
     for chunk, state, chunk_leaves in zip(chunks, states, leaves, strict=True):
         chunk_grads = [next(grads) for _ in chunk_leaves]
-        _set_rng_state(settings.device, state)
+        set_rng_state(settings.device, state)
         with _autocast(settings.device):
             if text:
                 output = _encode_chunk(model, batch, chunk)
@@ -589,7 +607,7 @@ def gradient_cache_backward(
             torch.autograd.backward(
                 [o for o, _ in pairs], [g for _, g in pairs]
             )
-    _set_rng_state(settings.device, after)
+    set_rng_state(settings.device, after)
     return LossParts(
         **{
             field.name: getattr(loss, field.name).detach()
@@ -613,6 +631,20 @@ def lr_factor(step: int, steps: int) -> float:
         return (step + 1) / warmup
     progress = (step - warmup) / max(1, steps - warmup)
     return 0.5 * (1.0 + math.cos(math.pi * min(1.0, progress)))
+
+
+def make_scheduler(
+    optimizer: torch.optim.Optimizer, steps: int
+) -> torch.optim.lr_scheduler.LambdaLR:
+    """Returns the recipe's schedule, `lr_factor` over `steps` steps.
+
+    Args:
+        optimizer: The optimizer whose learning rate is scheduled.
+        steps: Total optimizer steps of the configuration.
+    """
+    return torch.optim.lr_scheduler.LambdaLR(
+        optimizer, lambda step: lr_factor(step, steps)
+    )
 
 
 def steps_per_hour(steps: int, seconds: float) -> float:
@@ -733,7 +765,26 @@ def make_optimizer(
     )
 
 
-def _save(path: pathlib.Path, state: dict[str, Any]) -> None:
+def configuration_dir(
+    root: pathlib.Path, learning_rate: float, lambda_ord: float
+) -> pathlib.Path:
+    """Returns the checkpoint directory of a grid configuration.
+
+    Args:
+        root: The arm's checkpoint root.
+        learning_rate: The configuration's peak learning rate.
+        lambda_ord: Its weight of L_ord.
+    """
+    return root / f"lr{learning_rate:g}-ord{lambda_ord:g}"
+
+
+def save(path: pathlib.Path, state: dict[str, Any]) -> None:
+    """Saves a training state atomically with `torch.save`.
+
+    Args:
+        path: The state file.
+        state: Tensors and plain values.
+    """
     buffer = io.BytesIO()
     torch.save(state, buffer)
     phase4_run._write_bytes(path, buffer.getvalue())
@@ -772,7 +823,8 @@ def train_configuration(
         model: Model passed through phase5_lora.apply_lora, on the device.
         configuration: Learning rate, lambda_ord and steps.
         batch_stream: Called with the first step to run; yields that step's
-            batch and the following ones.
+            batch and the following ones, and is closed when training ends
+            or fails.
         evaluate: Returns the D_a `rho_wc` of readout s of a model; called
             in eval mode without gradients. A non-finite value is recorded
             as undefined (None).
@@ -790,9 +842,7 @@ def train_configuration(
     optimizer = make_optimizer(
         lora.trainable_parameters(model), configuration.learning_rate
     )
-    scheduler = torch.optim.lr_scheduler.LambdaLR(
-        optimizer, lambda step: lr_factor(step, configuration.steps)
-    )
+    scheduler = make_scheduler(optimizer, configuration.steps)
     state: dict[str, Any]
     if path.is_file():
         state = torch.load(path, weights_only=True)
@@ -801,7 +851,7 @@ def train_configuration(
         lora.load_lora_state_dict(model, state["lora"])
         optimizer.load_state_dict(state["optimizer"])
         scheduler.load_state_dict(state["scheduler"])
-        _set_rng_state(settings.device, (state["rng"], state["cuda_rng"]))
+        set_rng_state(settings.device, (state["rng"], state["cuda_rng"]))
     else:
         lora.reset_lora(model)
         torch.manual_seed(SEED)
@@ -817,37 +867,37 @@ def train_configuration(
     handle.set_grad_checkpointing(settings.grad_checkpointing)
     marks = set(evaluation_steps(configuration.steps))
     step = state["step"]
-    batches = batch_stream(step)
     model.train()
-    while step < configuration.steps:
-        optimizer.zero_grad(set_to_none=True)
-        gradient_cache_backward(
-            model,
-            next(batches).to(settings.device),
-            settings,
-            configuration.lambda_ord,
-        )
-        optimizer.step()
-        scheduler.step()
-        step += 1
-        if step not in marks:
-            continue
-        value = _evaluate(model, evaluate)
-        state["curve"].append([step, value])
-        best = state["best_d_a"]
-        if value is not None and (best is None or value > best):
-            state["best_step"], state["best_d_a"] = step, value
-            state["best_lora"] = lora.lora_state_dict(model)
-        rng, cuda_rng = _rng_state(settings.device)
-        state.update(
-            step=step,
-            lora=lora.lora_state_dict(model),
-            optimizer=optimizer.state_dict(),
-            scheduler=scheduler.state_dict(),
-            rng=rng,
-            cuda_rng=cuda_rng,
-        )
-        _save(path, state)
+    with contextlib.closing(batch_stream(step)) as batches:
+        while step < configuration.steps:
+            optimizer.zero_grad(set_to_none=True)
+            gradient_cache_backward(
+                model,
+                next(batches).to(settings.device),
+                settings,
+                configuration.lambda_ord,
+            )
+            optimizer.step()
+            scheduler.step()
+            step += 1
+            if step not in marks:
+                continue
+            value = _evaluate(model, evaluate)
+            state["curve"].append([step, value])
+            best = state["best_d_a"]
+            if value is not None and (best is None or value > best):
+                state["best_step"], state["best_d_a"] = step, value
+                state["best_lora"] = lora.lora_state_dict(model)
+            rng, cuda_rng = rng_state(settings.device)
+            state.update(
+                step=step,
+                lora=lora.lora_state_dict(model),
+                optimizer=optimizer.state_dict(),
+                scheduler=scheduler.state_dict(),
+                rng=rng,
+                cuda_rng=cuda_rng,
+            )
+            save(path, state)
     return ConfigurationResult(
         learning_rate=configuration.learning_rate,
         lambda_ord=configuration.lambda_ord,
@@ -895,8 +945,9 @@ def train_arm(
                 Configuration(learning_rate, lambda_ord, steps),
                 batch_stream=batch_stream,
                 evaluate=evaluate,
-                checkpoint_dir=checkpoint_root
-                / f"lr{learning_rate:g}-ord{lambda_ord:g}",
+                checkpoint_dir=configuration_dir(
+                    checkpoint_root, learning_rate, lambda_ord
+                ),
                 settings=settings,
             )
         )

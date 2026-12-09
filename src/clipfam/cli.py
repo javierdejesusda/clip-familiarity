@@ -46,6 +46,7 @@ from clipfam import phase4_registry
 from clipfam import phase4_run
 from clipfam import phase5_data
 from clipfam import phase5_run
+from clipfam import phase5_step_b_run
 from clipfam import report
 from clipfam.analysis import _arrays
 from clipfam.analysis import controls
@@ -487,6 +488,16 @@ def _parser() -> argparse.ArgumentParser:
         "phase5", help=description, description=description
     )
     phase5_run.configure_parser(step)
+    step.set_defaults(results_dir=phase5_root)
+    description = (
+        "Run a Phase 5 step-B stage under the L4-hour cap: the replay pool, "
+        "the smoke run, B0, the B4a and B4b grids, the evaluation and "
+        "decision, or CD and DM (only when an arm passes)."
+    )
+    step = commands.add_parser(
+        "phase5-step-b", help=description, description=description
+    )
+    phase5_step_b_run.configure_parser(step)
     step.set_defaults(results_dir=phase5_root)
     return parser
 
@@ -2459,7 +2470,7 @@ def _phase5(args: argparse.Namespace) -> int:
     The results root defaults to CLIPFAM_RESULTS_DIR, else `results`.
 
     Args:
-        args: Parsed flags of `phase5-split` or `phase5`.
+        args: Parsed flags of `phase5-split`, `phase5` or `phase5-step-b`.
 
     Returns:
         The command's exit status, or 1 when it fails with an input,
@@ -2470,6 +2481,8 @@ def _phase5(args: argparse.Namespace) -> int:
     try:
         if args.command == "phase5-split":
             return phase5_data.run(args)
+        if args.command == "phase5-step-b":
+            return phase5_step_b_run.run(args)
         return phase5_run.run(args)
     except (OSError, ValueError, phase4_registry.IntegrityError) as error:
         print(f"clipfam {args.command}: {error}", file=sys.stderr)
@@ -2486,7 +2499,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         alone = ["fetch", "--phase4", *(["--replay"] if args.replay else [])]
         if vars(args) != vars(parser.parse_args(alone)):
             parser.error("--phase4 takes no other option")
-    if args.command in ("phase5-split", "phase5"):
+    if args.command in ("phase5-split", "phase5", "phase5-step-b"):
         return _phase5(args)
     args.results_dir = _results_root()
     logging.basicConfig(level=logging.WARNING, format="%(message)s")

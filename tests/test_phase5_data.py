@@ -2,12 +2,14 @@ import argparse
 import concurrent.futures
 import csv
 import dataclasses
+import functools
 import hashlib
 import http.client
 import io
 import itertools
 import json
 import pathlib
+import threading
 from typing import Any
 from typing import BinaryIO
 import zipfile
@@ -1018,3 +1020,24 @@ def test_flickr_pins_match_the_hub() -> None:
     }
     for pin in data.FLICKR_FILES:
         assert found[pin.filename] == (pin.size, pin.sha256)
+
+
+def test_read_ahead_keeps_the_call_order_and_leaves_no_thread() -> None:
+    lock = threading.Lock()
+    active = [0, 0]
+
+    def call(i: int) -> int:
+        with lock:
+            active[0] += 1
+            active[1] = max(active)
+        threading.Event().wait(0.01 * (6 - i))
+        with lock:
+            active[0] -= 1
+        return i * i
+
+    before = threading.active_count()
+    calls = (functools.partial(call, i) for i in range(6))
+
+    assert list(data.read_ahead(calls, depth=3)) == [i * i for i in range(6)]
+    assert 1 < active[1] <= 3
+    assert threading.active_count() == before

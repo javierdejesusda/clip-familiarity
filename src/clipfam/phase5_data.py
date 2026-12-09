@@ -260,8 +260,20 @@ def _bounded[T](
         yield from future.result()
 
 
-def _read_ahead[T](calls: Iterable[Callable[[], T]], depth: int) -> Iterator[T]:
-    """Runs the calls in threads, `depth` ahead, yielding results in order."""
+def read_ahead[T](calls: Iterable[Callable[[], T]], depth: int) -> Iterator[T]:
+    """Runs the calls in `depth` threads, ahead, yielding results in order.
+
+    At most `depth` calls run or wait for their result at once. Exhausting
+    or closing the iterator shuts the threads down; a call that raises
+    raises at its position.
+
+    Args:
+        calls: Zero-argument calls, read lazily.
+        depth: Threads, and calls started ahead of the consumer.
+
+    Yields:
+        The result of each call, in the order of `calls`.
+    """
     with concurrent.futures.ThreadPoolExecutor(depth) as threads:
         queue: deque[concurrent.futures.Future[T]] = deque()
         for call in calls:
@@ -402,7 +414,7 @@ def hash_coco(
     for split, pin in _coco_zips(sources).items():
         read = sources.range_reader(pin)
         spans = list(_spans(_members(pin, read, names[split]), span_bytes))
-        data = _read_ahead(
+        data = read_ahead(
             (
                 functools.partial(_read_span, read, start, length, pin.filename)
                 for start, length, _ in spans
@@ -794,7 +806,7 @@ def save_coco_images(
             continue
         read = sources.range_reader(pin)
         spans = list(_spans(_members(pin, read, names), span_bytes))
-        data = _read_ahead(
+        data = read_ahead(
             (
                 functools.partial(_read_span, read, start, length, pin.filename)
                 for start, length, _ in spans

@@ -1,6 +1,6 @@
 """Tests for the Phase 5 step-B losses, gradient caching and trainer."""
 
-from collections.abc import Iterator
+from collections.abc import Generator
 import math
 import pathlib
 
@@ -93,7 +93,7 @@ def _batch(seed: int) -> pt.TrainBatch:
     )
 
 
-def _stream(start: int) -> Iterator[pt.TrainBatch]:
+def _stream(start: int) -> Generator[pt.TrainBatch]:
     step = start
     while True:
         yield _batch(100 + step)
@@ -618,7 +618,7 @@ def test_configurations_start_from_the_same_initialization(
     def d_a(model: torch.nn.Module) -> float:
         return 0.0
 
-    def stream(start: int) -> Iterator[pt.TrainBatch]:
+    def stream(start: int) -> Generator[pt.TrainBatch]:
         starts.append(lora.lora_state_dict(model))
         return _stream(start)
 
@@ -704,3 +704,30 @@ def test_gradient_caching_runs_under_bf16_on_cuda() -> None:
     loss = pt.gradient_cache_backward(model, batch, settings, 0.5)
     assert math.isfinite(loss.total.item())
     assert all(p.grad is not None for p in lora.trainable_parameters(model))
+
+
+def test_train_configuration_closes_its_stream_when_evaluate_raises(
+    tmp_path: pathlib.Path,
+) -> None:
+    closed: list[int] = []
+
+    def stream(start: int) -> Generator[pt.TrainBatch]:
+        try:
+            yield from _stream(start)
+        finally:
+            closed.append(start)
+
+    def fail(model: torch.nn.Module) -> float:
+        raise RuntimeError("evaluation failed")
+
+    with pytest.raises(RuntimeError, match="evaluation failed"):
+        pt.train_configuration(
+            _adapted(lora.B4B),
+            pt.Configuration(learning_rate=1e-3, lambda_ord=0.5, steps=10),
+            batch_stream=stream,
+            evaluate=fail,
+            checkpoint_dir=tmp_path,
+            settings=_CHUNKED,
+        )
+
+    assert closed == [0]
