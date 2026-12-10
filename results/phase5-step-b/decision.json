@@ -1,0 +1,289 @@
+{
+ "alpha": 0.05,
+ "arms": [
+  {
+   "d_b_rho_wc": 0.4601797333775989,
+   "first_failure": "H1",
+   "guards_passed": false,
+   "h1": {
+    "arm_correct": 230,
+    "arm_only": 37,
+    "level": 0.025,
+    "other": "B0",
+    "other_correct": 287,
+    "other_only": 94,
+    "p_value": 6.717865920862282e-07,
+    "passed": false
+   },
+   "h2": null,
+   "h3": null,
+   "h4": null,
+   "level": 0.025,
+   "name": "B4a",
+   "not_run": [
+    "H2",
+    "H3",
+    "H4"
+   ],
+   "passes": false,
+   "replicates": {
+    "T1": 10000,
+    "T3": 10000
+   },
+   "t2_correct": 230
+  },
+  {
+   "d_b_rho_wc": 0.5581157778309677,
+   "first_failure": "H1",
+   "guards_passed": false,
+   "h1": {
+    "arm_correct": 239,
+    "arm_only": 52,
+    "level": 0.025,
+    "other": "B0",
+    "other_correct": 287,
+    "other_only": 100,
+    "p_value": 0.0001222788445476822,
+    "passed": false
+   },
+   "h2": null,
+   "h3": null,
+   "h4": null,
+   "level": 0.025,
+   "name": "B4b",
+   "not_run": [
+    "H2",
+    "H3",
+    "H4"
+   ],
+   "passes": false,
+   "replicates": {
+    "T1": 10000,
+    "T3": 10000
+   },
+   "t2_correct": 239
+  }
+ ],
+ "cd": null,
+ "cd_passes_h2": null,
+ "disclosures": [
+  "The B0 probe is fit on the S2 fitting set while the trained arms see every training cell; a probe fit on fewer cells is, if anything, weaker, which favors the arm in delta_p (protocol line 90).",
+  "T3 is scored on its 1,728 items after the 17 pinned unavailable images; no image is substituted.",
+  "An arm reaches family F when futility did not stop it and a configuration was chosen on D_a."
+ ],
+ "family": {
+  "alpha": 0.05,
+  "level": 0.025,
+  "m": 2,
+  "members": [
+   "B4a",
+   "B4b"
+  ],
+  "stopped_by_futility": []
+ },
+ "generalization_claim": false,
+ "guards": {
+  "B4a": {
+   "arm": "B4a",
+   "flickr_arm": {
+    "n_captions": 5000,
+    "n_hits": 3428,
+    "n_images": 1000,
+    "r1": 68.56,
+    "revision": "c4a4cdc67b77fce148b45484a067957bf75ec4c3"
+   },
+   "flickr_b0": {
+    "n_captions": 5000,
+    "n_hits": 3958,
+    "n_images": 1000,
+    "r1": 79.16,
+    "revision": "c4a4cdc67b77fce148b45484a067957bf75ec4c3"
+   },
+   "flickr_drop": 10.599999999999994,
+   "flickr_holds": false,
+   "flickr_max_drop": 2.0,
+   "holds": false,
+   "imagenet_arm": {
+    "n_correct": 36419,
+    "n_images": 50000,
+    "revision": "49e2ee26f3810fb5a7536bbf732a7b07389a47b5",
+    "template_rule": "openai-80",
+    "top1": 72.838
+   },
+   "imagenet_b0": {
+    "n_correct": 39244,
+    "n_images": 50000,
+    "revision": "49e2ee26f3810fb5a7536bbf732a7b07389a47b5",
+    "template_rule": "openai-80",
+    "top1": 78.488
+   },
+   "imagenet_drop": 5.650000000000006,
+   "imagenet_holds": false,
+   "imagenet_max_drop": 1.0
+  },
+  "B4b": {
+   "arm": "B4b",
+   "flickr_arm": {
+    "n_captions": 5000,
+    "n_hits": 3572,
+    "n_images": 1000,
+    "r1": 71.44,
+    "revision": "c4a4cdc67b77fce148b45484a067957bf75ec4c3"
+   },
+   "flickr_b0": {
+    "n_captions": 5000,
+    "n_hits": 3958,
+    "n_images": 1000,
+    "r1": 79.16,
+    "revision": "c4a4cdc67b77fce148b45484a067957bf75ec4c3"
+   },
+   "flickr_drop": 7.719999999999999,
+   "flickr_holds": false,
+   "flickr_max_drop": 2.0,
+   "holds": false,
+   "imagenet_arm": {
+    "n_correct": 37770,
+    "n_images": 50000,
+    "revision": "49e2ee26f3810fb5a7536bbf732a7b07389a47b5",
+    "template_rule": "openai-80",
+    "top1": 75.54
+   },
+   "imagenet_b0": {
+    "n_correct": 39244,
+    "n_images": 50000,
+    "revision": "49e2ee26f3810fb5a7536bbf732a7b07389a47b5",
+    "template_rule": "openai-80",
+    "top1": 78.488
+   },
+   "imagenet_drop": 2.9479999999999933,
+   "imagenet_holds": false,
+   "imagenet_max_drop": 1.0
+  }
+ },
+ "inputs": {
+  "b0": {
+   "base": "siglip2-b16-webli",
+   "checkpoint_pin": "siglip2-b16-webli:d92ff93f18d1b1502e32c911c844119c95b2196dbd42e78ee3ecc9a4d85676e4",
+   "preprocess": "open-clip-torch 4.2.2; phase4_registry.decode_rgb; model preprocess",
+   "step_a": "2e9e8d96bb1e9a09d447e5cf666c0bcd9a925e2c2be80d717b6dc8072044d310"
+  },
+  "family": {
+   "alpha": 0.05,
+   "level": 0.025,
+   "m": 2,
+   "members": [
+    "B4a",
+    "B4b"
+   ],
+   "stopped_by_futility": []
+  },
+  "lora": {
+   "B4a": {
+    "path": "lora/B4a.pt",
+    "sha256": "c6260bf54e7d970b3a6c9db557e14eeee1342500ce95fb841da94fd3f0b1a78e"
+   },
+   "B4b": {
+    "path": "lora/B4b.pt",
+    "sha256": "d26cadc972774b12d7e5317cdb17d2b0363df9174cb23b6e247ae72818e3e13b"
+   }
+  },
+  "replicates": 10000
+ },
+ "kill_rule": {
+  "fired": false,
+  "firing": [],
+  "items": 491,
+  "threshold": 394
+ },
+ "kill_rule_sentence": null,
+ "paiss": null,
+ "parity_labels": {
+  "at_or_above_c_star": [],
+  "c_star": "siglip2-so400m-384",
+  "c_star_t2": 378,
+  "failed": [],
+  "label": "measured under a load that failed parity"
+ },
+ "parity_sentences": [],
+ "passing": [],
+ "replicates": 10000,
+ "secondary": {
+  "B0": {
+   "count_mrr_t1": 0.41243695525912866,
+   "partial_wc_t1": 0.28476606204912464,
+   "transfer_categories": [
+    "building",
+    "flower",
+    "shoe",
+    "tree",
+    "window"
+   ],
+   "transfer_t3": {
+    "unweighted": 0.08488302915603481,
+    "weighted": 0.08805080045019756
+   },
+   "unweighted_t1": 0.3447534913363861,
+   "unweighted_t3": 0.1428599478368581
+  },
+  "B4a": {
+   "count_mrr_t1": 0.4281873013238047,
+   "partial_wc_t1": 0.46433004089230717,
+   "transfer_categories": [
+    "building",
+    "flower",
+    "shoe",
+    "tree",
+    "window"
+   ],
+   "transfer_t3": {
+    "unweighted": 0.17392325630403646,
+    "weighted": 0.15242410634699202
+   },
+   "unweighted_t1": 0.5017533343422115,
+   "unweighted_t3": 0.2451277352357602
+  },
+  "B4b": {
+   "count_mrr_t1": 0.43372515224695296,
+   "partial_wc_t1": 0.5383127149492205,
+   "transfer_categories": [
+    "building",
+    "flower",
+    "shoe",
+    "tree",
+    "window"
+   ],
+   "transfer_t3": {
+    "unweighted": 0.2975604585724396,
+    "weighted": 0.25684962749435447
+   },
+   "unweighted_t1": 0.5699383096056592,
+   "unweighted_t3": 0.3851865973109834
+  }
+ },
+ "selected": null,
+ "t2_items": 491,
+ "t3_excluded": [
+  "1252115f208b37f8e9aeb1ecc3399c40882c68d6c2b552b2623b60408cacbb0a",
+  "1a80153a3361f254897cbefd0cf5454a0188ce523f3bad0093ae4c02dcf4dd0b",
+  "1eb54a58310c87ba0d478f4453f5ed4fd9f3a18a8b827c835b85554872d86782",
+  "28a87ff2724342d4bd1deb48a832fad23c65f548c0340ddcdc341f9ac91dd8ce",
+  "28f857b2dc6ff16cc212161097e598c6d1eb76189add46f3ac9fb2ee5e06e476",
+  "44ad961f07cc7005d83834c7bcd3b2d45d93a224b7a86098a13d0c037d2e71ea",
+  "45952814b2a572b97d411ba1b4333ecbdfb3c5145c0560bb5840b4cdb27d67c0",
+  "5c61f8d734257e52b0834987c79bfde7d62afa07785d9a833bcca8146ee42ad7",
+  "7c3f3ac1c1ce7996083ecf5a4ac871b5c93d0e803edd081613f29ea23d914a9b",
+  "7cdaebb84e7c0bcbc6d6bed27c6d6f0c4510ab8bbceef41cbab09236ed45aa71",
+  "88f510eca499703a772cd3ae440d77279f0149c6140324c92cc3a2e8ee90305e",
+  "9030e968039d0a86d205821d65bfd185ae7b85df04d30c7e01f80d5320256bfc",
+  "913d2eeef2cd04a59a6f6bbae9c2e183f2d3d69de9d47dca99e77da158df743a",
+  "9b9a9fa56f3bf2588bb1bc03b5c44d4b97f167b0d2dbdddcc65dfe018c121c0d",
+  "c4c443b7447d17a1accbd3fb384051d6da81ddec7c967ae716c6c7f8188cb8ac",
+  "e066e22fcf469a48a39e146f3ec47c8a00a6d0c30f12b8fb5e9307d95f23c219",
+  "e4435fa6d103adb41deda15c2fdd138cf9a7ca261724625ad9c223916aeb7673"
+ ],
+ "tier": "C",
+ "tier_a_min_t2": 394,
+ "tier_reasons": [
+  "no arm passes"
+ ]
+}

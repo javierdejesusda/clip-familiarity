@@ -1,0 +1,10 @@
+{
+ "alpha": 0.05,
+ "level": 0.025,
+ "m": 2,
+ "members": [
+  "B4a",
+  "B4b"
+ ],
+ "stopped_by_futility": []
+}

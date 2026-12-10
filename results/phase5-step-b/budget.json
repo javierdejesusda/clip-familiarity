@@ -1,0 +1,50 @@
+{
+ "cap_hours": 20.498,
+ "runs": [
+  {
+   "cap_hours": 20.498,
+   "hours": 0.2673203643263888,
+   "projected_hours": 1.0,
+   "stage": "replay"
+  },
+  {
+   "cap_hours": 20.498,
+   "hours": 0.116949711455,
+   "projected_hours": 0.25,
+   "stage": "smoke"
+  },
+  {
+   "cap_hours": 20.498,
+   "hours": 0.09584988010888891,
+   "projected_hours": 0.04117581436646,
+   "stage": "b0"
+  },
+  {
+   "cap_hours": 20.498,
+   "hours": 15.865623126345556,
+   "projected_hours": 16.0,
+   "stage": "train"
+  },
+  {
+   "cap_hours": 20.498,
+   "hours": 0.6001111048894462,
+   "projected_hours": 2.024103835755555,
+   "stage": "eval"
+  },
+  {
+   "cap_hours": 20.498,
+   "hours": 8.925658342680738e-07,
+   "projected_hours": 0.0,
+   "stage": "cd-dm"
+  }
+ ],
+ "spent_hours": 16.945855079691114,
+ "stages": {
+  "b0": 0.09584988010888891,
+  "cd-dm": 8.925658342680738e-07,
+  "eval": 0.6001111048894462,
+  "replay": 0.2673203643263888,
+  "smoke": 0.116949711455,
+  "train": 15.865623126345556
+ }
+}

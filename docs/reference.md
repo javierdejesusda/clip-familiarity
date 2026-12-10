@@ -911,6 +911,161 @@ training runtime:
 uv run python -m pytest -q -p no:cacheprovider -m slow tests/test_phase5_train.py::test_gradient_caching_runs_under_bf16_on_cuda
 ```
 
+## Phase 5 step B results
+
+Phase 5 step B is in `results/phase5-step-b/`: `replay.json`, `smoke.json`,
+`b0.json`, the training records `B4a.json` and `B4b.json`, `family.json`,
+the guard records `B0-guards.json`, `B4a-guards.json` and `B4b-guards.json`,
+the endpoint records `B4a-endpoints.json` and `B4b-endpoints.json`,
+`decision.json`, `cd-dm.json` and `budget.json`. Every file was written in
+one Colab L4 session from a clean Linux checkout of `82ca81e` at seed 0 on
+`cuda`, base `siglip2-b16-webli`. The chosen LoRA files are not committed;
+`decision.json` (`inputs.lora`) gives their SHA-256.
+
+The outcome is Tier C. Family F holds both arms; both fail H1 (each gets
+fewer T2 items right than the frozen base) and both break both guards, so
+no arm passes, no arm is selected, and CD and DM did not run.
+
+Disclosures:
+
+- T3 is scored on 1,728 of its 1,746 items, as in step A. The 17 images in
+  `phase5_run.T3_UNAVAILABLE_IMAGES` are listed in `decision.json`
+  (`t3_excluded`); no image is substituted.
+- The first preparation run on the runtime stopped (exit status 2) because
+  one more T3 image (`0ebdd592...`, 25,626 bytes) failed to fetch there; its
+  URL also answered HTTP 429 elsewhere. The same URL, fetched later from
+  another machine, returned bytes whose sha256 and size equal the manifest
+  entry, so the image is the same. It was placed on the runtime and the job
+  resumed in place; no exclusion was added.
+- Session placement (protocol line 13): step A ran the closures on the COCO
+  side only. The replay E closure, the replay D closure and the cut at
+  200,000 ran in this session, with the same rules and order. The session's
+  split stage rebuilt the dev split and reproduced `split.json` (116,295
+  pool images, 2,349 dev items, 111,947 training cells, 19,569 fitting
+  cells).
+- The B0 probe is fit on the S2 fitting set while the arms see every
+  training cell (protocol line 90); a probe fit on fewer cells is, if
+  anything, weaker, which favors the arm in delta_p. No H2 or H3 test was
+  run here, so the note touches no result.
+- An arm reaches family F when futility did not stop it and a configuration
+  was chosen on D_a.
+- On T2 the context length of 64 tokens truncates 99 of the 4,419 candidate
+  captions, across 11 items, for B0 and both arms, as in step A; each
+  record also gives the top-1 on the untruncated items.
+
+Replay (`replay.json`). The stream read 40 shards of `pixparse/cc3m-wds` at
+`46f3d69f` (`cc3m-train-0000` to `cc3m-train-0039`) in key order and
+scanned 201,184 samples. The E closure (difference hash, maximum distance
+4) removed 1,173: 897 matching ImageNet-1k val, 244 matching T2, 14
+matching the fresh COCO images, 11 matching T3 and 7 matching Flickr30k 1k.
+The D closure against the 2,349 dev references removed 11. No image failed
+to decode. The cut kept 200,000. The same stage saved the 65,964 COCO
+training images the counting sampler can draw.
+
+Smoke (`smoke.json`). The slow bf16 CUDA trainer test passed. Each arm
+trained for its 150-second half of the 5-minute run; steps per
+configuration are floor(h x r), with h a quarter of the arm's 8 hours less
+the configuration's 10 D_a evaluations:
+
+| Arm | Adapters (parameters) | Steps timed | r (steps per hour) | One D_a evaluation | Steps per configuration |
+| --- | --- | --- | --- | --- | --- |
+| B4a | 48 on 12 vision blocks (2,654,208) | 84 in 151.7 s | 1,993 | 7.0 s | 3,947 |
+| B4b | 96 on 12 vision and 12 text blocks (5,308,416) | 59 in 151.2 s | 1,405 | 7.0 s | 2,782 |
+
+B0 (`b0.json`). The frozen base gets 287 of 491 T2 items right (58.5%,
+Wilson 95% interval 54.0% to 62.7%), the same count as its step-A record.
+Readout s gives a weighted `rho_wc` of 0.3615 on D_a, 0.3520 on D_b, 0.3168
+on T1 and 0.1574 on T3. The B0 probe (H_lin, alpha 1.0) gives 0.3994 on
+D_a, which is the futility comparator, 0.3979 on D_b, 0.3786 on T1 and
+0.2224 on T3.
+
+Training (`B4a.json`, `B4b.json`). Best D_a `rho_wc` (readout s) and its
+step for each configuration of the grid; the chosen configuration is the
+highest:
+
+| Configuration | B4a best D_a | B4a step | B4b best D_a | B4b step |
+| --- | --- | --- | --- | --- |
+| 0: lr 1e-4, lambda_ord 0 | 0.4674 | 790 | 0.5483 | 1,948 |
+| 1: lr 3e-4, lambda_ord 0 | **0.5105** (chosen) | 1,974 | 0.5747 | 1,391 |
+| 2: lr 1e-4, lambda_ord 0.5 | 0.4842 | 1,974 | 0.5564 | 1,391 |
+| 3: lr 3e-4, lambda_ord 0.5 | 0.5053 | 2,369 | **0.5835** (chosen) | 1,670 |
+
+Every configuration's best D_a is above the comparator (0.3994), so
+futility stopped neither arm.
+
+- **Family F: {B4a, B4b}**, m = 2, recorded in `family.json` before any
+  test was read; each arm's tests run at level alpha/m = 0.025.
+- **H1 fails for both arms.** Exact McNemar on T2, arm versus B0:
+
+  | Arm | Arm correct | B0 correct | Arm only | B0 only | Two-sided p |
+  | --- | --- | --- | --- | --- | --- |
+  | B4a | 230 | 287 | 37 | 94 | 6.7e-7 |
+  | B4b | 239 | 287 | 52 | 100 | 1.2e-4 |
+
+  Both p-values are below 0.025, but the difference favors B0, and H1
+  needs a gain above 0.
+- **H2, H3 and H4 were not run.** Within an arm the sequence stops at its
+  first failure (protocol line 103); `decision.json` lists them under
+  `not_run` for both arms.
+- **Both guards fail for both arms** (point estimates, arm versus B0):
+
+  | Model | ImageNet-1k top-1 | Drop (limit 1.0) | Flickr30k R@1 | Drop (limit 2.0) |
+  | --- | --- | --- | --- | --- |
+  | B0 | 78.488 (39,244 of 50,000) | | 79.16 (3,958 of 5,000) | |
+  | B4a | 72.838 (36,419) | 5.650 | 68.56 (3,428) | 10.60 |
+  | B4b | 75.540 (37,770) | 2.948 | 71.44 (3,572) | 7.72 |
+
+- **Selection: none.** An arm passes only when H1 and H2 pass and both
+  guards hold (protocol line 113); `passing` is empty and `selected` is
+  null.
+- **CD and DM: not run.** They run only when an arm passes (protocol line
+  94), so their hours stay unspent; `cd-dm.json` records `ran: false` with
+  that reason. There is no CD minus DM difference, and no generalization
+  claim.
+- **Tier C** (`tier_reasons`: "no arm passes"). The protocol's Tier C
+  reads: "no arm passes, or m = 0. Paper = diagnosis plus benchmark plus
+  the step-A, S2 and step-B analysis." The reference table is built only
+  for Tier A or B (protocol line 120), so it is not built. The step-A kill
+  rule stays not fired (threshold 394 of 491).
+
+Secondary metrics (no decision role). The weighted `rho_wc` rows are point
+estimates only; no H2 or H3 test was run on them:
+
+| Metric | B0 | B4a | B4b |
+| --- | --- | --- | --- |
+| Readout s weighted `rho_wc`, D_b | 0.3520 | 0.4602 | 0.5581 |
+| Readout s weighted `rho_wc`, T1 | 0.3168 | 0.4911 | 0.5660 |
+| Readout s weighted `rho_wc`, T3 | 0.1574 | 0.2356 | 0.3563 |
+| Unweighted `rho_wc`, T1 | 0.3448 | 0.5018 | 0.5699 |
+| Unweighted `rho_wc`, T3 | 0.1429 | 0.2451 | 0.3852 |
+| `partial_wc`, T1 | 0.2848 | 0.4643 | 0.5383 |
+| Count-aware retrieval MRR, T1 | 0.4124 | 0.4282 | 0.4337 |
+| T3 transfer subset, weighted | 0.0881 | 0.1524 | 0.2568 |
+| T3 transfer subset, unweighted | 0.0849 | 0.1739 | 0.2976 |
+
+The T3 transfer subset covers building, flower, shoe, tree and window.
+
+Compute (`budget.json`). The runner's cap was 20.498 L4 hours: the owner's
+22 less the 1.002 setup hours already elapsed and a 0.5-hour margin.
+
+| Stage | Hours | Projected |
+| --- | --- | --- |
+| replay | 0.27 | 1.00 |
+| smoke | 0.12 | 0.25 |
+| b0 | 0.10 | 0.04 |
+| train | 15.87 | 16.00 |
+| eval | 0.60 | 2.02 |
+| cd-dm | 0.00 | 0.00 |
+| Total | 16.95 | |
+
+The session was created at 09:35 UTC on 2026-12-09; the job ended at 03:33
+UTC on 2026-12-10 and the runtime was stopped at 03:45, about 18.2 L4
+hours of wall time with setup and preparation. It used 48.36 units (163.38
+before, 115.02 after), within the owner's budget of 22 L4 hours and about
+60 units. With the 15.4 L4 hours and 41.4 units of the earlier Phase 5
+sessions, Phase 5 has used about 33.6 of the 45-hour hard cap and about
+89.8 units.
+
 ## Storage and time
 
 The full input set is about 11 GB: 0.4 MB of count and class-list files, 6.1 GB
