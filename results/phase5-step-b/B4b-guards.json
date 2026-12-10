@@ -1,0 +1,28 @@
+{
+ "flickr": {
+  "n_captions": 5000,
+  "n_hits": 3572,
+  "n_images": 1000,
+  "r1": 71.44,
+  "revision": "c4a4cdc67b77fce148b45484a067957bf75ec4c3"
+ },
+ "imagenet": {
+  "n_correct": 37770,
+  "n_images": 50000,
+  "revision": "49e2ee26f3810fb5a7536bbf732a7b07389a47b5",
+  "template_rule": "openai-80",
+  "top1": 75.54
+ },
+ "inputs": {
+  "b0": {
+   "base": "siglip2-b16-webli",
+   "checkpoint_pin": "siglip2-b16-webli:d92ff93f18d1b1502e32c911c844119c95b2196dbd42e78ee3ecc9a4d85676e4",
+   "preprocess": "open-clip-torch 4.2.2; phase4_registry.decode_rgb; model preprocess",
+   "step_a": "2e9e8d96bb1e9a09d447e5cf666c0bcd9a925e2c2be80d717b6dc8072044d310"
+  },
+  "lora": {
+   "path": "lora/B4b.pt",
+   "sha256": "d26cadc972774b12d7e5317cdb17d2b0363df9174cb23b6e247ae72818e3e13b"
+  }
+ }
+}

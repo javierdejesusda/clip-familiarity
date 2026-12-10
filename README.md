@@ -21,6 +21,7 @@ approximate number axis: does a direction built only from captions such as
 | Phase 3 | Does the axis rank counts on two new real-image benchmarks across 18 checkpoints, and does a calibration that reads no test-set statistic turn it into better counting? | kill | `results/phase3/` |
 | Phase 4 | Does the frozen caption direction order counts of two or more on two fresh, count-balanced benchmarks across the same 18 checkpoints, and where does "one" fall? | kill (transfer `not_replicated`, one versus many `partial`) | `results/phase4/` |
 | Phase 5 step A | Across 26 public dual encoders, does any reach the published CountBench figure, which base should step B adapt, and does a frozen token readout beat the linear ones by enough to justify the token arms? | kill rule not fired; base `siglip2-b16-webli`; S2 not passed | `results/phase5-step-a/`, `results/phase5-s2/` |
+| Phase 5 step B | Does LoRA training of the base on counting cells, vision only (B4a) or vision and text (B4b), beat the frozen base on CountBench and rank counts better while keeping ImageNet-1k and Flickr30k performance? | Tier C (no arm passes: H1 and both guards fail for both arms) | `results/phase5-step-b/` |
 
 What the numbers support:
 
@@ -100,6 +101,18 @@ What the numbers support:
   items (17 unavailable images, disclosed).
   [docs/reference.md](docs/reference.md#phase-5-step-a-results) gives every
   number and the deviations.
+- **Phase 5 step B (pre-registered).** Futility stopped neither LoRA arm,
+  so family F is {B4a, B4b} at level 0.025. Both fail H1: on T2, B4a gets
+  230 and B4b 239 of 491 items right against the frozen base's 287 (exact
+  McNemar p 6.7e-7 and 1.2e-4, in the base's favor), so H2 to H4 are not
+  run. Both also break both guards: ImageNet-1k top-1 drops 5.65 and 2.95
+  points (limit 1.0) and Flickr30k R@1 drops 10.60 and 7.72 points (limit
+  2.0). No arm passes, none is selected, CD and DM do not run, and the
+  claim tier is C. As secondary point estimates, readout s ranks D_b
+  counts at weighted `rho_wc` 0.460 (B4a) and 0.558 (B4b) against 0.352
+  for the base. The session used about 18.2 L4 hours and 48.4 units.
+  [docs/reference.md](docs/reference.md#phase-5-step-b-results) gives every
+  number and the disclosures.
 
 Every result before Phase 3 uses one stimulus seed, null bands of 100
 samples and a single real-image benchmark. The diagnostics in

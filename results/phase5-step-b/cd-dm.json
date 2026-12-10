@@ -1,0 +1,35 @@
+{
+ "inputs": {
+  "decision": {
+   "b0": {
+    "base": "siglip2-b16-webli",
+    "checkpoint_pin": "siglip2-b16-webli:d92ff93f18d1b1502e32c911c844119c95b2196dbd42e78ee3ecc9a4d85676e4",
+    "preprocess": "open-clip-torch 4.2.2; phase4_registry.decode_rgb; model preprocess",
+    "step_a": "2e9e8d96bb1e9a09d447e5cf666c0bcd9a925e2c2be80d717b6dc8072044d310"
+   },
+   "family": {
+    "alpha": 0.05,
+    "level": 0.025,
+    "m": 2,
+    "members": [
+     "B4a",
+     "B4b"
+    ],
+    "stopped_by_futility": []
+   },
+   "lora": {
+    "B4a": {
+     "path": "lora/B4a.pt",
+     "sha256": "c6260bf54e7d970b3a6c9db557e14eeee1342500ce95fb841da94fd3f0b1a78e"
+    },
+    "B4b": {
+     "path": "lora/B4b.pt",
+     "sha256": "d26cadc972774b12d7e5317cdb17d2b0363df9174cb23b6e247ae72818e3e13b"
+    }
+   },
+   "replicates": 10000
+  }
+ },
+ "ran": false,
+ "reason": "no arm passes (tier C): CD and DM run only when an arm passes, so their hours stay unspent (protocol line 94)"
+}
