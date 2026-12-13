@@ -20,6 +20,9 @@ def test_candidates_are_five_pinned_apache_dual_encoders() -> None:
         "siglip2-so400m-naflex",
         "fg-clip2-so400m",
     ]
+    assert reg6.BY_NAME["siglip2-so400m-naflex"].revision == (
+        "cc24074f717b612951c2dead130904ab9b65a81e"
+    )
     for entry in reg6.CANDIDATES:
         assert entry.license_id == "apache-2.0"
         assert len(entry.revision) == 40
@@ -110,13 +113,16 @@ class _FakeHfModel(torch.nn.Module):
         return out
 
     def get_text_features(self, **inputs: Any) -> torch.Tensor:
+        wt = "short"
         if self.fgclip:
-            self.walk_types.append(str(inputs.pop("walk_type")))
+            wt = str(inputs.pop("walk_type"))
+            self.walk_types.append(wt)
         ids = inputs["input_ids"]
         batch = ids.shape[0]
         out = torch.zeros((batch, 4), dtype=torch.float32)
         out[:, 0] = ids[:, 0].to(torch.float32)
         out[:, 2] = 1.0
+        out[:, 3] = 1.0 if wt == "long" else 0.0
         return out
 
 
@@ -171,9 +177,14 @@ def test_fgclip2_encoder_selects_short_or_long_walk_type() -> None:
     assert tok.calls[-1][1] == 64
 
     long_caption = " ".join(["word"] * 70)
-    _ = enc.embed_texts([long_caption, "short one"])
-    assert model.walk_types == ["short", "long"]
-    assert tok.calls[-1][1] == 196
+    solo_short = enc.embed_texts(["short one"])
+    mixed = enc.embed_texts([long_caption, "short one"])
+    assert mixed.shape == (2, 4)
+    # Mixed batch routes each item to its own walk_type and keeps order.
+    assert np.allclose(mixed[1], solo_short[0])
+    assert mixed[0, 0] == pytest.approx(float(len(long_caption)))
+    assert model.walk_types[-2:] in (["short", "long"], ["long", "short"])
+    assert {call[1] for call in tok.calls[-2:]} == {64, 196}
 
 
 def test_hf_token_counts_includes_special_tokens() -> None:

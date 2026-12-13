@@ -153,3 +153,14 @@ def test_summarize_audit_skips_failed_parity_base(
     )
     assert summary["recommended_base"] == "siglip2-so400m-384"
     assert summary["c_star_frozen"]["name"] == "siglip2-so400m-512"
+
+
+def test_phase4_reader_uses_image_store_layout(tmp_path: pathlib.Path) -> None:
+    (tmp_path / "coco").mkdir(parents=True)
+    (tmp_path / "pixmo").mkdir(parents=True)
+    (tmp_path / "coco" / "12345").write_bytes(b"coco-bytes")
+    (tmp_path / "pixmo" / "abcdef").write_bytes(b"pixmo-bytes")
+    read_coco = audit._phase4_reader(tmp_path, "coco-fresh")
+    read_pixmo = audit._phase4_reader(tmp_path, "pixmo-points")
+    assert read_coco("12345") == b"coco-bytes"
+    assert read_pixmo("abcdef") == b"pixmo-bytes"

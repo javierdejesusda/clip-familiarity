@@ -151,6 +151,62 @@ def test_build_t4_manifest_e_closure_balances_and_dedups() -> None:
     assert [i.key for i in manifest.items] == [i.key for i in manifest2.items]
 
 
+def test_build_t4_manifest_deduplicates_near_duplicate_selected_images() -> (
+    None
+):
+    # Two distinct byte payloads with identical pixel content (different JPEG
+    # quality -> identical dhash, different sha256) must not both be selected.
+    rng = np.random.default_rng(77)
+    arr = rng.integers(0, 256, size=(32, 32, 3), dtype=np.uint8)
+    buf_hi, buf_lo = io.BytesIO(), io.BytesIO()
+    Image.fromarray(arr, mode="RGB").save(buf_hi, format="JPEG", quality=95)
+    Image.fromarray(arr, mode="RGB").save(buf_lo, format="JPEG", quality=70)
+    dup_a, dup_b = buf_hi.getvalue(), buf_lo.getvalue()
+    assert dup_a != dup_b
+    rows: list[t4.RawTallyRow] = [
+        t4.RawTallyRow(
+            shard=0,
+            row_index=0,
+            image_bytes=dup_a,
+            questions=(
+                t4.RawQa(
+                    "How many cars are there?", 2, "imported_genome", True
+                ),
+            ),
+        ),
+        t4.RawTallyRow(
+            shard=0,
+            row_index=1,
+            image_bytes=dup_b,
+            questions=(
+                t4.RawQa(
+                    "How many cars are there?", 3, "imported_genome", True
+                ),
+            ),
+        ),
+    ]
+    # Only counts 4..10 have extra unique images, so count 2 and count 3 must
+    # compete for dup_a/dup_b and fail quota unless near-dup dedup is missing.
+    for idx, count in enumerate(range(4, 11), start=10):
+        rows.append(
+            t4.RawTallyRow(
+                shard=0,
+                row_index=idx,
+                image_bytes=_jpeg(idx),
+                questions=(
+                    t4.RawQa(
+                        "How many dogs are there?",
+                        count,
+                        "imported_genome",
+                        True,
+                    ),
+                ),
+            )
+        )
+    with pytest.raises(ValueError, match="quota"):
+        t4.build_t4_manifest(rows, exclusion_hashes={}, per_count_quota=1)
+
+
 def test_build_t4_manifest_raises_when_quota_unmet() -> None:
     rows = [
         t4.RawTallyRow(

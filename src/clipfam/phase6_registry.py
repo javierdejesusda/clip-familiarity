@@ -132,7 +132,7 @@ CANDIDATES: tuple[Phase6Candidate, ...] = (
         name="siglip2-so400m-naflex",
         protocol_id="google/siglip2-so400m-patch16-naflex",
         repo_id="google/siglip2-so400m-patch16-naflex",
-        revision="cc24074f717b612951c2dead130904ab9b65a18e",
+        revision="cc24074f717b612951c2dead130904ab9b65a81e",
         loader=HF_SIGLIP2_NAFLEX,
         corpus="WebLI",
         license_id="apache-2.0",
@@ -350,6 +350,31 @@ class HfDualEncoder:
             return np.empty((0, 0), dtype=np.float32)
         return np.concatenate(chunks, axis=0)
 
+    def _encode_text_chunk(
+        self,
+        prepared: list[str],
+        *,
+        max_len: int,
+        walk_type: str | None,
+    ) -> npt.NDArray[np.float32]:
+        handle: Any = self._model
+        inputs = self._tokenizer(
+            prepared,
+            padding="max_length",
+            max_length=max_len,
+            truncation=True,
+            return_tensors="pt",
+        )
+        extra: dict[str, Any] = (
+            {"walk_type": walk_type} if walk_type is not None else {}
+        )
+        feats = _extract_tensor(
+            handle.get_text_features(**self._move(dict(inputs)), **extra)
+        )
+        return np.asarray(
+            feats.detach().float().cpu().numpy(), dtype=np.float32
+        )
+
     def embed_texts(self, texts: Sequence[str]) -> npt.NDArray[Any]:
         """Embeds texts verbatim (with configured lowercasing) in batches.
 
@@ -360,37 +385,61 @@ class HfDualEncoder:
             Float32 array of shape (n_texts, embed_dim).
         """
         chunks: list[npt.NDArray[np.float32]] = []
-        handle: Any = self._model
         with torch.no_grad(), self._autocast():
             for batch in itertools.batched(texts, self._text_batch):
                 prepared = [
                     text.lower() if self._lowercase else text for text in batch
                 ]
-                extra: dict[str, Any] = {}
-                max_len = self._context_length
-                if self._fgclip_long_threshold is not None:
-                    counts = hf_token_counts(
-                        self._tokenizer, prepared, lowercase=False
+                if self._fgclip_long_threshold is None:
+                    chunks.append(
+                        self._encode_text_chunk(
+                            prepared,
+                            max_len=self._context_length,
+                            walk_type=None,
+                        )
                     )
-                    threshold = self._fgclip_long_threshold
-                    if int(counts.max(initial=0)) <= threshold:
-                        max_len = threshold
-                        extra["walk_type"] = "short"
-                    else:
-                        extra["walk_type"] = "long"
-                inputs = self._tokenizer(
-                    prepared,
-                    padding="max_length",
-                    max_length=max_len,
-                    truncation=True,
-                    return_tensors="pt",
+                    continue
+                counts = hf_token_counts(
+                    self._tokenizer, prepared, lowercase=False
                 )
-                feats = _extract_tensor(
-                    handle.get_text_features(
-                        **self._move(dict(inputs)), **extra
+                threshold = self._fgclip_long_threshold
+                short_idx = [
+                    i for i, c in enumerate(counts) if int(c) <= threshold
+                ]
+                long_idx = [
+                    i for i, c in enumerate(counts) if int(c) > threshold
+                ]
+                if not long_idx:
+                    chunks.append(
+                        self._encode_text_chunk(
+                            prepared, max_len=threshold, walk_type="short"
+                        )
                     )
-                )
-                chunks.append(feats.detach().float().cpu().numpy())
+                elif not short_idx:
+                    chunks.append(
+                        self._encode_text_chunk(
+                            prepared,
+                            max_len=self._context_length,
+                            walk_type="long",
+                        )
+                    )
+                else:
+                    short_out = self._encode_text_chunk(
+                        [prepared[i] for i in short_idx],
+                        max_len=threshold,
+                        walk_type="short",
+                    )
+                    long_out = self._encode_text_chunk(
+                        [prepared[i] for i in long_idx],
+                        max_len=self._context_length,
+                        walk_type="long",
+                    )
+                    merged = np.empty(
+                        (len(prepared), short_out.shape[1]), dtype=np.float32
+                    )
+                    merged[short_idx] = short_out
+                    merged[long_idx] = long_out
+                    chunks.append(merged)
         if not chunks:
             return np.empty((0, 0), dtype=np.float32)
         return np.concatenate(chunks, axis=0)

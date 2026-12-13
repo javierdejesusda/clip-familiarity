@@ -86,6 +86,7 @@ def _exclusion_hashes(
 def run_build_t4(
     *,
     audit_dir: pathlib.Path = AUDIT_DIR,
+    cache_dir: pathlib.Path = CACHE_DIR,
     t4_images_dir: pathlib.Path = T4_IMAGES_DIR,
     phase5_cache_dir: pathlib.Path = pathlib.Path("cache/phase5"),
     manifests_dir: pathlib.Path = phase5_data.MANIFESTS_DIR,
@@ -138,7 +139,7 @@ def run_build_t4(
             it.image_sha256: f"{it.dhash:016x}" for it in manifest.items
         },
     }
-    _write_json(CACHE_DIR / "dhash-t4.json", dhash_record)
+    _write_json(cache_dir / "dhash-t4.json", dhash_record)
     return manifest
 
 
@@ -190,13 +191,8 @@ def _t2_record_for_loaded(
 
 
 def _phase4_reader(data_dir: pathlib.Path, set_name: str) -> Any:
-    def read(image_id: str) -> bytes:
-        path = data_dir / set_name / f"{image_id}.jpg"
-        if not path.is_file():
-            path = data_dir / set_name / f"{image_id}.bin"
-        return path.read_bytes()
-
-    return read
+    store = phase4_run.ImageStore(data_dir)
+    return lambda image_id: store.read(set_name, image_id)
 
 
 def run_audit(

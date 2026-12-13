@@ -24,6 +24,7 @@ import pyarrow.parquet as pq
 
 from clipfam import captions
 from clipfam import countbench
+from clipfam import near_index
 from clipfam import phase4_pipeline as pipe
 from clipfam import phase4_registry as p4
 from clipfam import phase5_run
@@ -36,8 +37,8 @@ TALLYQA_TEST_SHARDS = tuple(
     f"data/test-{index:05d}-of-00019.parquet" for index in range(19)
 )
 T4_SET = "T4"
-DEFAULT_DATA_SOURCES = ("imported_genome",)
-DEFAULT_PER_COUNT_QUOTA = 100
+DEFAULT_DATA_SOURCES = ("imported_genome", "amt")
+DEFAULT_PER_COUNT_QUOTA = 50
 
 _HOW_MANY = re.compile(r"^how many\s+(.+)$", re.IGNORECASE)
 _ARE_THERE = re.compile(r"^(.+?)\s+are there(\s+.+)?$", re.IGNORECASE)
@@ -186,9 +187,13 @@ def question_to_caption(question: str, count: int) -> str | None:
     return caption
 
 
-def _is_excluded(dhash: int, reference_hashes: Sequence[int]) -> bool:
-    limit = p4.DHASH_MAX_DISTANCE
-    return any((dhash ^ ref).bit_count() <= limit for ref in reference_hashes)
+def _build_near_index(
+    exclusion_hashes: Mapping[str, int],
+) -> near_index.NearIndex[str]:
+    index: near_index.NearIndex[str] = near_index.NearIndex()
+    for label, dhash in exclusion_hashes.items():
+        index.add(dhash, label)
+    return index
 
 
 def _sort_key(image_sha256: str, question: str) -> str:
@@ -223,7 +228,7 @@ def build_t4_manifest(
             some count N in 2..10.
     """
     allowed = frozenset(data_sources)
-    ref_hashes = tuple(set(exclusion_hashes.values()))
+    excl_index = _build_near_index(exclusion_hashes)
     candidates: dict[int, list[tuple[str, T4Item]]] = {
         n: [] for n in countbench.COUNTBENCH_COUNTS
     }
@@ -242,13 +247,12 @@ def build_t4_manifest(
             except p4.DecodeError:
                 excluded_images.add(sha)
                 continue
-            if _is_excluded(dhash, ref_hashes):
+            if excl_index.near(dhash):
                 excluded_images.add(sha)
                 continue
             clean_images[sha] = dhash
-            if save_image is not None:
-                image_payloads[sha] = raw
         dhash = clean_images[sha]
+        added_any = False
         for q_idx, qa in enumerate(row.questions):
             if qa.data_source not in allowed:
                 continue
@@ -269,17 +273,24 @@ def build_t4_manifest(
                 row_index=row.row_index,
             )
             candidates[qa.answer].append((order, item))
+            added_any = True
+        if added_any and save_image is not None and sha not in image_payloads:
+            image_payloads[sha] = raw
 
     selected: list[T4Item] = []
     used_images: set[str] = set()
+    selected_index: near_index.NearIndex[str] = near_index.NearIndex()
     # Allocate rarest counts first (10 down to 2) so each image is used once.
     for count in reversed(countbench.COUNTBENCH_COUNTS):
         bucket = sorted(candidates[count], key=lambda pair: pair[0])
         kept = 0
         for _, item in bucket:
-            if item.image_sha256 in used_images:
+            if item.image_sha256 in used_images or selected_index.near(
+                item.dhash
+            ):
                 continue
             used_images.add(item.image_sha256)
+            selected_index.add(item.dhash, item.image_sha256)
             selected.append(item)
             kept += 1
             if kept == per_count_quota:
