@@ -1,0 +1,9 @@
+{
+ "siglip2-gopt-384": {
+  "n_correct": 42488,
+  "n_images": 50000,
+  "revision": "49e2ee26f3810fb5a7536bbf732a7b07389a47b5",
+  "template_rule": "openai-80",
+  "top1": 84.976
+ }
+}
