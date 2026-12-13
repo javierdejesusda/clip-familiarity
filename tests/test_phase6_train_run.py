@@ -1158,3 +1158,35 @@ def test_autocast_encoder_delegates_cleanly() -> None:
         wrapped.embed_texts(["two dogs"]), enc.embed_texts(["two dogs"])
     )
     assert wrapped.logit_scale() == enc.logit_scale()
+
+
+def test_teacher_cache_multi_chunk_matches_single_chunk(
+    tmp_path: pathlib.Path,
+) -> None:
+    enc = _DeterministicEncoder(perfect=True)
+    samples = [
+        p5_replay.Sample(
+            f"k{i}",
+            _solid_bytes((20 + i * 25, 30, 40)),
+            f"a photo of {i + 2} cats.",
+        )
+        for i in range(5)
+    ]
+    f_one, g_one = run6.build_teacher_replay_cache(
+        enc,
+        samples,
+        tmp_path / "one.pt",
+        checkpoint_pin="pin-v1",
+        chunk_size=100,
+    )
+    f_many, g_many = run6.build_teacher_replay_cache(
+        enc,
+        samples,
+        tmp_path / "many.pt",
+        checkpoint_pin="pin-v1",
+        chunk_size=2,
+    )
+    assert f_many.dtype == torch.float16
+    assert g_many.dtype == torch.float16
+    assert torch.equal(f_many, f_one)
+    assert torch.equal(g_many, g_one)

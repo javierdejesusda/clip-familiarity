@@ -237,3 +237,29 @@ def test_repair_fgclip2_text_buffers_replaces_meta_and_uninitialized() -> None:
     assert float(emb.mask1[20:].sum()) == 0.0
     assert float(emb.mask2[:20].sum()) == 0.0
     assert float(emb.mask2[20:].sum()) == 176.0
+
+
+def test_repair_fgclip2_text_buffers_requires_config_lengths() -> None:
+    class _MissingCfg:
+        pass
+
+    class _FakeTextModel(torch.nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.config = _MissingCfg()
+            self.embeddings = torch.nn.Module()
+
+    class _FakeFgClip(torch.nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.text_model = _FakeTextModel()
+
+    with pytest.raises(ValueError, match="longtext_len"):
+        reg6._repair_fgclip2_text_buffers(_FakeFgClip(), torch.device("cpu"))
+
+
+def test_hf_checkpoint_pin_bumps_fgclip2_loader_fix() -> None:
+    fg = reg6.BY_NAME["fg-clip2-so400m"]
+    nf = reg6.BY_NAME["siglip2-so400m-naflex"]
+    assert reg6.hf_checkpoint_pin(fg) == f"{fg.name}:{fg.revision}:loader-fix-1"
+    assert reg6.hf_checkpoint_pin(nf) == f"{nf.name}:{nf.revision}"

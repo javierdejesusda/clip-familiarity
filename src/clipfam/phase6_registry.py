@@ -467,6 +467,17 @@ def _hf_param_counts(model: nn.Module) -> tuple[int, int, int]:
     return vision, text, total
 
 
+_FGCLIP2_LOADER_FIXES = 1
+
+
+def hf_checkpoint_pin(entry: Phase6Candidate) -> str:
+    """Returns the cache identity pin for a Hugging Face candidate."""
+    base = f"{entry.name}:{entry.revision}"
+    if entry.loader == HF_FGCLIP2:
+        return f"{base}:loader-fix-{_FGCLIP2_LOADER_FIXES}"
+    return base
+
+
 def _repair_fgclip2_text_buffers(
     model: nn.Module, device: torch.device
 ) -> None:
@@ -484,8 +495,14 @@ def _repair_fgclip2_text_buffers(
         raise ValueError(
             "FG-CLIP 2 model is missing text_model.embeddings or config"
         )
-    longtext_len = int(getattr(cfg, "longtext_len", 196))
-    keep_len = int(getattr(cfg, "keep_len", 20))
+    raw_long = getattr(cfg, "longtext_len", None)
+    raw_keep = getattr(cfg, "keep_len", None)
+    if raw_long is None or raw_keep is None:
+        raise ValueError(
+            "FG-CLIP 2 text_model.config is missing longtext_len or keep_len"
+        )
+    longtext_len = int(raw_long)
+    keep_len = int(raw_keep)
     pos = (
         torch.arange(longtext_len, dtype=torch.long, device=device)
         .expand((1, -1))
@@ -560,7 +577,7 @@ def load_candidate(
         fgclip_long_threshold=entry.fgclip_long_threshold,
     )
     tf_ver = importlib.metadata.version("transformers")
-    pin = f"{entry.name}:{entry.revision}"
+    pin = hf_checkpoint_pin(entry)
     preprocess = (
         f"transformers {tf_ver}; {entry.loader}; "
         f"max_num_patches={entry.max_num_patches}"

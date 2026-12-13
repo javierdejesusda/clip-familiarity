@@ -693,6 +693,7 @@ def build_teacher_replay_cache(
     *,
     checkpoint_pin: str,
     batch_size: int = 128,
+    chunk_size: int = 20_000,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Computes or reloads unit-normalized fp16 teacher embeddings `(f_0, g_0)`.
 
@@ -701,13 +702,16 @@ def build_teacher_replay_cache(
         replay_samples: Ordered CC3M replay samples.
         cache_path: Output `.pt` path.
         checkpoint_pin: Unique identifier of the frozen base weights.
-        batch_size: Chunk size for progress logging (actual GPU batching lives
-            inside `towers`).
+        batch_size: Retained for backward compatibility; GPU batching lives
+            inside `towers`.
+        chunk_size: Samples embedded per progress-logged fp16 chunk.
 
     Returns:
         `(f_0, g_0)` float16 CPU tensors of shape `(N, D)`.
     """
     del batch_size
+    if chunk_size < 1:
+        raise ValueError(f"chunk_size must be positive, got {chunk_size}")
     keys_hash = _replay_keys_sha256(replay_samples)
     if cache_path.is_file():
         try:
@@ -728,16 +732,16 @@ def build_teacher_replay_cache(
         len(replay_samples),
         checkpoint_pin,
     )
-    chunk_size = 20_000
     t0 = time.time()
-    im_chunks: list[npt.NDArray[np.float64]] = []
+    f0_chunks: list[torch.Tensor] = []
     for start in range(0, len(replay_samples), chunk_size):
         sub = replay_samples[start : start + chunk_size]
-        im_chunks.append(
-            np.asarray(
-                towers.embed_images(p4.decode_rgb(s.image) for s in sub),
-                dtype=np.float64,
-            )
+        raw_im = np.asarray(
+            towers.embed_images(p4.decode_rgb(s.image) for s in sub),
+            dtype=np.float64,
+        )
+        f0_chunks.append(
+            torch.from_numpy(_arrays.unit_rows(raw_im).astype(np.float16))
         )
         _LOG.info(
             "Teacher image cache: %d/%d (%.1fs)",
@@ -745,17 +749,27 @@ def build_teacher_replay_cache(
             len(replay_samples),
             time.time() - t0,
         )
-    raw_im = (
-        np.concatenate(im_chunks, axis=0)
-        if im_chunks
-        else np.empty((0, 0), dtype=np.float64)
+    f0 = (
+        torch.cat(f0_chunks, dim=0)
+        if f0_chunks
+        else torch.empty((0, 0), dtype=torch.float16)
     )
-    raw_tx = np.asarray(
-        towers.embed_texts([s.caption for s in replay_samples]),
-        dtype=np.float64,
+    del f0_chunks
+    g0_chunks: list[torch.Tensor] = []
+    for start in range(0, len(replay_samples), chunk_size):
+        sub = replay_samples[start : start + chunk_size]
+        raw_tx = np.asarray(
+            towers.embed_texts([s.caption for s in sub]), dtype=np.float64
+        )
+        g0_chunks.append(
+            torch.from_numpy(_arrays.unit_rows(raw_tx).astype(np.float16))
+        )
+    g0 = (
+        torch.cat(g0_chunks, dim=0)
+        if g0_chunks
+        else torch.empty((0, 0), dtype=torch.float16)
     )
-    f0 = torch.from_numpy(_arrays.unit_rows(raw_im).astype(np.float16))
-    g0 = torch.from_numpy(_arrays.unit_rows(raw_tx).astype(np.float16))
+    del g0_chunks
     cache_path.parent.mkdir(parents=True, exist_ok=True)
     tmp = cache_path.with_name(cache_path.name + ".partial")
     torch.save(
@@ -824,7 +838,7 @@ class DevSuiteMetrics:
         )
 
 
-@dataclasses.dataclass(frozen=True)
+@dataclasses.dataclass(frozen=True, eq=False)
 class DevImageEmbeddings:
     """Unit-normalized Dev Suite image embeddings reusable across alpha_text."""
 
@@ -2158,6 +2172,7 @@ def run_teacher_cache(
     record = {
         "base_name": base_name,
         "checkpoint_pin": loaded.checkpoint_pin,
+        "precision": "bf16" if torch_device.type == "cuda" else "fp32",
         "replay_count": len(all_replay),
         "dev_suite": base_dev.as_dict(),
     }
