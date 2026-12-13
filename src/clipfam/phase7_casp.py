@@ -1,0 +1,736 @@
+"""Phase 7B CASP ablation registry, seeded head, std-LoRA, and training loop.
+
+Extends Phase 6B CASP without mutating any Phase 6 module or constant:
+  - Pre-registers all 9 Stage 7B arms (6 controlled leave-one-out ablations on
+    `siglip2-gopt-384`, 2 extra seeds on `siglip2-gopt-384`, and 1 full 1,200-
+    step CASP run on second backbone `siglip2-so400m-384`).
+  - Fixes `JD-S18` by initializing `SpatialDensityHead` under a forked local
+    torch RNG seeded by `seed`.
+  - Fixes `JD-S19` by including `alpha_text = 0.9` in the WiSE-FT sweep grid
+    so tied scalar `(0.9, 0.9)` is directly evaluated.
+  - Supports decoupled `steps` vs `lr_schedule_steps` so 400-step ablations
+    follow `casp-r1`'s exact `total_steps = 1200` cosine LR curve step-for-step.
+  - Implements exact gradient-cached standard LoRA (`std_lora`) with 9-way
+    count cross-entropy and symmetric InfoNCE replay (no `attn_pool`
+    unfreezing, no density head, no composites, no EMD, no distillation).
+"""
+
+from collections.abc import Callable
+from collections.abc import Mapping
+import dataclasses
+import logging
+import pathlib
+import time
+from types import MappingProxyType
+from typing import Any
+
+import torch
+from torch import nn
+from torch.nn import functional
+from torch.nn.utils import parametrize
+
+from clipfam import phase5_registry as p5_reg
+from clipfam import phase5_train as p5_train
+from clipfam import phase6_casp as casp
+from clipfam import phase6_train_run as p6_train
+
+_LOG = logging.getLogger(__name__)
+
+MODE_CASP = "casp"
+MODE_STD_LORA = "std_lora"
+PHASE7_ALPHA_VIS_GRID: tuple[float, ...] = p6_train.DEFAULT_ALPHA_VIS_GRID
+PHASE7_ALPHA_TEXT_GRID: tuple[float, ...] = (0.0, 0.25, 0.5, 0.75, 0.9, 1.0)
+_DEFAULT_SOURCES: Mapping[str, float] = MappingProxyType(
+    {"coco_grounded": 0.35, "natural": 0.45, "composite": 0.20}
+)
+_NO_COMP_SOURCES: Mapping[str, float] = MappingProxyType(
+    {"coco_grounded": 0.4375, "natural": 0.5625, "composite": 0.0}
+)
+
+
+@dataclasses.dataclass(frozen=True)
+class Phase7ArmSpec:
+    """Pre-registered configuration for one Stage 7B training arm."""
+
+    run_name: str
+    base_name: str
+    mode: str = MODE_CASP
+    unfreeze_attn_pool: bool = True
+    steps: int = 400
+    lr_schedule_steps: int = 1200
+    eval_every: int = 200
+    save_every: int = 200
+    per_count: int = 4
+    replay_batch: int = 128
+    micro_count: int = 9
+    micro_replay: int = 32
+    rank: int = casp.DEFAULT_RANK
+    alpha: float = casp.DEFAULT_ALPHA
+    adapt_text: bool = True
+    lr_lora: float = 1e-4
+    lr_pool: float = 3e-5
+    lr_head: float = 3e-4
+    weight_decay: float = 0.01
+    warmup_steps: int = 100
+    grad_clip: float = 1.0
+    lambda_ord: float = 0.5
+    lambda_sp: float = 0.25
+    lambda_emb: float = 2.0
+    lambda_sim: float = 1.0
+    lambda_rep: float = 1.0
+    distill_temp: float = 20.0
+    density_sigma: float = 1.0
+    source_weights: Mapping[str, float] = dataclasses.field(
+        default_factory=lambda: dict(_DEFAULT_SOURCES)
+    )
+    max_ret_drop: float = 1.0
+    alpha_vis_grid: tuple[float, ...] = PHASE7_ALPHA_VIS_GRID
+    alpha_text_grid: tuple[float, ...] = PHASE7_ALPHA_TEXT_GRID
+    seed: int = 0
+    grad_checkpointing: bool = True
+    full_imagenet_50k: bool = False
+
+    def as_dict(self) -> dict[str, Any]:
+        """Returns a JSON-serializable config dict."""
+        raw = dataclasses.asdict(self)
+        raw["source_weights"] = dict(self.source_weights)
+        raw["alpha_vis_grid"] = list(self.alpha_vis_grid)
+        raw["alpha_text_grid"] = list(self.alpha_text_grid)
+        return raw
+
+
+STAGE7B_ARMS: tuple[Phase7ArmSpec, ...] = (
+    Phase7ArmSpec(
+        run_name="p7-abl-std-lora",
+        base_name="siglip2-gopt-384",
+        mode=MODE_STD_LORA,
+        unfreeze_attn_pool=False,
+        lambda_ord=0.0,
+        lambda_sp=0.0,
+        lambda_emb=0.0,
+        lambda_sim=0.0,
+        lambda_rep=1.0,
+        source_weights=dict(_NO_COMP_SOURCES),
+        steps=400,
+        lr_schedule_steps=1200,
+        seed=0,
+    ),
+    Phase7ArmSpec(
+        run_name="p7-abl-no-spatial",
+        base_name="siglip2-gopt-384",
+        lambda_sp=0.0,
+        steps=400,
+        lr_schedule_steps=1200,
+        seed=0,
+    ),
+    Phase7ArmSpec(
+        run_name="p7-abl-no-composites",
+        base_name="siglip2-gopt-384",
+        source_weights=dict(_NO_COMP_SOURCES),
+        steps=400,
+        lr_schedule_steps=1200,
+        seed=0,
+    ),
+    Phase7ArmSpec(
+        run_name="p7-abl-frozen-pool",
+        base_name="siglip2-gopt-384",
+        unfreeze_attn_pool=False,
+        steps=400,
+        lr_schedule_steps=1200,
+        seed=0,
+    ),
+    Phase7ArmSpec(
+        run_name="p7-abl-no-emd",
+        base_name="siglip2-gopt-384",
+        lambda_ord=0.0,
+        steps=400,
+        lr_schedule_steps=1200,
+        seed=0,
+    ),
+    Phase7ArmSpec(
+        run_name="p7-abl-no-distill",
+        base_name="siglip2-gopt-384",
+        lambda_emb=0.0,
+        lambda_sim=0.0,
+        steps=400,
+        lr_schedule_steps=1200,
+        seed=0,
+    ),
+    Phase7ArmSpec(
+        run_name="p7-casp-gopt-seed1",
+        base_name="siglip2-gopt-384",
+        steps=400,
+        lr_schedule_steps=1200,
+        seed=1,
+    ),
+    Phase7ArmSpec(
+        run_name="p7-casp-gopt-seed2",
+        base_name="siglip2-gopt-384",
+        steps=400,
+        lr_schedule_steps=1200,
+        seed=2,
+    ),
+    Phase7ArmSpec(
+        run_name="p7-casp-so400m-seed0",
+        base_name="siglip2-so400m-384",
+        steps=1200,
+        lr_schedule_steps=1200,
+        seed=0,
+        full_imagenet_50k=True,
+    ),
+)
+"""All nine pre-registered Stage 7B runs."""
+
+ARMS_BY_NAME: MappingProxyType[str, Phase7ArmSpec] = MappingProxyType(
+    {arm.run_name: arm for arm in STAGE7B_ARMS}
+)
+
+
+def make_seeded_density_head(
+    width: int, *, seed: int, hidden: int = 256
+) -> casp.SpatialDensityHead:
+    """Initializes `SpatialDensityHead` deterministically without mutating RNG.
+
+    Args:
+        width: Vision patch token dimension.
+        seed: Deterministic CPU RNG seed (resolves `JD-S18`).
+        hidden: Hidden projection dimension.
+
+    Returns:
+        Deterministically initialized `SpatialDensityHead`.
+    """
+    with torch.random.fork_rng(devices=[]):
+        torch.manual_seed(seed)
+        return casp.SpatialDensityHead(width=width, hidden=hidden)
+
+
+def set_attn_pool_trainable(model: nn.Module, trainable: bool) -> None:
+    """Sets `requires_grad` on `visual.trunk.attn_pool`."""
+    model.get_submodule("visual.trunk.attn_pool").requires_grad_(trainable)
+
+
+def std_lora_full_backward(
+    model: nn.Module,
+    batch: casp.CaspBatch,
+    *,
+    lambda_rep: float = 1.0,
+) -> casp.CaspLossParts:
+    """Reference single-pass standard LoRA backward (9-way CE + InfoNCE)."""
+    scale, _ = p5_train.frozen_logits(model)
+    _, count_im = casp._vision_patches_and_embed(model, batch.count_images)
+    count_tx = casp._encode_unique_texts(model, batch.count_tokens)
+    logits = casp._count_logits(count_im, count_tx, scale)
+    l_ce = functional.cross_entropy(logits, batch.count_target)
+
+    handle: Any = model
+    rep_im: torch.Tensor = handle.encode_image(batch.replay_images)
+    rep_tx: torch.Tensor = handle.encode_text(batch.replay_tokens)
+    l_rep = p5_train.contrastive_loss(
+        rep_im.float(),
+        rep_tx.float(),
+        scale.float(),
+        None,
+        p5_reg.INFONCE,
+    )
+    total = l_ce + float(lambda_rep) * l_rep
+    torch.autograd.backward(total)
+    zero = l_ce.new_zeros(())
+    return casp.CaspLossParts(
+        count_ce=l_ce.detach(),
+        count_emd=zero,
+        spatial=zero,
+        anchor=zero,
+        distill=l_rep.detach(),
+        total=total.detach(),
+    )
+
+
+def std_lora_gradient_cache_backward(
+    model: nn.Module,
+    batch: casp.CaspBatch,
+    *,
+    lambda_rep: float = 1.0,
+    settings: casp.CaspTrainSettings,
+) -> casp.CaspLossParts:
+    """Exact full-batch gradient-cached backward for standard LoRA + InfoNCE."""
+    dev = settings.device
+    scale, _ = p5_train.frozen_logits(model)
+    n_count = batch.count_images.shape[0]
+    n_replay = batch.replay_images.shape[0]
+    c_slices = [
+        slice(i, min(i + settings.micro_count, n_count))
+        for i in range(0, n_count, settings.micro_count)
+    ]
+    r_slices = [
+        slice(i, min(i + settings.micro_replay, n_replay))
+        for i in range(0, n_replay, settings.micro_replay)
+    ]
+
+    c_states, c_im_list, c_tx_list = [], [], []
+    r_states, r_im_list, r_tx_list = [], [], []
+    handle: Any = model
+
+    with torch.no_grad(), parametrize.cached(), casp._autocast(dev):
+        for sl in c_slices:
+            c_states.append(p5_train.rng_state(dev))
+            _, im_emb = casp._vision_patches_and_embed(
+                model, batch.count_images[sl]
+            )
+            c_im_list.append(im_emb)
+            c_tx_list.append(
+                casp._encode_unique_texts(model, batch.count_tokens[sl])
+            )
+        for sl in r_slices:
+            r_states.append(p5_train.rng_state(dev))
+            r_im_list.append(handle.encode_image(batch.replay_images[sl]))
+            r_tx_list.append(handle.encode_text(batch.replay_tokens[sl]))
+    after = p5_train.rng_state(dev)
+
+    c_im_leaves = [t.detach().float().requires_grad_(True) for t in c_im_list]
+    c_tx_leaves = [t.detach().float().requires_grad_(True) for t in c_tx_list]
+    r_im_leaves = [t.detach().float().requires_grad_(True) for t in r_im_list]
+    r_tx_leaves = [t.detach().float().requires_grad_(True) for t in r_tx_list]
+
+    logits = casp._count_logits(
+        torch.cat(c_im_leaves), torch.cat(c_tx_leaves), scale
+    )
+    l_ce = functional.cross_entropy(logits, batch.count_target)
+    l_rep = p5_train.contrastive_loss(
+        torch.cat(r_im_leaves),
+        torch.cat(r_tx_leaves),
+        scale.float(),
+        None,
+        p5_reg.INFONCE,
+    )
+    total = l_ce + float(lambda_rep) * l_rep
+
+    all_leaves = [*c_im_leaves, *c_tx_leaves, *r_im_leaves, *r_tx_leaves]
+    all_grads = list(torch.autograd.grad(total, all_leaves, allow_unused=True))
+    nc, nr = len(c_slices), len(r_slices)
+    c_im_grads = all_grads[0:nc]
+    c_tx_grads = all_grads[nc : 2 * nc]
+    r_im_grads = all_grads[2 * nc : 2 * nc + nr]
+    r_tx_grads = all_grads[2 * nc + nr :]
+
+    text_trainable = any(
+        p.requires_grad for p in model.get_submodule("text").parameters()
+    )
+
+    for sl, state, g_im, g_tx in zip(
+        c_slices, c_states, c_im_grads, c_tx_grads, strict=True
+    ):
+        p5_train.set_rng_state(dev, state)
+        with casp._autocast(dev):
+            tensors: list[torch.Tensor] = []
+            grads: list[torch.Tensor] = []
+            _, im_emb = casp._vision_patches_and_embed(
+                model, batch.count_images[sl]
+            )
+            if im_emb.requires_grad and g_im is not None:
+                tensors.append(im_emb)
+                grads.append(g_im.to(im_emb.dtype))
+            if text_trainable and g_tx is not None:
+                tx_emb = casp._encode_unique_texts(
+                    model, batch.count_tokens[sl]
+                )
+                if tx_emb.requires_grad:
+                    tensors.append(tx_emb)
+                    grads.append(g_tx.to(tx_emb.dtype))
+        if tensors:
+            torch.autograd.backward(tensors, grads)
+
+    for sl, state, g_im, g_tx in zip(
+        r_slices, r_states, r_im_grads, r_tx_grads, strict=True
+    ):
+        p5_train.set_rng_state(dev, state)
+        with casp._autocast(dev):
+            tensors = []
+            grads = []
+            im_emb = handle.encode_image(batch.replay_images[sl])
+            if im_emb.requires_grad and g_im is not None:
+                tensors.append(im_emb)
+                grads.append(g_im.to(im_emb.dtype))
+            if text_trainable and g_tx is not None:
+                tx_emb = handle.encode_text(batch.replay_tokens[sl])
+                if tx_emb.requires_grad:
+                    tensors.append(tx_emb)
+                    grads.append(g_tx.to(tx_emb.dtype))
+        if tensors:
+            torch.autograd.backward(tensors, grads)
+
+    p5_train.set_rng_state(dev, after)
+    zero = l_ce.new_zeros(())
+    return casp.CaspLossParts(
+        count_ce=l_ce.detach(),
+        count_emd=zero,
+        spatial=zero,
+        anchor=zero,
+        distill=l_rep.detach(),
+        total=total.detach(),
+    )
+
+
+def _optimizer_groups(
+    model: nn.Module,
+    density_head: casp.SpatialDensityHead,
+    arm: Phase7ArmSpec,
+) -> list[dict[str, Any]]:
+    attn_pool = model.get_submodule("visual.trunk.attn_pool")
+    pool_ids = {id(p) for p in attn_pool.parameters()}
+    pool_params = [p for p in attn_pool.parameters() if p.requires_grad]
+    lora_params = [
+        p
+        for p in model.parameters()
+        if p.requires_grad and id(p) not in pool_ids
+    ]
+
+    def _split_decay(
+        params: list[nn.Parameter], lr: float
+    ) -> list[dict[str, Any]]:
+        decay = [p for p in params if p.ndim >= 2]
+        no_decay = [p for p in params if p.ndim < 2]
+        out: list[dict[str, Any]] = []
+        if decay:
+            out.append(
+                {
+                    "params": decay,
+                    "lr": lr,
+                    "base_lr": lr,
+                    "weight_decay": arm.weight_decay,
+                }
+            )
+        if no_decay:
+            out.append(
+                {
+                    "params": no_decay,
+                    "lr": lr,
+                    "base_lr": lr,
+                    "weight_decay": 0.0,
+                }
+            )
+        return out
+
+    groups: list[dict[str, Any]] = []
+    groups.extend(_split_decay(lora_params, arm.lr_lora))
+    groups.extend(_split_decay(pool_params, arm.lr_pool))
+    if arm.mode == MODE_CASP and arm.lambda_sp > 0.0:
+        head_params = [p for p in density_head.parameters() if p.requires_grad]
+        groups.extend(_split_decay(head_params, arm.lr_head))
+    return groups
+
+
+def build_phase7_optimizer(
+    model: nn.Module,
+    density_head: casp.SpatialDensityHead,
+    arm: Phase7ArmSpec,
+) -> torch.optim.AdamW:
+    """Builds AdamW matching Phase 6B `casp-r1` decay split, betas, and eps."""
+    groups = _optimizer_groups(model, density_head, arm)
+    return torch.optim.AdamW(groups, betas=(0.9, 0.98), eps=1e-6)
+
+
+def train_phase7_loop(
+    *,
+    model: nn.Module,
+    handle: casp.CaspHandle,
+    density_head: casp.SpatialDensityHead,
+    batch_for_step: Callable[[int], casp.CaspBatch],
+    eval_dev: Callable[[nn.Module], p6_train.DevSuiteMetrics],
+    eval_dev_reuse_images: Callable[[nn.Module], p6_train.DevSuiteMetrics],
+    arm: Phase7ArmSpec,
+    out_dir: pathlib.Path,
+    base_d_ret: float,
+    device: torch.device,
+) -> dict[str, Any]:
+    """Runs one Stage 7B training arm with resumable checkpoints and WiSE-FT."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    p6_train._write_json(out_dir / "config.json", arm.as_dict())
+    set_attn_pool_trainable(model, arm.unfreeze_attn_pool)
+
+    optimizer = build_phase7_optimizer(model, density_head, arm)
+    base_lrs = [float(g["base_lr"]) for g in optimizer.param_groups]
+    all_trainable = [p for g in optimizer.param_groups for p in g["params"]]
+
+    start_step = 0
+    dev_history: list[dict[str, Any]] = []
+    ckpts = sorted(out_dir.glob("checkpoint-step-*.pt"))
+    if ckpts:
+        latest = ckpts[-1]
+        saved = torch.load(latest, map_location="cpu", weights_only=False)
+        start_step = int(saved["step"])
+        casp.apply_wise_ft(
+            model, handle, saved["casp_state"], alpha_vis=1.0, alpha_text=1.0
+        )
+        density_head.load_state_dict(saved["density_head"])
+        optimizer.load_state_dict(saved["optimizer"])
+        dev_history = list(saved.get("dev_history", []))
+        _LOG.info(
+            "Resumed %s from checkpoint step %d", arm.run_name, start_step
+        )
+    else:
+        model.eval()
+        m0 = eval_dev(model)
+        dev_history.append({"step": 0, "metrics": m0.as_dict()})
+        _LOG.info(
+            "[%s] Step 0 dev: D_nat=%.4f D_b_top1=%.4f D_b_rho=%.4f D_ret=%.2f",
+            arm.run_name,
+            m0.d_nat_top1,
+            m0.d_b_top1,
+            m0.d_b_rho,
+            m0.d_ret_r1,
+        )
+
+    weights = casp.CaspLossWeights(
+        lambda_ord=arm.lambda_ord,
+        lambda_sp=arm.lambda_sp,
+        lambda_emb=arm.lambda_emb,
+        lambda_sim=arm.lambda_sim,
+        distill_temp=arm.distill_temp,
+    )
+    settings = casp.CaspTrainSettings(
+        micro_count=arm.micro_count,
+        micro_replay=arm.micro_replay,
+        device=device,
+    )
+
+    train_log: list[dict[str, Any]] = []
+    t_start = time.time()
+    for step in range(start_step, arm.steps):
+        mult = p6_train.cosine_lr_multiplier(
+            step, arm.lr_schedule_steps, arm.warmup_steps
+        )
+        for group, base_lr in zip(
+            optimizer.param_groups, base_lrs, strict=True
+        ):
+            group["lr"] = base_lr * mult
+
+        model.train()
+        density_head.train()
+        optimizer.zero_grad(set_to_none=True)
+        batch = batch_for_step(step).to(device)
+
+        if arm.mode == MODE_STD_LORA:
+            parts = std_lora_gradient_cache_backward(
+                model, batch, lambda_rep=arm.lambda_rep, settings=settings
+            )
+        else:
+            parts = casp.casp_gradient_cache_backward(
+                model, density_head, batch, weights, settings
+            )
+
+        grad_norm = float(
+            nn.utils.clip_grad_norm_(all_trainable, arm.grad_clip).item()
+        )
+        optimizer.step()
+        done_step = step + 1
+        train_log.append(
+            {
+                "step": done_step,
+                "lr_mult": mult,
+                "total": float(parts.total),
+                "count_ce": float(parts.count_ce),
+                "count_emd": float(parts.count_emd),
+                "spatial": float(parts.spatial),
+                "anchor": float(parts.anchor),
+                "distill": float(parts.distill),
+                "grad_norm": grad_norm,
+            }
+        )
+        if done_step % 25 == 0 or done_step == arm.steps:
+            _LOG.info(
+                "[%s] Step %d/%d total=%.4f ce=%.4f emd=%.4f sp=%.4f "
+                "anchor=%.4f distill=%.4f (%.1fs)",
+                arm.run_name,
+                done_step,
+                arm.steps,
+                float(parts.total),
+                float(parts.count_ce),
+                float(parts.count_emd),
+                float(parts.spatial),
+                float(parts.anchor),
+                float(parts.distill),
+                time.time() - t_start,
+            )
+
+        need_eval = (done_step % arm.eval_every == 0) or (
+            done_step == arm.steps
+        )
+        need_save = (done_step % arm.save_every == 0) or (
+            done_step == arm.steps
+        )
+        if need_eval:
+            model.eval()
+            metrics = eval_dev(model)
+            dev_history.append(
+                {"step": done_step, "metrics": metrics.as_dict()}
+            )
+            _LOG.info(
+                "[%s] Step %d dev: D_nat=%.4f D_b_top1=%.4f D_b_rho=%.4f "
+                "D_ret=%.2f",
+                arm.run_name,
+                done_step,
+                metrics.d_nat_top1,
+                metrics.d_b_top1,
+                metrics.d_b_rho,
+                metrics.d_ret_r1,
+            )
+        if need_save:
+            ckpt_file = out_dir / f"checkpoint-step-{done_step:05d}.pt"
+            tmp = ckpt_file.with_name(ckpt_file.name + ".partial")
+            torch.save(
+                {
+                    "step": done_step,
+                    "base_name": arm.base_name,
+                    "run_name": arm.run_name,
+                    "casp_state": casp.casp_state_dict(model, handle),
+                    "density_head": {
+                        k: v.detach().cpu().clone()
+                        for k, v in density_head.state_dict().items()
+                    },
+                    "optimizer": optimizer.state_dict(),
+                    "dev_history": dev_history,
+                },
+                tmp,
+            )
+            tmp.replace(ckpt_file)
+
+    # Pre-screen top saved checkpoints strictly on Dev Suite.
+    saved_ckpts = sorted(out_dir.glob("checkpoint-step-*.pt"))
+    dev_by_step = {
+        int(entry["step"]): entry["metrics"] for entry in dev_history
+    }
+    scored_steps: list[tuple[int, pathlib.Path, casp.WiseFtPoint]] = []
+    for path in saved_ckpts:
+        st = int(path.stem.removeprefix("checkpoint-step-"))
+        m = dev_by_step.get(st)
+        if m is None:
+            continue
+        pt = casp.WiseFtPoint(
+            alpha_vis=1.0,
+            alpha_text=1.0,
+            d_nat_top1=float(m["d_nat_top1"]),
+            d_b_top1=float(m["d_b_top1"]),
+            d_b_rho=float(m["d_b_rho"]),
+            d_ret_r1=float(m["d_ret_r1"]),
+        )
+        scored_steps.append((st, path, pt))
+
+    candidate_paths: list[tuple[int, pathlib.Path]] = []
+    if scored_steps:
+        best_pt = casp.select_wise_ft(
+            [p for _, _, p in scored_steps],
+            base_d_ret=base_d_ret,
+            max_ret_drop=arm.max_ret_drop,
+        )
+        for st, path, pt in scored_steps:
+            if pt == best_pt:
+                candidate_paths.append((st, path))
+                break
+        best_raw_st, best_raw_path, _ = max(
+            scored_steps,
+            key=lambda row: (
+                row[2].d_nat_top1,
+                row[2].d_b_top1,
+                row[2].d_b_rho,
+            ),
+        )
+        if all(st != best_raw_st for st, _ in candidate_paths):
+            candidate_paths.append((best_raw_st, best_raw_path))
+        last_st, last_path, _ = scored_steps[-1]
+        if all(st != last_st for st, _ in candidate_paths):
+            candidate_paths.append((last_st, last_path))
+    else:
+        final_path = out_dir / f"checkpoint-step-{arm.steps:05d}.pt"
+        candidate_paths.append((arm.steps, final_path))
+
+    sweep_all: list[dict[str, Any]] = []
+    best_overall: (
+        tuple[int, casp.WiseFtPoint, dict[str, dict[str, torch.Tensor]]] | None
+    ) = None
+    for st, path in candidate_paths:
+        loaded_ckpt = torch.load(path, map_location="cpu", weights_only=False)
+        state = loaded_ckpt["casp_state"]
+        best_pt, records = p6_train.run_wise_ft_sweep(
+            model=model,
+            handle=handle,
+            state=state,
+            eval_dev=eval_dev,
+            eval_dev_reuse_images=eval_dev_reuse_images,
+            base_d_ret=base_d_ret,
+            max_ret_drop=arm.max_ret_drop,
+            alpha_vis_grid=arm.alpha_vis_grid,
+            alpha_text_grid=arm.alpha_text_grid,
+        )
+        sweep_all.append(
+            {
+                "checkpoint_step": st,
+                "selected": best_pt.as_dict(),
+                "grid": records,
+            }
+        )
+        if best_overall is None:
+            best_overall = (st, best_pt, state)
+        else:
+            winner = casp.select_wise_ft(
+                [best_overall[1], best_pt],
+                base_d_ret=base_d_ret,
+                max_ret_drop=arm.max_ret_drop,
+            )
+            if winner == best_pt:
+                best_overall = (st, best_pt, state)
+
+    assert best_overall is not None
+    win_step, win_pt, win_state = best_overall
+    casp.apply_wise_ft(
+        model,
+        handle,
+        win_state,
+        alpha_vis=win_pt.alpha_vis,
+        alpha_text=win_pt.alpha_text,
+    )
+
+    inf_path = out_dir / "selected_inference.pt"
+    inf_tmp = inf_path.with_name(inf_path.name + ".partial")
+    torch.save(
+        {
+            "base_name": arm.base_name,
+            "run_name": arm.run_name,
+            "checkpoint_step": win_step,
+            "alpha_vis": win_pt.alpha_vis,
+            "alpha_text": win_pt.alpha_text,
+            "lora": win_state["lora"],
+            "attn_pool": win_state["attn_pool"],
+            "meta": win_state["meta"],
+        },
+        inf_tmp,
+    )
+    inf_tmp.replace(inf_path)
+
+    p6_train._write_json(
+        out_dir / "wise_ft.json",
+        {
+            "base_name": arm.base_name,
+            "run_name": arm.run_name,
+            "base_d_ret": base_d_ret,
+            "max_ret_drop": arm.max_ret_drop,
+            "selected_checkpoint_step": win_step,
+            "selected": win_pt.as_dict(),
+            "sweeps": sweep_all,
+        },
+    )
+    summary = {
+        "base_name": arm.base_name,
+        "run_name": arm.run_name,
+        "mode": arm.mode,
+        "unfreeze_attn_pool": arm.unfreeze_attn_pool,
+        "seed": arm.seed,
+        "final_step": arm.steps,
+        "lr_schedule_steps": arm.lr_schedule_steps,
+        "resumed_from_step": start_step,
+        "dev_history": dev_history,
+        "selected_checkpoint_step": win_step,
+        "selected_wise_ft": win_pt.as_dict(),
+        "train_log_tail": train_log[-20:],
+    }
+    p6_train._write_json(out_dir / "train_summary.json", summary)
+    return summary

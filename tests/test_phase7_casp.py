@@ -1,0 +1,297 @@
+"""Tests for Phase 7B CASP ablations, seeded head, and std-LoRA backward."""
+
+import copy
+import pathlib
+from typing import Any
+from typing import cast
+
+import torch
+from torch import nn
+
+from clipfam import phase6_casp as casp
+from clipfam import phase6_train_run as p6_train
+from clipfam import phase7_casp as casp7
+
+
+class _TinyAttention(nn.Module):
+    def __init__(self, width: int) -> None:
+        super().__init__()
+        self.qkv = nn.Linear(width, 3 * width, bias=False)
+        self.proj = nn.Linear(width, width, bias=False)
+
+
+class _TinyMlp(nn.Module):
+    def __init__(self, width: int) -> None:
+        super().__init__()
+        self.fc1 = nn.Linear(width, 2 * width, bias=False)
+        self.fc2 = nn.Linear(2 * width, width, bias=False)
+
+
+class _TinyVisionBlock(nn.Module):
+    def __init__(self, width: int) -> None:
+        super().__init__()
+        self.attn = _TinyAttention(width)
+        self.mlp = _TinyMlp(width)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        qkv = self.attn.qkv(x)
+        q, _, _ = qkv.chunk(3, dim=-1)
+        x = x + self.attn.proj(q)
+        out: torch.Tensor = x + self.mlp.fc2(torch.relu(self.mlp.fc1(x)))
+        return out
+
+
+class _TinyTextAttn(nn.Module):
+    def __init__(self, width: int) -> None:
+        super().__init__()
+        self.in_proj_weight = nn.Parameter(torch.randn(3 * width, width) * 0.05)
+        self.out_proj = nn.Linear(width, width, bias=False)
+
+
+class _TinyTextMlp(nn.Module):
+    def __init__(self, width: int) -> None:
+        super().__init__()
+        self.c_fc = nn.Linear(width, 2 * width, bias=False)
+        self.c_proj = nn.Linear(2 * width, width, bias=False)
+
+
+class _TinyTextBlock(nn.Module):
+    def __init__(self, width: int) -> None:
+        super().__init__()
+        self.attn = _TinyTextAttn(width)
+        self.mlp = _TinyTextMlp(width)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        qkv = torch.nn.functional.linear(x, self.attn.in_proj_weight)
+        q, _, _ = qkv.chunk(3, dim=-1)
+        x = x + self.attn.out_proj(q)
+        out: torch.Tensor = x + self.mlp.c_proj(torch.relu(self.mlp.c_fc(x)))
+        return out
+
+
+class _TinyTrunk(nn.Module):
+    def __init__(self, width: int) -> None:
+        super().__init__()
+        self.patch = nn.Linear(3, width, bias=False)
+        self.blocks = nn.ModuleList([_TinyVisionBlock(width)])
+        self.attn_pool = nn.Linear(width, width, bias=False)
+
+    def forward_features(self, images: torch.Tensor) -> torch.Tensor:
+        # (B, 3, 2, 2) -> (B, 4, width)
+        b = images.shape[0]
+        patches = images.reshape(b, 3, -1).transpose(1, 2)
+        h = cast(torch.Tensor, self.patch(patches))
+        for block in self.blocks:
+            h = cast(torch.Tensor, block(h))
+        return h
+
+    def forward_head(self, patches: torch.Tensor) -> torch.Tensor:
+        return cast(torch.Tensor, self.attn_pool(patches.mean(dim=1)))
+
+
+class _TinyDualEncoder(nn.Module):
+    def __init__(self, width: int = 8, vocab: int = 32) -> None:
+        super().__init__()
+        self.visual = nn.Module()
+        self.visual.trunk = _TinyTrunk(width)
+        self.text = nn.Module()
+        self.text.emb = nn.Embedding(vocab, width)
+        transformer = nn.Module()
+        transformer.resblocks = nn.ModuleList([_TinyTextBlock(width)])
+        self.text.transformer = transformer
+        self.logit_scale = nn.Parameter(torch.tensor(2.0))
+        self.logit_bias = nn.Parameter(torch.tensor(-5.0))
+
+    def encode_image(self, images: torch.Tensor) -> torch.Tensor:
+        trunk: _TinyTrunk = self.visual.trunk  # type: ignore[assignment]
+        return trunk.forward_head(trunk.forward_features(images))
+
+    def encode_text(self, tokens: torch.Tensor) -> torch.Tensor:
+        emb = cast(nn.Embedding, self.text.emb)
+        h = cast(torch.Tensor, emb(tokens).mean(dim=1))
+        transformer: Any = self.text.transformer
+        for block in transformer.resblocks:
+            h = cast(torch.Tensor, block(h))
+        return h
+
+
+def _make_batch(width: int = 8) -> casp.CaspBatch:
+    gen = torch.Generator().manual_seed(123)
+    return casp.CaspBatch(
+        count_images=torch.randn(6, 3, 2, 2, generator=gen),
+        count_tokens=torch.randint(1, 30, (6, 9, 4), generator=gen),
+        count_target=torch.tensor([0, 1, 2, 3, 4, 5], dtype=torch.long),
+        query_tokens=torch.randint(1, 30, (6, 4), generator=gen),
+        density_targets=torch.rand(6, 4, generator=gen),
+        has_density=torch.tensor([True, True, False, True, False, False]),
+        replay_images=torch.randn(8, 3, 2, 2, generator=gen),
+        replay_tokens=torch.randint(1, 30, (8, 4), generator=gen),
+        teacher_replay_images=torch.randn(8, width, generator=gen),
+        teacher_replay_texts=torch.randn(8, width, generator=gen),
+    )
+
+
+def test_stage7b_arms_registry_contains_all_nine_preregistered_arms() -> None:
+    names = [arm.run_name for arm in casp7.STAGE7B_ARMS]
+
+    assert names == [
+        "p7-abl-std-lora",
+        "p7-abl-no-spatial",
+        "p7-abl-no-composites",
+        "p7-abl-frozen-pool",
+        "p7-abl-no-emd",
+        "p7-abl-no-distill",
+        "p7-casp-gopt-seed1",
+        "p7-casp-gopt-seed2",
+        "p7-casp-so400m-seed0",
+    ]
+    assert 0.9 in casp7.PHASE7_ALPHA_TEXT_GRID
+    assert casp7.ARMS_BY_NAME["p7-abl-std-lora"].mode == casp7.MODE_STD_LORA
+    assert not casp7.ARMS_BY_NAME["p7-abl-frozen-pool"].unfreeze_attn_pool
+    assert casp7.ARMS_BY_NAME["p7-abl-no-spatial"].lambda_sp == 0.0
+    assert casp7.ARMS_BY_NAME["p7-abl-no-emd"].lambda_ord == 0.0
+    assert casp7.ARMS_BY_NAME["p7-abl-no-distill"].lambda_emb == 0.0
+    assert casp7.ARMS_BY_NAME["p7-abl-no-distill"].lambda_sim == 0.0
+    assert (
+        casp7.ARMS_BY_NAME["p7-abl-no-composites"].source_weights["composite"]
+        == 0.0
+    )
+    assert casp7.ARMS_BY_NAME["p7-casp-so400m-seed0"].base_name == (
+        "siglip2-so400m-384"
+    )
+    assert casp7.ARMS_BY_NAME["p7-casp-so400m-seed0"].steps == 1200
+
+
+def test_make_seeded_density_head_is_deterministic_across_rng_states() -> None:
+    torch.manual_seed(999)
+    h1 = casp7.make_seeded_density_head(width=16, seed=2)
+    torch.manual_seed(111)
+    h2 = casp7.make_seeded_density_head(width=16, seed=2)
+    h3 = casp7.make_seeded_density_head(width=16, seed=3)
+
+    for key in h1.state_dict():
+        assert torch.equal(h1.state_dict()[key], h2.state_dict()[key])
+    assert not torch.equal(h1.patch_proj.weight, h3.patch_proj.weight)
+
+
+def test_set_attn_pool_trainable_freezes_only_attn_pool() -> None:
+    model = _TinyDualEncoder(width=8)
+    casp.apply_casp_adapters(model, rank=2, alpha=4.0, seed=0)
+
+    casp7.set_attn_pool_trainable(model, False)
+
+    assert not any(
+        p.requires_grad
+        for p in model.get_submodule("visual.trunk.attn_pool").parameters()
+    )
+    assert any(p.requires_grad for p in model.parameters())
+
+
+def test_std_lora_gradient_cache_matches_full_backward() -> None:
+    torch.manual_seed(5)
+    base = _TinyDualEncoder(width=8)
+    m_full = copy.deepcopy(base)
+    m_cache = copy.deepcopy(base)
+    casp.apply_casp_adapters(m_full, rank=2, alpha=4.0, seed=0)
+    casp.apply_casp_adapters(m_cache, rank=2, alpha=4.0, seed=0)
+    casp7.set_attn_pool_trainable(m_full, False)
+    casp7.set_attn_pool_trainable(m_cache, False)
+    batch = _make_batch(width=8)
+
+    parts_full = casp7.std_lora_full_backward(m_full, batch, lambda_rep=1.0)
+    parts_cache = casp7.std_lora_gradient_cache_backward(
+        m_cache,
+        batch,
+        lambda_rep=1.0,
+        settings=casp.CaspTrainSettings(
+            micro_count=2, micro_replay=3, device=torch.device("cpu")
+        ),
+    )
+
+    assert torch.allclose(parts_full.total, parts_cache.total, atol=1e-5)
+    for (n1, p1), (n2, p2) in zip(
+        m_full.named_parameters(), m_cache.named_parameters(), strict=True
+    ):
+        assert n1 == n2
+        if p1.requires_grad:
+            assert p1.grad is not None
+            assert p2.grad is not None
+            assert torch.allclose(p1.grad, p2.grad, atol=1e-5), n1
+
+
+def test_train_phase7_loop_respects_lr_schedule_and_exports_merged_state(
+    tmp_path: pathlib.Path,
+) -> None:
+    torch.manual_seed(3)
+    model = _TinyDualEncoder(width=8)
+    handle = casp.apply_casp_adapters(model, rank=2, alpha=4.0, seed=0)
+    head = casp7.make_seeded_density_head(width=8, seed=0)
+    batch = _make_batch(width=8)
+
+    def eval_dev(m: nn.Module) -> p6_train.DevSuiteMetrics:
+        del m
+        return p6_train.DevSuiteMetrics(
+            d_nat_top1=0.45,
+            d_nat_correct=45,
+            d_nat_items=100,
+            d_nat_per_count={"2": 0.5},
+            d_b_top1=0.25,
+            d_b_rho=0.5,
+            d_b_items=100,
+            d_ret_r1=73.0,
+            d_ret_hits=73,
+            d_ret_items=100,
+        )
+
+    arm = casp7.Phase7ArmSpec(
+        run_name="p7-smoke",
+        base_name="siglip2-gopt-384",
+        steps=2,
+        lr_schedule_steps=1200,
+        eval_every=2,
+        save_every=2,
+        micro_count=3,
+        micro_replay=4,
+        alpha_vis_grid=(0.0, 0.9),
+        alpha_text_grid=(0.9, 1.0),
+    )
+
+    summary = casp7.train_phase7_loop(
+        model=model,
+        handle=handle,
+        density_head=head,
+        batch_for_step=lambda _step: batch,
+        eval_dev=eval_dev,
+        eval_dev_reuse_images=eval_dev,
+        arm=arm,
+        out_dir=tmp_path / "p7-smoke",
+        base_d_ret=73.4,
+        device=torch.device("cpu"),
+    )
+
+    assert summary["final_step"] == 2
+    assert summary["lr_schedule_steps"] == 1200
+    assert (tmp_path / "p7-smoke" / "selected_inference.pt").is_file()
+    assert (tmp_path / "p7-smoke" / "wise_ft.json").is_file()
+    assert summary["selected_wise_ft"]["alpha_text"] in (0.9, 1.0)
+
+
+def test_build_phase7_optimizer_matches_phase6_decay_split_and_eps() -> None:
+    model = _TinyDualEncoder(width=8)
+    # Give attn_pool a bias so 1D no-decay splitting is tested directly.
+    model.visual.trunk.attn_pool = nn.Linear(8, 8, bias=True)
+    casp.apply_casp_adapters(model, rank=2, alpha=4.0, seed=0)
+    head = casp7.make_seeded_density_head(width=8, seed=0)
+    arm = casp7.ARMS_BY_NAME["p7-casp-gopt-seed1"]
+
+    opt = casp7.build_phase7_optimizer(model, head, arm)
+
+    assert opt.defaults["eps"] == 1e-6
+    assert opt.defaults["betas"] == (0.9, 0.98)
+    for group in opt.param_groups:
+        wd = float(group["weight_decay"])
+        for param in group["params"]:
+            if param.ndim >= 2:
+                assert wd == arm.weight_decay
+            else:
+                assert wd == 0.0
