@@ -73,7 +73,7 @@ def test_loader_refuses_an_untracked_path(data: ModuleType) -> None:
         source.text("pyproject.toml")
 
 
-def test_build_tables_returns_t1_to_t8_and_the_labels(
+def test_build_tables_returns_t1_to_t12_and_the_labels(
     built: dict[str, object],
 ) -> None:
     assert set(built) == {
@@ -89,6 +89,12 @@ def test_build_tables_returns_t1_to_t8_and_the_labels(
         "t8_number_conditions",
         "t8_number_models",
         "t8_countbench_models",
+        "t9_phase5_step_a",
+        "t10_phase5_step_b",
+        "t11_phase6_stage6a_audit",
+        "t12_phase6_casp_confirmatory",
+        "t12b_phase6_casp_per_count",
+        "t12c_phase6_dev_wise_ft",
         "secondary_labels",
     }
 
@@ -276,3 +282,156 @@ def test_tables_are_written_as_markdown_and_csv_under_the_output(
     on_disk = {p for p in tmp_path.rglob("*") if p.is_file()}
     assert on_disk == set(written)
     assert A33 in (out / "secondary_labels.md").read_text("utf-8")
+    assert {
+        "t9_phase5_step_a.md",
+        "t10_phase5_step_b.md",
+        "t11_phase6_stage6a_audit.md",
+        "t12_phase6_casp_confirmatory.md",
+        "t12b_phase6_casp_per_count.md",
+        "t12c_phase6_dev_wise_ft.md",
+    } <= names
+
+
+def test_t9_phase5_step_a_lists_all_26_encoders(
+    built: dict[str, object],
+) -> None:
+    table = built["t9_phase5_step_a"]
+    so400m = _row(table, "siglip2-so400m-384")
+    base = _row(table, "siglip2-b16-webli")
+    vismin = _row(table, "vismin-l14")
+    counter = _row(table, "b32-laion2b-countercurate")
+
+    assert len(table.rows) == 26  # type: ignore[attr-defined]
+    assert _cell(table, so400m, "group") == "g_frozen"
+    assert _cell(table, so400m, "t2_correct") == "378/491"
+    assert _cell(table, so400m, "t2_top1_pct") == "76.99"
+    assert _cell(table, so400m, "t1_rho_wc") == "0.313"
+    assert _cell(table, so400m, "t3_rho_wc") == "0.149"
+    assert _cell(table, so400m, "d_probe_rho_wc") == "0.357"
+    assert _cell(table, base, "t2_correct") == "287/491"
+    assert _cell(table, vismin, "group") == "g_tuned"
+    assert _cell(table, vismin, "t2_correct") == "201/491"
+    assert _cell(table, counter, "group") == "g_tuned"
+    assert _cell(table, counter, "t2_correct") == "167/491"
+
+
+def test_t10_phase5_step_b_reports_b0_and_tier_c_arms(
+    built: dict[str, object],
+) -> None:
+    table = built["t10_phase5_step_b"]
+    b0 = _row(table, "B0 (siglip2-b16-webli)")
+    b4a = _row(table, "B4a")
+    b4b = _row(table, "B4b")
+
+    assert len(table.rows) == 3  # type: ignore[attr-defined]
+    assert _cell(table, b0, "t2_correct") == "287/491"
+    assert _cell(table, b0, "in1k_50k_pct") == "78.488"
+    assert _cell(table, b0, "flickr_r1_pct") == "79.16"
+    assert _cell(table, b4a, "t2_correct") == "230/491"
+    assert _cell(table, b4a, "in1k_drop_pts") == "5.650"
+    assert _cell(table, b4a, "flickr_drop_pts") == "10.60"
+    assert _cell(table, b4a, "guards_hold") == "no"
+    assert _cell(table, b4b, "t2_correct") == "239/491"
+    assert _cell(table, b4b, "t1_rho_wc") == "0.5660"
+    assert _cell(table, b4b, "t3_rho_wc") == "0.3563"
+    assert _cell(table, b4b, "in1k_drop_pts") == "2.948"
+    assert _cell(table, b4b, "flickr_drop_pts") == "7.72"
+    assert _cell(table, b4b, "guards_hold") == "no"
+
+
+def test_t11_phase6_stage6a_audit_and_transparent_anchor_footnote(
+    built: dict[str, object],
+) -> None:
+    table = built["t11_phase6_stage6a_audit"]
+    gopt = _row(table, "siglip2-gopt-384")
+    fgclip2 = _row(table, "fg-clip2-so400m")
+    anchor = _row(table, "siglip2-so400m-384")
+
+    assert len(table.rows) == 6  # type: ignore[attr-defined]
+    assert _cell(table, gopt, "t2_correct") == "407/491"
+    assert _cell(table, gopt, "t2_top1_pct") == "82.89"
+    assert _cell(table, gopt, "t4_correct") == "118/450"
+    assert _cell(table, gopt, "in1k_50k_pct") == "84.976"
+    assert _cell(table, gopt, "flickr_r1_pct") == "84.08"
+    assert _cell(table, fgclip2, "t2_correct") == "383/491"
+    assert _cell(table, fgclip2, "t4_correct") == "129/450"
+    assert _cell(table, fgclip2, "flickr_r1_pct") == "85.50"
+    assert _cell(table, anchor, "t2_correct") == "378/491*"
+    assert _cell(table, anchor, "t4_correct") == "108/450"
+    joined_notes = "\n".join(table.notes)  # type: ignore[attr-defined]
+    assert "378/491" in joined_notes
+    assert "377/491" in joined_notes
+    assert "1 differing prediction out of 491" in joined_notes
+    assert "siglip2-so400m-384" in joined_notes
+
+
+def test_t12_phase6_casp_confirmatory_reports_all_endpoints(
+    built: dict[str, object],
+) -> None:
+    table = built["t12_phase6_casp_confirmatory"]
+    t2 = _row(table, "T2 CountBench-491 (vs C**_frozen / base)")
+    paiss = _row(table, "T2 CountBench-491 (vs Paiss dominance)")
+    t1 = _row(table, "T1 coco-fresh (rho_wc)")
+    t3 = _row(table, "T3 pixmo-points (rho_wc)")
+    t3_tr = _row(table, "T3 unseen 5-cat transfer (rho_wc)")
+    t4_base = _row(table, "T4 sealed TallyQA-VG (vs C**_frozen / base)")
+    t4_fg = _row(table, "T4 sealed TallyQA-VG (vs top frozen fg-clip2-so400m)")
+    in1k = _row(table, "Guard: ImageNet-1k val (50k top-1)")
+    flickr = _row(table, "Guard: Flickr30k 1k (T2I R@1)")
+
+    assert _cell(table, t2, "casp_r1") == "438/491 (89.21%)"
+    assert "6.53e-05" in _cell(table, t2, "test_statistic")
+    assert "+27" in _cell(table, paiss, "delta_or_ci")
+    assert "1.26e-08" in _cell(table, paiss, "test_statistic")
+    assert _cell(table, t1, "casp_r1") == "0.4787"
+    assert _cell(table, t3, "casp_r1") == "0.3562"
+    assert _cell(table, t3_tr, "casp_r1") == "0.2797"
+    assert _cell(table, t4_base, "casp_r1") == "152/450 (33.78%)"
+    assert "0.00169" in _cell(table, t4_base, "test_statistic")
+    assert "0.0451" in _cell(table, t4_fg, "test_statistic")
+    assert "84.982%" in _cell(table, in1k, "casp_r1")
+    assert "-0.006 pts" in _cell(table, in1k, "delta_or_ci")
+    assert "83.98%" in _cell(table, flickr, "casp_r1")
+    assert "0.10 pts" in _cell(table, flickr, "delta_or_ci")
+    assert all(_cell(table, row, "passed") == "yes" for row in table.rows)  # type: ignore[attr-defined]
+
+
+def test_t12b_phase6_casp_per_count_covers_n2_to_n10_and_total(
+    built: dict[str, object],
+) -> None:
+    table = built["t12b_phase6_casp_per_count"]
+    n2 = _row(table, "2")
+    n9 = _row(table, "9")
+    n10 = _row(table, "10")
+    total = _row(table, "total")
+
+    assert len(table.rows) == 10  # type: ignore[attr-defined]
+    assert _cell(table, n2, "t2_casp_r1_pct") == "96.30"
+    assert _cell(table, n9, "t2_casp_r1_pct") == "90.00"
+    assert _cell(table, n10, "t2_casp_r1_pct") == "77.78"
+    assert _cell(table, total, "t2_items") == "491"
+    assert _cell(table, total, "t2_casp_r1_correct") == "438"
+    assert _cell(table, total, "t4_items") == "450"
+    assert _cell(table, total, "t4_gopt_base_pct") == "26.22"
+    assert _cell(table, total, "t4_fgclip2_pct") == "28.67"
+    assert _cell(table, total, "t4_casp_r1_pct") == "33.78"
+
+
+def test_t12c_phase6_dev_wise_ft_reports_trajectory_and_selection(
+    built: dict[str, object],
+) -> None:
+    table = built["t12c_phase6_dev_wise_ft"]
+    base = _row(table, "train", "0")
+    raw200 = _row(table, "train", "200")
+    selected = _row(table, "wise-ft (selected)", "200")
+
+    assert _cell(table, base, "d_nat_top1_pct") == "28.89"
+    assert _cell(table, base, "d_ret_r1_pct") == "73.40"
+    assert _cell(table, raw200, "d_nat_top1_pct") == "44.00"
+    assert _cell(table, raw200, "d_ret_drop_pts") == "1.10"
+    assert _cell(table, selected, "alpha_vis") == "0.90"
+    assert _cell(table, selected, "alpha_text") == "1.00"
+    assert _cell(table, selected, "d_nat_top1_pct") == "44.00"
+    assert _cell(table, selected, "d_b_rho_wc") == "0.5146"
+    assert _cell(table, selected, "d_ret_r1_pct") == "73.00"
+    assert _cell(table, selected, "d_ret_drop_pts") == "0.40"

@@ -50,6 +50,9 @@ def test_figures_are_written_as_pdf_and_png(tmp_path: pathlib.Path) -> None:
         "f3_one_vs_many",
         "f4_secondary_references",
         "f5_benchmark_construction",
+        "f7_sota_frontier",
+        "f8_casp_per_count",
+        "f9_casp_dev_wise_ft",
     }
     for stem in stems:
         png = out / f"{stem}.png"

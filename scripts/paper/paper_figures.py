@@ -1,4 +1,4 @@
-"""Paper figures F1 to F5 from the tracked result files.
+"""Paper figures F1 to F5 and Phase 5/6 figures F7 to F9.
 
 F6 (context across phases) is left out until the owner asks for it
 (plan section 11, R9). Each figure is written as PDF and PNG.
@@ -12,6 +12,7 @@ import pathlib
 from typing import Any
 
 import matplotlib
+from matplotlib import ticker
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 from matplotlib.typing import RcKeyType
@@ -30,6 +31,7 @@ MUTED = "#7b8794"
 AXIS = "#2b6cb0"
 PLURAL = "#c05621"
 KILL = "#9b2c2c"
+CASP = "#2f855a"
 NULLS = (
     ("random", "x", "#5a67d8"),
     ("permuted_text", "+", "#2f855a"),
@@ -336,12 +338,466 @@ def f5_benchmark_construction(results: Results) -> Figure:
     return figure
 
 
+def f7_sota_frontier(results: Results) -> Figure:
+    """Draws F7: single-embedding SOTA frontier and retention Pareto.
+
+    Args:
+        results: The tracked result reader.
+
+    Returns:
+        Two-panel figure comparing 29 frozen encoders, prior counting
+        fine-tunes, Phase 5 Step B Tier C arms, and Phase 6 CASP.
+    """
+    p5a = results.json("results/phase5-step-a/decision.json")
+    p5b = results.json("results/phase5-step-b/decision.json")
+    p6a = results.json("results/phase6-audit/summary.json")
+    conf = results.json("results/phase6-casp/casp-r1/confirmatory.json")
+    t2_n = 491.0
+
+    figure = Figure(figsize=(8.6, 3.6), layout="constrained")
+    axes = figure.subplots(1, 2)
+
+    ax = axes[0]
+    p5_frozen = [r for r in p5a["records"] if r["group"] == "g_frozen"]
+    p5_tuned = [r for r in p5a["records"] if r["group"] == "g_tuned"]
+    p6_new = [r for r in p6a["rows"] if r["source"] == "phase6-audit"]
+
+    ax.scatter(
+        [r["total_params"] / 1e6 for r in p5_frozen],
+        [100.0 * r["t2_correct"] / t2_n for r in p5_frozen],
+        color=MUTED,
+        marker="o",
+        s=22,
+        alpha=0.85,
+        label="Phase 5A frozen (24)",
+    )
+    ax.scatter(
+        [r["total_params"] / 1e6 for r in p5_tuned],
+        [100.0 * r["t2_correct"] / t2_n for r in p5_tuned],
+        color=PLURAL,
+        marker="s",
+        s=28,
+        label="Prior counting fine-tunes (2)",
+    )
+    ax.scatter(
+        [r["total_params"] / 1e6 for r in p6_new],
+        [100.0 * r["t2_correct"] / t2_n for r in p6_new],
+        color=AXIS,
+        marker="^",
+        s=36,
+        label="Phase 6A frozen (5)",
+    )
+    b0_params = next(
+        r["total_params"]
+        for r in p5_frozen
+        if r["name"] == p5a["base"]["choice"]
+    )
+    ax.scatter(
+        [b0_params / 1e6 for _ in p5b["arms"]],
+        [100.0 * a["t2_correct"] / t2_n for a in p5b["arms"]],
+        color=KILL,
+        marker="x",
+        s=36,
+        label="Phase 5B Tier C (B4a, B4b)",
+    )
+    gopt_params = next(
+        r["total_params"] for r in p6_new if r["encoder"] == conf["base_name"]
+    )
+    casp_t2 = 100.0 * conf["t2"]["correct"] / t2_n
+    ax.scatter(
+        [gopt_params / 1e6],
+        [casp_t2],
+        color=CASP,
+        marker="*",
+        s=110,
+        zorder=5,
+        label="CASP casp-r1 (89.2%)",
+    )
+    ax.axhline(
+        100.0 * 410 / 540,
+        color=MUTED,
+        linestyle=":",
+        linewidth=0.9,
+        label="Paiss published (75.9%)",
+    )
+    ax.axhline(
+        100.0 * 411 / t2_n,
+        color=INK,
+        linestyle="--",
+        linewidth=0.9,
+        label="Paiss dominance (83.7%)",
+    )
+    ax.set_xscale("log")
+    ax.set_xticks([150, 300, 600, 1200, 2400])
+    ax.set_xticklabels(["150", "300", "600", "1200", "2400"])
+    ax.xaxis.set_minor_formatter(ticker.NullFormatter())
+    ax.set_xlabel("total parameters (M, log scale)")
+    ax.set_ylabel("CountBench-491 (T2) top-1 (%)")
+    ax.set_ylim(25, 96)
+    ax.set_title("A. Single-embedding SOTA frontier", loc="left")
+    ax.legend(fontsize=6.5, loc="lower right")
+
+    ax = axes[1]
+    pareto_points = [
+        (
+            0.0,
+            100.0 * 287 / t2_n,
+            "B0\n(SigLIP2-B/16)",
+            MUTED,
+            "o",
+            (5, -12),
+        ),
+        (
+            float(p5b["guards"]["B4a"]["imagenet_drop"]),
+            100.0 * p5b["arms"][0]["t2_correct"] / t2_n,
+            "B4a",
+            KILL,
+            "x",
+            (-16, 6),
+        ),
+        (
+            float(p5b["guards"]["B4b"]["imagenet_drop"]),
+            100.0 * p5b["arms"][1]["t2_correct"] / t2_n,
+            "B4b",
+            KILL,
+            "x",
+            (5, 4),
+        ),
+        (
+            0.0,
+            100.0 * 407 / t2_n,
+            "C**_frozen\n(gopt-384)",
+            AXIS,
+            "^",
+            (6, -12),
+        ),
+        (
+            float(conf["guards"]["imagenet_drop"]),
+            casp_t2,
+            "CASP casp-r1",
+            CASP,
+            "*",
+            (6, -4),
+        ),
+    ]
+    for drop, acc, label, color, marker, offset in pareto_points:
+        size = 110 if marker == "*" else 40
+        ax.scatter([drop], [acc], color=color, marker=marker, s=size, zorder=4)
+        ax.annotate(
+            label,
+            (drop, acc),
+            xytext=offset,
+            textcoords="offset points",
+            fontsize=7,
+            color=color,
+        )
+    ax.axvline(
+        1.0,
+        color=KILL,
+        linestyle="--",
+        linewidth=0.8,
+        label="IN-1k drop cap (1.0 pt)",
+    )
+    ax.axhline(100.0 * 411 / t2_n, color=INK, linestyle="--", linewidth=0.8)
+    ax.set_xlabel("ImageNet-1k 50k top-1 drop vs base (pts, lower is better)")
+    ax.set_ylabel("CountBench-491 (T2) top-1 (%)")
+    ax.set_xlim(-0.8, 6.4)
+    ax.set_ylim(42, 95)
+    ax.set_title("B. Counting vs zero-shot retention", loc="left")
+    ax.legend(fontsize=6.5, loc="lower left")
+
+    figure.suptitle(
+        "F7. Phase 5 and Phase 6 single-embedding dual-encoder SOTA"
+    )
+    return figure
+
+
+def f8_casp_per_count(results: Results) -> Figure:
+    """Draws F8: confirmatory rho_wc gains and per-count N=2..10 accuracy.
+
+    Args:
+        results: The tracked result reader.
+
+    Returns:
+        Two-panel figure for T1/T3 rho_wc and T2/T4 per-count accuracy.
+    """
+    conf = results.json("results/phase6-casp/casp-r1/confirmatory.json")
+    gopt = results.json("results/phase6-audit/siglip2-gopt-384.json")
+    fg = results.json("results/phase6-audit/fg-clip2-so400m.json")
+    manifest = results.json("results/phase6-audit/t4-manifest.json")
+    t4_truth = [int(item["count"]) for item in manifest["items"]]
+
+    figure = Figure(figsize=(8.6, 3.6), layout="constrained")
+    axes = figure.subplots(1, 2)
+
+    ax = axes[0]
+    benchmarks = ("T1\ncoco-fresh", "T3\npixmo-points", "T3\n5 unseen cats")
+    base_vals = [
+        float(conf["t1"]["base_rho_wc"]),
+        float(conf["t3"]["base_rho_wc"]),
+        float(conf["t3"]["transfer_5cat"]["base_rho_wc"]),
+    ]
+    probe_vals = [
+        float(conf["t1"]["base_probe_rho_wc"]),
+        float(conf["t3"]["base_probe_rho_wc"]),
+        float(conf["t3"]["transfer_5cat"]["base_probe_rho_wc"]),
+    ]
+    casp_vals = [
+        float(conf["t1"]["arm_rho_wc"]),
+        float(conf["t3"]["arm_rho_wc"]),
+        float(conf["t3"]["transfer_5cat"]["arm_rho_wc"]),
+    ]
+    x = [0.0, 1.0, 2.0]
+    width = 0.25
+    ax.bar(
+        [p - width for p in x],
+        base_vals,
+        width,
+        color=MUTED,
+        label="Frozen base (gopt-384)",
+    )
+    ax.bar(
+        x,
+        probe_vals,
+        width,
+        color=AXIS,
+        label="Frozen linear probe",
+    )
+    ax.bar(
+        [p + width for p in x],
+        casp_vals,
+        width,
+        color=CASP,
+        label="CASP casp-r1",
+    )
+    ax.set_xticks(x)
+    ax.set_xticklabels(benchmarks)
+    ax.set_ylabel("item-weighted Spearman rho_wc")
+    ax.set_ylim(0.0, 0.56)
+    ax.set_title("A. Balanced T1 and T3 ordering", loc="left")
+    ax.legend(fontsize=6.5, loc="upper right")
+
+    ax = axes[1]
+    counts = list(range(2, 11))
+    t2_casp = [
+        100.0 * float(conf["t2"]["per_count"][str(n)]["top1"]) for n in counts
+    ]
+    t4_casp = [
+        100.0 * float(conf["t4"]["per_count"][str(n)]["top1"]) for n in counts
+    ]
+    gopt_preds = [int(p) for p in gopt["t4"]["predictions"]]
+    fg_preds = [int(p) for p in fg["t4"]["predictions"]]
+    t4_base = [
+        100.0
+        * sum(gopt_preds[i] == n for i, t in enumerate(t4_truth) if t == n)
+        / 50.0
+        for n in counts
+    ]
+    t4_fg = [
+        100.0
+        * sum(fg_preds[i] == n for i, t in enumerate(t4_truth) if t == n)
+        / 50.0
+        for n in counts
+    ]
+    ax.plot(
+        counts,
+        t2_casp,
+        color=CASP,
+        marker="o",
+        linewidth=1.5,
+        label="T2 CASP casp-r1 (89.2%)",
+    )
+    ax.plot(
+        counts,
+        t4_casp,
+        color=CASP,
+        linestyle="--",
+        marker="^",
+        linewidth=1.3,
+        label="T4 CASP casp-r1 (33.8%)",
+    )
+    ax.plot(
+        counts,
+        t4_fg,
+        color=PLURAL,
+        linestyle=":",
+        marker="s",
+        linewidth=1.1,
+        label="T4 fg-clip2-so400m (28.7%)",
+    )
+    ax.plot(
+        counts,
+        t4_base,
+        color=AXIS,
+        linestyle=":",
+        marker="v",
+        linewidth=1.1,
+        label="T4 gopt-384 base (26.2%)",
+    )
+    ax.set_xticks(counts)
+    ax.set_xlabel("ground-truth count N")
+    ax.set_ylabel("9-way top-1 accuracy (%)")
+    ax.set_ylim(0, 105)
+    ax.set_title("B. Per-count accuracy (T2 and sealed T4)", loc="left")
+    ax.legend(
+        fontsize=6.2,
+        loc="upper right",
+        bbox_to_anchor=(0.99, 0.74),
+        frameon=True,
+        facecolor="white",
+        framealpha=0.9,
+        edgecolor="none",
+    )
+
+    figure.suptitle("F8. Phase 6 confirmatory gains across benchmarks and N")
+    return figure
+
+
+def f9_casp_dev_wise_ft(results: Results) -> Figure:
+    """Draws F9: Stage 6B Dev Suite trajectory and decoupled WiSE-FT sweep.
+
+    Args:
+        results: The tracked result reader.
+
+    Returns:
+        Two-panel figure for Dev Suite dynamics and step-200 WiSE-FT trade-off.
+    """
+    train_sum = results.json("results/phase6-casp/casp-r1/train_summary.json")
+    wise_ft = results.json("results/phase6-casp/casp-r1/wise_ft.json")
+    base_ret = float(wise_ft["base_d_ret"])
+    sel_step = int(wise_ft["selected_checkpoint_step"])
+
+    figure = Figure(figsize=(8.6, 3.6), layout="constrained")
+    axes = figure.subplots(1, 2)
+
+    ax = axes[0]
+    steps = [int(e["step"]) for e in train_sum["dev_history"]]
+    d_nat = [
+        100.0 * float(e["metrics"]["d_nat_top1"])
+        for e in train_sum["dev_history"]
+    ]
+    d_b_rho = [
+        100.0 * float(e["metrics"]["d_b_rho"]) for e in train_sum["dev_history"]
+    ]
+    d_ret_drop = [
+        base_ret - float(e["metrics"]["d_ret_r1"])
+        for e in train_sum["dev_history"]
+    ]
+    ax.plot(steps, d_nat, color=CASP, marker="o", label="D_nat top-1 (%)")
+    ax.plot(
+        steps,
+        d_b_rho,
+        color=AXIS,
+        marker="s",
+        label="D_b rho_wc (x100)",
+    )
+    ax.axvline(sel_step, color=MUTED, linestyle="--", linewidth=0.8)
+    ax.set_xlabel("training step")
+    ax.set_ylabel("counting dev score (%)")
+    ax.set_ylim(24, 70)
+    ax.set_title("A. Stage 6B Dev Suite trajectory", loc="left")
+
+    ax_r = ax.twinx()
+    ax_r.spines["top"].set_visible(False)
+    ax_r.plot(
+        steps,
+        d_ret_drop,
+        color=KILL,
+        linestyle=":",
+        marker="^",
+        label="D_ret R@1 drop (pts)",
+    )
+    ax_r.axhline(
+        float(wise_ft["max_ret_drop"]),
+        color=KILL,
+        linestyle="--",
+        linewidth=0.7,
+        alpha=0.7,
+    )
+    ax_r.set_ylabel("D_ret R@1 drop (pts)", color=KILL)
+    ax_r.set_ylim(-0.2, 2.6)
+    h1, l1 = ax.get_legend_handles_labels()
+    h2, l2 = ax_r.get_legend_handles_labels()
+    ax.legend(h1 + h2, l1 + l2, fontsize=6.2, loc="lower right")
+
+    ax = axes[1]
+    sweep_200 = next(
+        s for s in wise_ft["sweeps"] if int(s["checkpoint_step"]) == sel_step
+    )
+    drops = [
+        base_ret - float(g["metrics"]["d_ret_r1"]) for g in sweep_200["grid"]
+    ]
+    nats = [
+        100.0 * float(g["metrics"]["d_nat_top1"]) for g in sweep_200["grid"]
+    ]
+    a_vis = [float(g["alpha_vis"]) for g in sweep_200["grid"]]
+    sc = ax.scatter(
+        drops,
+        nats,
+        c=a_vis,
+        cmap="viridis",
+        s=26,
+        alpha=0.85,
+    )
+    sel = sweep_200["selected"]
+    raw_pt = next(
+        g
+        for g in sweep_200["grid"]
+        if float(g["alpha_vis"]) == 1.0 and float(g["alpha_text"]) == 1.0
+    )
+    ax.scatter(
+        [base_ret - float(raw_pt["metrics"]["d_ret_r1"])],
+        [100.0 * float(raw_pt["metrics"]["d_nat_top1"])],
+        color=KILL,
+        marker="x",
+        s=65,
+        zorder=5,
+        label="Raw step 200 (1.0, 1.0)",
+    )
+    ax.scatter(
+        [base_ret - float(sel["d_ret_r1"])],
+        [100.0 * float(sel["d_nat_top1"])],
+        color=CASP,
+        marker="*",
+        s=120,
+        zorder=6,
+        label="Selected WiSE-FT (0.9, 1.0)",
+    )
+    ax.axvline(
+        float(wise_ft["max_ret_drop"]),
+        color=KILL,
+        linestyle="--",
+        linewidth=0.8,
+        label="D_ret drop cap (1.0 pt)",
+    )
+    figure.colorbar(sc, ax=ax, shrink=0.85, label="alpha_vis")
+    ax.set_xlabel("D_ret R@1 drop vs base (pts)")
+    ax.set_ylabel("D_nat 9-way top-1 (%)")
+    ax.set_title("B. Step-200 decoupled WiSE-FT grid", loc="left")
+    ax.legend(
+        fontsize=6.2,
+        loc="lower right",
+        frameon=True,
+        facecolor="white",
+        framealpha=0.92,
+        edgecolor="none",
+    )
+
+    figure.suptitle(
+        "F9. Stage 6B Dev Suite dynamics and decoupled WiSE-FT selection"
+    )
+    return figure
+
+
 FIGURES: tuple[tuple[str, Callable[[Results], Figure]], ...] = (
     ("f1_phase_map", f1_phase_map),
     ("f2_phase4_primary", f2_phase4_primary),
     ("f3_one_vs_many", f3_one_vs_many),
     ("f4_secondary_references", f4_secondary_references),
     ("f5_benchmark_construction", f5_benchmark_construction),
+    ("f7_sota_frontier", f7_sota_frontier),
+    ("f8_casp_per_count", f8_casp_per_count),
+    ("f9_casp_dev_wise_ft", f9_casp_dev_wise_ft),
 )
 
 
