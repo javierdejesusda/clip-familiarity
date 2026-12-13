@@ -212,6 +212,18 @@ def test_spatial_density_head_and_loss() -> None:
     assert float(patches.grad[1].abs().sum()) == 0.0
 
 
+def test_spatial_density_head_initializes_near_realistic_total_count() -> None:
+    torch.manual_seed(7)
+    head = casp.SpatialDensityHead(width=64, hidden=32)
+    patches = torch.randn(4, 576, 64)
+    query = torch.randn(4, 64)
+    with torch.no_grad():
+        pred = head(patches, query)
+    totals = pred.sum(dim=-1)
+    assert float(totals.min()) > 1.0
+    assert float(totals.max()) < 15.0
+
+
 def test_count_emd_loss_penalizes_ordinal_distance() -> None:
     target = torch.tensor([2])  # N = 4 (index 2 in 2..10)
     exact = torch.full((1, 9), -10.0)

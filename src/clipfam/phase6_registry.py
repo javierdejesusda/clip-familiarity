@@ -467,6 +467,39 @@ def _hf_param_counts(model: nn.Module) -> tuple[int, int, int]:
     return vision, text, total
 
 
+def _repair_fgclip2_text_buffers(
+    model: nn.Module, device: torch.device
+) -> None:
+    """Rebuilds FG-CLIP 2 text buffers corrupted by Transformers meta init.
+
+    Transformers 5.x instantiates remote-code models on the meta device, leaving
+    non-persistent `position_ids` uninitialized and plain attributes `mask1` /
+    `mask2` on meta. Rebuilding them restores the exact values defined in
+    `Fgclip2TextEmbeddings.__init__`.
+    """
+    text_model: Any = getattr(model, "text_model", None)
+    embeddings: Any = getattr(text_model, "embeddings", None)
+    cfg: Any = getattr(text_model, "config", None)
+    if embeddings is None or cfg is None:
+        raise ValueError(
+            "FG-CLIP 2 model is missing text_model.embeddings or config"
+        )
+    longtext_len = int(getattr(cfg, "longtext_len", 196))
+    keep_len = int(getattr(cfg, "keep_len", 20))
+    pos = (
+        torch.arange(longtext_len, dtype=torch.long, device=device)
+        .expand((1, -1))
+        .contiguous()
+    )
+    embeddings.register_buffer("position_ids", pos, persistent=False)
+    mask1 = torch.zeros((longtext_len, 1), dtype=torch.float32, device=device)
+    mask1[:keep_len, :] = 1.0
+    mask2 = torch.zeros((longtext_len, 1), dtype=torch.float32, device=device)
+    mask2[keep_len:, :] = 1.0
+    embeddings.mask1 = mask1
+    embeddings.mask2 = mask2
+
+
 def load_candidate(
     entry: Phase6Candidate,
     *,
@@ -508,6 +541,8 @@ def load_candidate(
     else:
         raise ValueError(f"Unknown loader {entry.loader!r}")
     model.to(torch_device)
+    if entry.loader == HF_FGCLIP2:
+        _repair_fgclip2_text_buffers(model, torch_device)
     model.eval()
     tokenizer = AutoTokenizer.from_pretrained(entry.repo_id, **common)
     processor_cls: Any = AutoImageProcessor

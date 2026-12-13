@@ -191,3 +191,49 @@ def test_hf_token_counts_includes_special_tokens() -> None:
     tok = _FakeTokenizer()
     counts = reg6.hf_token_counts(tok, ["Two Dogs", "a b c d"], lowercase=True)
     assert counts.tolist() == [4, 6]
+
+
+def test_repair_fgclip2_text_buffers_replaces_meta_and_uninitialized() -> None:
+    class _FakeCfg:
+        longtext_len = 196
+        keep_len = 20
+
+    class _FakeTextEmb(torch.nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            # Simulate transformers v5 meta-init leaving non-persistent
+            # position_ids with garbage ints and mask1/mask2 on meta device.
+            self.register_buffer(
+                "position_ids",
+                torch.full((1, 196), 999_999, dtype=torch.long),
+                persistent=False,
+            )
+            self.mask1 = torch.empty((196, 1), device="meta")
+            self.mask2 = torch.empty((196, 1), device="meta")
+
+    class _FakeTextModel(torch.nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.config = _FakeCfg()
+            self.embeddings = _FakeTextEmb()
+
+    class _FakeFgClip(torch.nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.text_model = _FakeTextModel()
+
+    model = _FakeFgClip()
+    reg6._repair_fgclip2_text_buffers(model, torch.device("cpu"))
+    emb = model.text_model.embeddings
+    expected_pos = torch.arange(196, dtype=torch.long).unsqueeze(0)
+    assert isinstance(emb.position_ids, torch.Tensor)
+    assert torch.equal(emb.position_ids, expected_pos)
+    assert emb.position_ids.device.type == "cpu"
+    assert emb.mask1.device.type == "cpu"
+    assert emb.mask2.device.type == "cpu"
+    assert emb.mask1.shape == (196, 1)
+    assert emb.mask2.shape == (196, 1)
+    assert float(emb.mask1[:20].sum()) == 20.0
+    assert float(emb.mask1[20:].sum()) == 0.0
+    assert float(emb.mask2[:20].sum()) == 0.0
+    assert float(emb.mask2[20:].sum()) == 176.0

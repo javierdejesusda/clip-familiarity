@@ -270,6 +270,8 @@ class SpatialDensityHead(nn.Module):
         self.query_proj = nn.Linear(width, hidden)
         self.norm = nn.LayerNorm(hidden)
         self.out = nn.Linear(hidden, 1)
+        nn.init.normal_(self.out.weight, std=0.01)
+        nn.init.constant_(self.out.bias, -4.5)
 
     def forward(
         self, patch_tokens: torch.Tensor, query_embed: torch.Tensor
