@@ -50,6 +50,9 @@ def test_figures_are_written_as_pdf_and_png(tmp_path: pathlib.Path) -> None:
         "f3_one_vs_many",
         "f4_secondary_references",
         "f5_benchmark_construction",
+        "f7_sota_frontier",
+        "f8_casp_per_count",
+        "f9_casp_dev_wise_ft",
     }
     for stem in stems:
         png = out / f"{stem}.png"
@@ -84,3 +87,26 @@ def test_default_output_is_reports_paper() -> None:
     build = _module("build")
 
     assert pathlib.Path("reports", "paper") == build.DEFAULT_OUT
+
+
+def test_phase6_figures_have_expected_panels_and_labels() -> None:
+    paper_data = _module("paper_data")
+    figures = _module("paper_figures")
+    results = paper_data.Results(ROOT)
+
+    f7 = figures.f7_sota_frontier(results)
+    assert len(f7.axes) == 2
+    f7b_legend = [t.get_text() for t in f7.axes[1].get_legend().get_texts()]
+    assert any("Paiss dominance" in label for label in f7b_legend)
+
+    f8 = figures.f8_casp_per_count(results)
+    assert len(f8.axes) == 2
+    f8b_legend = [t.get_text() for t in f8.axes[1].get_legend().get_texts()]
+    assert any("89.2%" in label for label in f8b_legend)
+    assert any("33.8%" in label for label in f8b_legend)
+
+    f9 = figures.f9_casp_dev_wise_ft(results)
+    assert len(f9.axes) == 4  # panel A, panel A twinx, panel B, colorbar
+    f9a_legend = [t.get_text() for t in f9.axes[0].get_legend().get_texts()]
+    assert any("D_ret drop cap" in label for label in f9a_legend)
+    assert "rho_wc" in f9.axes[0].get_ylabel()

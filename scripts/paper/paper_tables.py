@@ -1,4 +1,4 @@
-"""Paper tables T1 to T8 and the derived secondary labels.
+"""Paper tables T1 to T12 and the derived secondary labels.
 
 Each table is formatting of committed numbers. Medians, ranges and counts
 over the 18 checkpoints are arithmetic on committed fields; none is a
@@ -11,7 +11,9 @@ from collections.abc import Mapping
 from collections.abc import Sequence
 import csv
 import dataclasses
+from fractions import Fraction
 import io
+import math
 import pathlib
 from typing import Any
 
@@ -89,8 +91,53 @@ class Table:
         return buffer.getvalue()
 
 
+def _f2(value: float) -> str:
+    return f"{value:.2f}"
+
+
 def _f3(value: float) -> str:
     return f"{value:.3f}"
+
+
+def _f4(value: float) -> str:
+    return f"{value:.4f}"
+
+
+def _sf4(value: float) -> str:
+    return f"{value:+.4f}"
+
+
+def _pct(value: float) -> str:
+    return f"{100.0 * value:.2f}"
+
+
+def _p(value: float) -> str:
+    return f"{value:.3g}"
+
+
+def _params_m(total_params: int) -> str:
+    return f"{total_params / 1_000_000:.1f}"
+
+
+def _exact_mcnemar_p(arm_only: int, other_only: int) -> float:
+    """Computes the exact two-sided McNemar binomial p-value.
+
+    Uses arbitrary-precision `Fraction` arithmetic to avoid float overflow
+    when the number of discordant pairs is large.
+
+    Args:
+        arm_only: Items correct for the candidate arm only.
+        other_only: Items correct for the reference arm only.
+
+    Returns:
+        Exact two-sided binomial p-value in [0.0, 1.0].
+    """
+    total = arm_only + other_only
+    if total == 0:
+        return 1.0
+    k = min(arm_only, other_only)
+    tail = sum(math.comb(total, i) for i in range(k + 1))
+    return min(1.0, float(Fraction(2 * tail, 1 << total)))
 
 
 def _yes(value: object) -> str:
@@ -923,6 +970,654 @@ def t8_earlier_phases(results: Results) -> list[Table]:
     ]
 
 
+def t9_phase5_step_a(results: Results) -> Table:
+    """Builds T9: the 26-encoder Phase 5 Step A baseline audit.
+
+    Args:
+        results: The tracked result reader.
+
+    Returns:
+        One row per encoder ordered by group and descending T2 score.
+    """
+    decision = results.json("results/phase5-step-a/decision.json")
+    records = sorted(
+        decision["records"],
+        key=lambda r: (
+            0 if r["group"] == "g_frozen" else 1,
+            -int(r["t2_correct"]),
+            str(r["name"]),
+        ),
+    )
+    rows: list[tuple[str, ...]] = []
+    for rec in records:
+        name = str(rec["name"])
+        detail = results.json(f"results/phase5-step-a/{name}.json")
+        t2_n = int(detail["t2"]["items"])
+        t2_c = int(rec["t2_correct"])
+        if rec["parity_10k"]["state"] == "passed":
+            parity = "10k pass"
+        elif rec["parity_1k"]["state"] == "passed":
+            parity = "1k pass"
+        else:
+            parity = str(rec["parity_10k"]["state"])
+        rows.append(
+            (
+                name,
+                str(rec["group"]),
+                str(rec["corpus"]),
+                str(rec["license_id"]),
+                _params_m(int(rec["total_params"])),
+                parity,
+                f"{t2_c}/{t2_n}",
+                _pct(t2_c / t2_n),
+                _f3(float(detail["t1"]["s"]["weighted"])),
+                _f3(float(detail["t3"]["s"]["weighted"])),
+                _f3(float(rec["d_probe_rho_wc"])),
+            )
+        )
+    c_star = decision["c_star"]
+    base_choice = decision["base"]["choice"]
+    return Table(
+        "t9_phase5_step_a",
+        "T9. Phase 5 Step A: 26-encoder frozen and fine-tuned baseline audit",
+        (
+            "encoder",
+            "group",
+            "corpus",
+            "license",
+            "params_m",
+            "parity",
+            "t2_correct",
+            "t2_top1_pct",
+            "t1_rho_wc",
+            "t3_rho_wc",
+            "d_probe_rho_wc",
+        ),
+        tuple(rows),
+        (
+            "Source: results/phase5-step-a/decision.json and per-encoder "
+            "results/phase5-step-a/<encoder>.json.",
+            f"C*_step_a: {c_star['name']} ({c_star['t2_correct']}/491). "
+            f"Step B base selected under <=450M vision-parameter margin rule: "
+            f"{base_choice}.",
+        ),
+    )
+
+
+def t10_phase5_step_b(results: Results) -> Table:
+    """Builds T10: Phase 5 Step B B0 baseline and Tier C LoRA arms.
+
+    Args:
+        results: The tracked result reader.
+
+    Returns:
+        Comparison table for B0, B4a, and B4b on T2, T1, T3, and guards.
+    """
+    decision = results.json("results/phase5-step-b/decision.json")
+    b0 = results.json("results/phase5-step-b/b0.json")
+    guards_ref = decision["guards"]["B4a"]
+    t2_n = int(decision["t2_items"])
+    b0_t2 = int(b0["t2"]["correct"])
+    b0_sec = decision["secondary"]["B0"]
+    b0_base = str(decision["inputs"]["b0"]["base"])
+    rows: list[tuple[str, ...]] = [
+        (
+            f"B0 ({b0_base})",
+            f"{b0_t2}/{t2_n}",
+            _pct(b0_t2 / t2_n),
+            "-",
+            _f4(float(b0["readout"]["T1"]["rho_wc"])),
+            _f4(float(b0["readout"]["T3"]["rho_wc"])),
+            _f4(float(b0_sec["transfer_t3"]["weighted"])),
+            _f3(float(guards_ref["imagenet_b0"]["top1"])),
+            _f3(0.0),
+            _f2(float(guards_ref["flickr_b0"]["r1"])),
+            _f2(0.0),
+            "baseline",
+            "baseline",
+        )
+    ]
+    for arm_entry in decision["arms"]:
+        name = str(arm_entry["name"])
+        ep = results.json(f"results/phase5-step-b/{name}-endpoints.json")
+        guard = decision["guards"][name]
+        sec = decision["secondary"][name]
+        t2_c = int(arm_entry["t2_correct"])
+        h1 = arm_entry["h1"]
+        rows.append(
+            (
+                name,
+                f"{t2_c}/{t2_n}",
+                _pct(t2_c / t2_n),
+                f"{_p(float(h1['p_value']))} "
+                f"({h1['arm_only']} vs {h1['other_only']})",
+                _f4(float(ep["readout"]["T1"]["rho_wc"])),
+                _f4(float(ep["readout"]["T3"]["rho_wc"])),
+                _f4(float(sec["transfer_t3"]["weighted"])),
+                _f3(float(guard["imagenet_arm"]["top1"])),
+                _f3(float(guard["imagenet_drop"])),
+                _f2(float(guard["flickr_arm"]["r1"])),
+                _f2(float(guard["flickr_drop"])),
+                _yes(guard["holds"]),
+                f"fail ({arm_entry['first_failure']})",
+            )
+        )
+    b0_probe = b0["probe"]["rho_wc"]
+    family = decision["family"]
+    return Table(
+        "t10_phase5_step_b",
+        f"T10. Phase 5 Step B: B0 baseline and Tier {decision['tier']} "
+        "LoRA arms (B4a, B4b)",
+        (
+            "arm",
+            "t2_correct",
+            "t2_top1_pct",
+            "h1_mcnemar_p",
+            "t1_rho_wc",
+            "t3_rho_wc",
+            "t3_transfer_5cat",
+            "in1k_50k_pct",
+            "in1k_drop_pts",
+            "flickr_r1_pct",
+            "flickr_drop_pts",
+            "guards_hold",
+            "verdict",
+        ),
+        tuple(rows),
+        (
+            "Source: results/phase5-step-b/decision.json, b0.json, "
+            "B4a-endpoints.json, and B4b-endpoints.json.",
+            f"Tier {decision['tier']} outcome: "
+            f"{', '.join(decision['tier_reasons'])}. "
+            f"Family level = {_f3(float(family['level']))} "
+            f"(Bonferroni over {int(family['m'])} arms). "
+            f"B0 linear-probe reference: T1 = {_f4(float(b0_probe['T1']))}, "
+            f"T3 = {_f4(float(b0_probe['T3']))}.",
+            f"H1 McNemar cells report (arm_only vs B0_only); both arms scored "
+            f"below B0 on T2 and exceeded guard caps (ImageNet-1k <= "
+            f"{_f3(float(guards_ref['imagenet_max_drop']))} pts, Flickr30k <= "
+            f"{_f2(float(guards_ref['flickr_max_drop']))} pts).",
+        ),
+    )
+
+
+def t11_phase6_stage6a_audit(results: Results) -> Table:
+    """Builds T11: Phase 6 Stage 6A frozen SOTA audit and sealed T4.
+
+    Args:
+        results: The tracked result reader.
+
+    Returns:
+        Six-encoder audit table with transparent anchor cross-run footnote.
+    """
+    summary = results.json("results/phase6-audit/summary.json")
+    in50k = results.json("results/phase6-audit/imagenet-50k.json")
+    manifest = results.json("results/phase6-audit/t4-manifest.json")
+    p5_anchor = results.json("results/phase5-step-a/siglip2-so400m-384.json")
+    p6_anchor = results.json("results/phase6-audit/siglip2-so400m-384.json")
+    anchor_diffs = sum(
+        a != b
+        for a, b in zip(
+            p5_anchor["t2"]["predictions"],
+            p6_anchor["t2"]["predictions"],
+            strict=True,
+        )
+    )
+    rows: list[tuple[str, ...]] = []
+    for row in summary["rows"]:
+        enc = str(row["encoder"])
+        detail = results.json(f"results/phase6-audit/{enc}.json")
+        t2_c = int(row["t2_correct"])
+        t2_n = int(row["t2_items"])
+        t4_c = int(row["t4_correct"])
+        t4_n = int(detail["t4"]["items"])
+        is_anchor = enc == "siglip2-so400m-384"
+        star = "*" if is_anchor else ""
+        mc = row["mcnemar_vs_so400m_384"]
+        mc_cell = "anchor" if mc is None else _p(float(mc["p_value"]))
+        in50k_cell = _f3(float(in50k[enc]["top1"])) if enc in in50k else "-"
+        rows.append(
+            (
+                enc,
+                str(row["corpus"]),
+                _params_m(int(row["total_params"])),
+                _f2(float(detail["parity"]["measured_top1"])),
+                in50k_cell,
+                _f2(float(detail["flickr_1k"]["r1"])),
+                f"{t2_c}/{t2_n}{star}",
+                f"{_pct(t2_c / t2_n)}{star}",
+                mc_cell,
+                _f4(float(row["t1_s_weighted"])),
+                _f4(float(row["t3_s_weighted"])),
+                f"{t4_c}/{t4_n}",
+                _pct(t4_c / t4_n),
+            )
+        )
+    p5_t2 = int(p5_anchor["t2"]["correct"])
+    p6_t2 = int(p6_anchor["t2"]["correct"])
+    t2_n = int(p5_anchor["t2"]["items"])
+    p6_t4 = int(p6_anchor["t4"]["correct"])
+    t4_n = int(p6_anchor["t4"]["items"])
+    dom_list = summary["frozen_beats_paiss_dominance"] or ["none"]
+    stat_list = summary["frozen_beats_paiss_statistical"] or ["none"]
+    return Table(
+        "t11_phase6_stage6a_audit",
+        "T11. Phase 6 Stage 6A: frozen single-embedding SOTA audit and "
+        "sealed T4",
+        (
+            "encoder",
+            "corpus",
+            "params_m",
+            "parity_10k_pct",
+            "in1k_50k_pct",
+            "flickr_r1_pct",
+            "t2_correct",
+            "t2_top1_pct",
+            "mcnemar_vs_so400m_p",
+            "t1_rho_wc",
+            "t3_rho_wc",
+            "t4_correct",
+            "t4_top1_pct",
+        ),
+        tuple(rows),
+        (
+            "Source: results/phase6-audit/summary.json, imagenet-50k.json, "
+            "per-encoder results/phase6-audit/<encoder>.json, and "
+            "results/phase5-step-a/siglip2-so400m-384.json.",
+            f"* Anchor cross-run tie difference (siglip2-so400m-384): "
+            f"summary.json uses Phase 5 Step A ({p5_t2}/{t2_n}, "
+            f"{_pct(p5_t2 / t2_n)}%) for T1/T2/T3 and the Stage 6A anchor "
+            f"re-run ({p6_t4}/{t4_n}, {_pct(p6_t4 / t4_n)}%) for sealed T4, "
+            f"whereas results/phase6-audit/siglip2-so400m-384.json recorded "
+            f"{p6_t2}/{t2_n} ({_pct(p6_t2 / t2_n)}%) on T2 ({anchor_diffs} "
+            "differing prediction out of 491 across GPU runs; zero effect on "
+            "C**_frozen selection, Paiss comparisons, or any confirmatory "
+            "McNemar test).",
+            f"C**_frozen = recommended_base = {summary['recommended_base']} "
+            f"({summary['c_star_frozen']['t2_correct']}/491). "
+            f"Frozen beats Paiss statistical (>="
+            f"{summary['paiss_statistical_threshold']}/491): "
+            f"{', '.join(stat_list)}; beats Paiss dominance (>="
+            f"{summary['paiss_dominance_threshold']}/491): "
+            f"{', '.join(dom_list)}.",
+            f"Sealed T4 source: {manifest['repo']} ({len(manifest['items'])} "
+            f"items, {manifest['per_count_quota']} per count for N = 2..10, "
+            f"{manifest['e_closure_removed']} E-closure items removed).",
+        ),
+    )
+
+
+def _t12_confirmatory(
+    conf: Mapping[str, Any],
+    audit_summary: Mapping[str, Any],
+    fg: Mapping[str, Any],
+    t4_truth: Sequence[int],
+) -> Table:
+    casp_t4_ok = [
+        p == t for p, t in zip(conf["t4"]["predictions"], t4_truth, strict=True)
+    ]
+    fg_t4_ok = [
+        p == t for p, t in zip(fg["t4"]["predictions"], t4_truth, strict=True)
+    ]
+    fg_arm_only = sum(
+        a and not b for a, b in zip(casp_t4_ok, fg_t4_ok, strict=True)
+    )
+    fg_other_only = sum(
+        not a and b for a, b in zip(casp_t4_ok, fg_t4_ok, strict=True)
+    )
+    fg_mcnemar_p = _exact_mcnemar_p(fg_arm_only, fg_other_only)
+
+    t1 = conf["t1"]
+    t2 = conf["t2"]
+    t3 = conf["t3"]
+    t3_tr = t3["transfer_5cat"]
+    t4 = conf["t4"]
+    guards = conf["guards"]
+    verdict = conf["verdict"]
+    criteria_keys = [k for k in verdict if not k.startswith("all_")]
+    passed_criteria = sum(bool(verdict[k]) for k in criteria_keys)
+    total_criteria = len(criteria_keys)
+    passed_keys = sum(bool(v) for v in verdict.values())
+    total_keys = len(verdict)
+
+    mc_t2 = t2["mcnemar_vs_c_star"]
+    paiss = t2["paiss"]
+    mc_t4 = t4["mcnemar_vs_c_star"]
+    in_arm = guards["imagenet_arm"]
+    in_b0 = guards["imagenet_b0"]
+    fl_arm = guards["flickr_arm"]
+    fl_b0 = guards["flickr_b0"]
+
+    conf_rows: list[tuple[str, ...]] = [
+        (
+            "T2 CountBench-491 (vs C**_frozen / base)",
+            f"{mc_t2['other_correct']}/{t2['items']} "
+            f"({_pct(mc_t2['other_correct'] / t2['items'])}%)",
+            f"stat >= {audit_summary['paiss_statistical_threshold']}"
+            f"/{t2['items']}",
+            f"{t2['correct']}/{t2['items']} ({_pct(t2['top1'])}%; "
+            f"Wilson 95% CI [{_pct(t2['wilson_low'])}%, "
+            f"{_pct(t2['wilson_high'])}%])",
+            f"{t2['correct'] - mc_t2['other_correct']:+d} items",
+            f"McNemar p = {_p(float(mc_t2['p_value']))} "
+            f"({mc_t2['arm_only']} vs {mc_t2['other_only']})",
+            _yes(
+                verdict["t2_beats_c_star"]
+                and verdict["t2_beats_base"]
+                and verdict["t2_beats_paiss_statistical"]
+            ),
+        ),
+        (
+            "T2 CountBench-491 (vs Paiss dominance)",
+            f"{paiss['paiss']['correct']}/{paiss['paiss']['items']} "
+            f"({_pct(paiss['paiss']['correct'] / paiss['paiss']['items'])}%)",
+            f"dom >= {paiss['dominance_bound']}/{t2['items']}",
+            f"{t2['correct']}/{t2['items']} ({_pct(t2['top1'])}%)",
+            f"{t2['correct'] - paiss['dominance_bound']:+d} above dominance "
+            "bound",
+            f"one-sided z = {_f2(float(paiss['z']))}, "
+            f"Fisher p = {_p(float(paiss['fisher_p']))}",
+            _yes(verdict["t2_beats_paiss_dominance"]),
+        ),
+        (
+            "T1 coco-fresh (rho_wc)",
+            _f4(float(t1["base_rho_wc"])),
+            f"probe {_f4(float(t1['base_probe_rho_wc']))}",
+            _f4(float(t1["arm_rho_wc"])),
+            f"{_sf4(float(t1['test']['delta_s']['point']))} "
+            f"[{_f4(float(t1['test']['delta_s']['low']))}, "
+            f"{_f4(float(t1['test']['delta_s']['high']))}] vs base; "
+            f"{_sf4(float(t1['test']['delta_p']['point']))} "
+            f"[{_f4(float(t1['test']['delta_p']['low']))}, "
+            f"{_f4(float(t1['test']['delta_p']['high']))}] vs probe",
+            f"{conf['replicates']:,} image bootstrap",
+            _yes(verdict["t1_beats_base_and_probe"]),
+        ),
+        (
+            "T3 pixmo-points (rho_wc)",
+            _f4(float(t3["base_rho_wc"])),
+            f"probe {_f4(float(t3['base_probe_rho_wc']))}",
+            _f4(float(t3["arm_rho_wc"])),
+            f"{_sf4(float(t3['test']['delta_s']['point']))} "
+            f"[{_f4(float(t3['test']['delta_s']['low']))}, "
+            f"{_f4(float(t3['test']['delta_s']['high']))}] vs base; "
+            f"{_sf4(float(t3['test']['delta_p']['point']))} "
+            f"[{_f4(float(t3['test']['delta_p']['low']))}, "
+            f"{_f4(float(t3['test']['delta_p']['high']))}] vs probe",
+            f"{conf['replicates']:,} image bootstrap",
+            _yes(verdict["t3_beats_base_and_probe"]),
+        ),
+        (
+            "T3 unseen 5-cat transfer (rho_wc)",
+            _f4(float(t3_tr["base_rho_wc"])),
+            f"probe {_f4(float(t3_tr['base_probe_rho_wc']))}",
+            _f4(float(t3_tr["arm_rho_wc"])),
+            f"{_sf4(float(t3_tr['test']['delta_s']['point']))} "
+            f"[{_f4(float(t3_tr['test']['delta_s']['low']))}, "
+            f"{_f4(float(t3_tr['test']['delta_s']['high']))}] vs base; "
+            f"{_sf4(float(t3_tr['test']['delta_p']['point']))} "
+            f"[{_f4(float(t3_tr['test']['delta_p']['low']))}, "
+            f"{_f4(float(t3_tr['test']['delta_p']['high']))}] vs probe",
+            f"{conf['replicates']:,} image bootstrap",
+            _yes(t3_tr["test"]["passed"]),
+        ),
+        (
+            "T4 sealed TallyQA-VG (vs C**_frozen / base)",
+            f"{mc_t4['other_correct']}/{t4['items']} "
+            f"({_pct(mc_t4['other_correct'] / t4['items'])}%)",
+            "two-sided p < 0.05",
+            f"{t4['correct']}/{t4['items']} ({_pct(t4['top1'])}%; "
+            f"Wilson 95% CI [{_pct(t4['wilson_low'])}%, "
+            f"{_pct(t4['wilson_high'])}%])",
+            f"{t4['correct'] - mc_t4['other_correct']:+d} items",
+            f"McNemar p = {_p(float(mc_t4['p_value']))} "
+            f"({mc_t4['arm_only']} vs {mc_t4['other_only']})",
+            _yes(verdict["t4_beats_c_star"] and verdict["t4_beats_base"]),
+        ),
+        (
+            "T4 sealed TallyQA-VG (vs top frozen fg-clip2-so400m)",
+            f"{fg['t4']['correct']}/{t4['items']} "
+            f"({_pct(fg['t4']['correct'] / t4['items'])}%)",
+            "exploratory, unadjusted",
+            f"{t4['correct']}/{t4['items']} ({_pct(t4['top1'])}%)",
+            f"{t4['correct'] - fg['t4']['correct']:+d} items",
+            f"McNemar p = {_p(fg_mcnemar_p)} "
+            f"({fg_arm_only} vs {fg_other_only})",
+            "n/a (exploratory)",
+        ),
+        (
+            "Guard: ImageNet-1k val (50k top-1)",
+            f"{_f3(float(in_b0['top1']))}% "
+            f"({in_b0['n_correct']:,}/{in_b0['n_images']:,})",
+            f"drop <= {_f3(float(guards['imagenet_max_drop']))} pts",
+            f"{_f3(float(in_arm['top1']))}% "
+            f"({in_arm['n_correct']:,}/{in_arm['n_images']:,})",
+            f"drop {_f3(float(guards['imagenet_drop']))} pts "
+            f"({in_arm['n_correct'] - in_b0['n_correct']:+d} images)",
+            f"{in_arm['template_rule']} zero-shot",
+            _yes(guards["imagenet_holds"]),
+        ),
+        (
+            "Guard: Flickr30k 1k (T2I R@1)",
+            f"{_f2(float(fl_b0['r1']))}% "
+            f"({fl_b0['n_hits']:,}/{fl_b0['n_captions']:,})",
+            f"drop <= {_f2(float(guards['flickr_max_drop']))} pts",
+            f"{_f2(float(fl_arm['r1']))}% "
+            f"({fl_arm['n_hits']:,}/{fl_arm['n_captions']:,})",
+            f"drop {_f2(float(guards['flickr_drop']))} pts "
+            f"({fl_arm['n_hits'] - fl_b0['n_hits']:+d} hits)",
+            f"{fl_arm['n_captions']:,} captions",
+            _yes(guards["flickr_holds"]),
+        ),
+    ]
+    w_sel = conf["wise_ft"]
+    arm_name = str(conf["arm_name"])
+    return Table(
+        "t12_phase6_casp_confirmatory",
+        f"T12. Phase 6 Stage 6C: CASP confirmatory evaluation ({arm_name}, "
+        f"{passed_criteria} of {total_criteria} criteria passed)",
+        (
+            "endpoint",
+            "reference",
+            "bound_or_probe",
+            "casp_r1",
+            "delta_or_ci",
+            "test_statistic",
+            "passed",
+        ),
+        tuple(conf_rows),
+        (
+            "Source: results/phase6-casp/casp-r1/confirmatory.json, "
+            "results/phase6-audit/fg-clip2-so400m.json, and integer counts in "
+            "results/phase6-audit/t4-manifest.json.",
+            f"Selected checkpoint: step {w_sel['checkpoint_step']}, decoupled "
+            f"WiSE-FT alpha_vis = {_f2(float(w_sel['alpha_vis']))}, "
+            f"alpha_text = {_f2(float(w_sel['alpha_text']))}. Pure "
+            "single-embedding dual-encoder inference (zero extra heads or "
+            "FLOPs).",
+            f"Additional readout metrics: T1 exact acc = "
+            f"{_pct(float(t1['arm_exact_acc']))}%, count-aware MRR = "
+            f"{_f4(float(t1['arm_count_aware_mrr']))}; T3 exact acc = "
+            f"{_pct(float(t3['arm_exact_acc']))}%.",
+            f"Pre-registered verdict: {passed_criteria} of {total_criteria} "
+            f"individual criteria and both roll-up flags ({passed_keys} of "
+            f"{total_keys} verdict keys) are true. The T4 comparison against "
+            "fg-clip2-so400m is an exploratory, unadjusted secondary check "
+            "computed directly from committed prediction arrays and integer "
+            "manifest counts outside the pre-registered criteria.",
+        ),
+    )
+
+
+def _t12b_per_count(
+    conf: Mapping[str, Any],
+    gopt: Mapping[str, Any],
+    fg: Mapping[str, Any],
+    t4_truth: Sequence[int],
+) -> Table:
+    t2 = conf["t2"]
+    t4 = conf["t4"]
+    per_count_rows: list[tuple[str, ...]] = []
+    gopt_t4_preds = [int(p) for p in gopt["t4"]["predictions"]]
+    fg_t4_preds = [int(p) for p in fg["t4"]["predictions"]]
+    for count in range(2, 11):
+        key = str(count)
+        t2_entry = t2["per_count"][key]
+        t4_entry = t4["per_count"][key]
+        idx = [i for i, t in enumerate(t4_truth) if t == count]
+        gopt_acc = sum(gopt_t4_preds[i] == count for i in idx) / len(idx)
+        fg_acc = sum(fg_t4_preds[i] == count for i in idx) / len(idx)
+        per_count_rows.append(
+            (
+                key,
+                str(t2_entry["items"]),
+                str(t2_entry["correct"]),
+                _pct(float(t2_entry["top1"])),
+                str(t4_entry["items"]),
+                _pct(gopt_acc),
+                _pct(fg_acc),
+                _pct(float(t4_entry["top1"])),
+            )
+        )
+    per_count_rows.append(
+        (
+            "total",
+            str(t2["items"]),
+            str(t2["correct"]),
+            _pct(float(t2["top1"])),
+            str(t4["items"]),
+            _pct(float(gopt["t4"]["top1"])),
+            _pct(float(fg["t4"]["top1"])),
+            _pct(float(t4["top1"])),
+        )
+    )
+    return Table(
+        "t12b_phase6_casp_per_count",
+        "T12b. Phase 6 per-count accuracy across N = 2 to 10 (T2 "
+        "CountBench-491 and sealed T4)",
+        (
+            "count_n",
+            "t2_items",
+            "t2_casp_r1_correct",
+            "t2_casp_r1_pct",
+            "t4_items",
+            "t4_gopt_base_pct",
+            "t4_fgclip2_pct",
+            "t4_casp_r1_pct",
+        ),
+        tuple(per_count_rows),
+        (
+            "Source: results/phase6-casp/casp-r1/confirmatory.json "
+            "`t2.per_count` and `t4.per_count`; frozen T4 per-count accuracy "
+            "tallied from results/phase6-audit/{siglip2-gopt-384,"
+            "fg-clip2-so400m}.json predictions and integer manifest counts.",
+        ),
+    )
+
+
+def _t12c_dev_wise_ft(
+    train_sum: Mapping[str, Any], wise_ft: Mapping[str, Any]
+) -> Table:
+    base_ret = float(wise_ft["base_d_ret"])
+    sel_step = int(wise_ft["selected_checkpoint_step"])
+    dev_rows: list[tuple[str, ...]] = []
+    raw_sel_drop = 0.0
+    for entry in train_sum["dev_history"]:
+        step = int(entry["step"])
+        m = entry["metrics"]
+        drop = base_ret - float(m["d_ret_r1"])
+        if step == sel_step:
+            raw_sel_drop = drop
+        alpha = "0.00" if step == 0 else "1.00"
+        dev_rows.append(
+            (
+                "train",
+                str(step),
+                alpha,
+                alpha,
+                _pct(float(m["d_nat_top1"])),
+                _f4(float(m["d_b_rho"])),
+                _pct(float(m["d_b_top1"])),
+                _f2(float(m["d_ret_r1"])),
+                _f2(drop),
+            )
+        )
+    for sweep in sorted(
+        wise_ft["sweeps"], key=lambda s: int(s["checkpoint_step"])
+    ):
+        step = int(sweep["checkpoint_step"])
+        sel = sweep["selected"]
+        stage = "wise-ft (selected)" if step == sel_step else "wise-ft"
+        dev_rows.append(
+            (
+                stage,
+                str(step),
+                _f2(float(sel["alpha_vis"])),
+                _f2(float(sel["alpha_text"])),
+                _pct(float(sel["d_nat_top1"])),
+                _f4(float(sel["d_b_rho"])),
+                _pct(float(sel["d_b_top1"])),
+                _f2(float(sel["d_ret_r1"])),
+                _f2(base_ret - float(sel["d_ret_r1"])),
+            )
+        )
+    chosen = wise_ft["selected"]
+    chosen_drop = base_ret - float(chosen["d_ret_r1"])
+    return Table(
+        "t12c_phase6_dev_wise_ft",
+        "T12c. Phase 6 Stage 6B Dev Suite trajectory and decoupled WiSE-FT "
+        "selection",
+        (
+            "stage",
+            "step",
+            "alpha_vis",
+            "alpha_text",
+            "d_nat_top1_pct",
+            "d_b_rho_wc",
+            "d_b_top1_pct",
+            "d_ret_r1_pct",
+            "d_ret_drop_pts",
+        ),
+        tuple(dev_rows),
+        (
+            "Source: results/phase6-casp/casp-r1/train_summary.json and "
+            "wise_ft.json.",
+            f"Base D_ret R@1 = {_f2(base_ret)}% (retention drop cap <= "
+            f"{_f2(float(wise_ft['max_ret_drop']))} pts). Raw step {sel_step} "
+            f"exceeded the cap (drop {_f2(raw_sel_drop)} pts); decoupled "
+            f"WiSE-FT (alpha_vis = {_f2(float(chosen['alpha_vis']))}, "
+            f"alpha_text = {_f2(float(chosen['alpha_text']))}) reduced D_ret "
+            f"drop to {_f2(chosen_drop)} pts while preserving D_nat at "
+            f"{_pct(float(chosen['d_nat_top1']))}%.",
+        ),
+    )
+
+
+def t12_phase6_casp(results: Results) -> list[Table]:
+    """Builds T12, T12b, and T12c for Stage 6B/6C CASP (casp-r1).
+
+    Args:
+        results: The tracked result reader.
+
+    Returns:
+        Confirmatory summary table, per-count breakdown table, and Dev Suite
+        trajectory / WiSE-FT selection table.
+    """
+    conf = results.json("results/phase6-casp/casp-r1/confirmatory.json")
+    audit_summary = results.json("results/phase6-audit/summary.json")
+    fg = results.json("results/phase6-audit/fg-clip2-so400m.json")
+    gopt = results.json("results/phase6-audit/siglip2-gopt-384.json")
+    manifest = results.json("results/phase6-audit/t4-manifest.json")
+    train_sum = results.json("results/phase6-casp/casp-r1/train_summary.json")
+    wise_ft = results.json("results/phase6-casp/casp-r1/wise_ft.json")
+    t4_truth = [int(item["count"]) for item in manifest["items"]]
+    return [
+        _t12_confirmatory(conf, audit_summary, fg, t4_truth),
+        _t12b_per_count(conf, gopt, fg, t4_truth),
+        _t12c_dev_wise_ft(train_sum, wise_ft),
+    ]
+
+
 def build_tables(root: pathlib.Path) -> list[Table]:
     """Builds every paper table from the tracked result files.
 
@@ -930,7 +1625,7 @@ def build_tables(root: pathlib.Path) -> list[Table]:
         root: The repository root.
 
     Returns:
-        T1 to T8 (with their sub-tables) and the derived secondary labels.
+        T1 to T12 (with their sub-tables) and the derived secondary labels.
     """
     results = Results(root)
     return [
@@ -943,6 +1638,10 @@ def build_tables(root: pathlib.Path) -> list[Table]:
         t6_pixmo_audit(results),
         *t7_phase3(results),
         *t8_earlier_phases(results),
+        t9_phase5_step_a(results),
+        t10_phase5_step_b(results),
+        t11_phase6_stage6a_audit(results),
+        *t12_phase6_casp(results),
     ]
 
 
