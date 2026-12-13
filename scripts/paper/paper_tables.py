@@ -11,6 +11,7 @@ from collections.abc import Mapping
 from collections.abc import Sequence
 import csv
 import dataclasses
+from fractions import Fraction
 import io
 import math
 import pathlib
@@ -102,6 +103,10 @@ def _f4(value: float) -> str:
     return f"{value:.4f}"
 
 
+def _sf4(value: float) -> str:
+    return f"{value:+.4f}"
+
+
 def _pct(value: float) -> str:
     return f"{100.0 * value:.2f}"
 
@@ -115,12 +120,24 @@ def _params_m(total_params: int) -> str:
 
 
 def _exact_mcnemar_p(arm_only: int, other_only: int) -> float:
+    """Computes the exact two-sided McNemar binomial p-value.
+
+    Uses arbitrary-precision `Fraction` arithmetic to avoid float overflow
+    when the number of discordant pairs is large.
+
+    Args:
+        arm_only: Items correct for the candidate arm only.
+        other_only: Items correct for the reference arm only.
+
+    Returns:
+        Exact two-sided binomial p-value in [0.0, 1.0].
+    """
     total = arm_only + other_only
     if total == 0:
         return 1.0
     k = min(arm_only, other_only)
     tail = sum(math.comb(total, i) for i in range(k + 1))
-    return float(min(1.0, 2.0 * tail / (2**total)))
+    return min(1.0, float(Fraction(2 * tail, 1 << total)))
 
 
 def _yes(value: object) -> str:
@@ -1066,12 +1083,14 @@ def t10_phase5_step_b(results: Results) -> Table:
         guard = decision["guards"][name]
         sec = decision["secondary"][name]
         t2_c = int(arm_entry["t2_correct"])
+        h1 = arm_entry["h1"]
         rows.append(
             (
                 name,
                 f"{t2_c}/{t2_n}",
                 _pct(t2_c / t2_n),
-                _p(float(arm_entry["h1"]["p_value"])),
+                f"{_p(float(h1['p_value']))} "
+                f"({h1['arm_only']} vs {h1['other_only']})",
                 _f4(float(ep["readout"]["T1"]["rho_wc"])),
                 _f4(float(ep["readout"]["T3"]["rho_wc"])),
                 _f4(float(sec["transfer_t3"]["weighted"])),
@@ -1084,6 +1103,7 @@ def t10_phase5_step_b(results: Results) -> Table:
             )
         )
     b0_probe = b0["probe"]["rho_wc"]
+    family = decision["family"]
     return Table(
         "t10_phase5_step_b",
         f"T10. Phase 5 Step B: B0 baseline and Tier {decision['tier']} "
@@ -1109,11 +1129,14 @@ def t10_phase5_step_b(results: Results) -> Table:
             "B4a-endpoints.json, and B4b-endpoints.json.",
             f"Tier {decision['tier']} outcome: "
             f"{', '.join(decision['tier_reasons'])}. "
+            f"Family level = {_f3(float(family['level']))} "
+            f"(Bonferroni over {int(family['m'])} arms). "
             f"B0 linear-probe reference: T1 = {_f4(float(b0_probe['T1']))}, "
             f"T3 = {_f4(float(b0_probe['T3']))}.",
-            "Both arms failed H1 due to N = 9 and N = 10 prior collapse on "
-            "CountBench-491 and exceeded retention drop limits under "
-            "unanchored CC3M sigmoid replay.",
+            f"H1 McNemar cells report (arm_only vs B0_only); both arms scored "
+            f"below B0 on T2 and exceeded guard caps (ImageNet-1k <= "
+            f"{_f3(float(guards_ref['imagenet_max_drop']))} pts, Flickr30k <= "
+            f"{_f2(float(guards_ref['flickr_max_drop']))} pts).",
         ),
     )
 
@@ -1224,25 +1247,12 @@ def t11_phase6_stage6a_audit(results: Results) -> Table:
     )
 
 
-def t12_phase6_casp(results: Results) -> list[Table]:
-    """Builds T12, T12b, and T12c for Stage 6B/6C CASP (casp-r1).
-
-    Args:
-        results: The tracked result reader.
-
-    Returns:
-        Confirmatory summary table, per-count breakdown table, and Dev Suite
-        trajectory / WiSE-FT selection table.
-    """
-    conf = results.json("results/phase6-casp/casp-r1/confirmatory.json")
-    audit_summary = results.json("results/phase6-audit/summary.json")
-    fg = results.json("results/phase6-audit/fg-clip2-so400m.json")
-    gopt = results.json("results/phase6-audit/siglip2-gopt-384.json")
-    manifest = results.json("results/phase6-audit/t4-manifest.json")
-    train_sum = results.json("results/phase6-casp/casp-r1/train_summary.json")
-    wise_ft = results.json("results/phase6-casp/casp-r1/wise_ft.json")
-
-    t4_truth = [int(item["count"]) for item in manifest["items"]]
+def _t12_confirmatory(
+    conf: Mapping[str, Any],
+    audit_summary: Mapping[str, Any],
+    fg: Mapping[str, Any],
+    t4_truth: Sequence[int],
+) -> Table:
     casp_t4_ok = [
         p == t for p, t in zip(conf["t4"]["predictions"], t4_truth, strict=True)
     ]
@@ -1264,8 +1274,11 @@ def t12_phase6_casp(results: Results) -> list[Table]:
     t4 = conf["t4"]
     guards = conf["guards"]
     verdict = conf["verdict"]
-    passed_count = sum(bool(v) for v in verdict.values())
-    total_criteria = len(verdict)
+    criteria_keys = [k for k in verdict if not k.startswith("all_")]
+    passed_criteria = sum(bool(verdict[k]) for k in criteria_keys)
+    total_criteria = len(criteria_keys)
+    passed_keys = sum(bool(v) for v in verdict.values())
+    total_keys = len(verdict)
 
     mc_t2 = t2["mcnemar_vs_c_star"]
     paiss = t2["paiss"]
@@ -1282,13 +1295,17 @@ def t12_phase6_casp(results: Results) -> list[Table]:
             f"({_pct(mc_t2['other_correct'] / t2['items'])}%)",
             f"stat >= {audit_summary['paiss_statistical_threshold']}"
             f"/{t2['items']}",
-            f"{t2['correct']}/{t2['items']} ({_pct(t2['top1'])}%)",
-            f"+{t2['correct'] - mc_t2['other_correct']} items "
-            f"(95% CI [{_pct(t2['wilson_low'])}%, "
+            f"{t2['correct']}/{t2['items']} ({_pct(t2['top1'])}%; "
+            f"Wilson 95% CI [{_pct(t2['wilson_low'])}%, "
             f"{_pct(t2['wilson_high'])}%])",
+            f"{t2['correct'] - mc_t2['other_correct']:+d} items",
             f"McNemar p = {_p(float(mc_t2['p_value']))} "
             f"({mc_t2['arm_only']} vs {mc_t2['other_only']})",
-            _yes(verdict["t2_beats_c_star"] and verdict["t2_beats_base"]),
+            _yes(
+                verdict["t2_beats_c_star"]
+                and verdict["t2_beats_base"]
+                and verdict["t2_beats_paiss_statistical"]
+            ),
         ),
         (
             "T2 CountBench-491 (vs Paiss dominance)",
@@ -1296,9 +1313,9 @@ def t12_phase6_casp(results: Results) -> list[Table]:
             f"({_pct(paiss['paiss']['correct'] / paiss['paiss']['items'])}%)",
             f"dom >= {paiss['dominance_bound']}/{t2['items']}",
             f"{t2['correct']}/{t2['items']} ({_pct(t2['top1'])}%)",
-            f"+{t2['correct'] - paiss['dominance_bound']} above dominance "
+            f"{t2['correct'] - paiss['dominance_bound']:+d} above dominance "
             "bound",
-            f"z = {_f2(float(paiss['z']))}, "
+            f"one-sided z = {_f2(float(paiss['z']))}, "
             f"Fisher p = {_p(float(paiss['fisher_p']))}",
             _yes(verdict["t2_beats_paiss_dominance"]),
         ),
@@ -1307,10 +1324,10 @@ def t12_phase6_casp(results: Results) -> list[Table]:
             _f4(float(t1["base_rho_wc"])),
             f"probe {_f4(float(t1['base_probe_rho_wc']))}",
             _f4(float(t1["arm_rho_wc"])),
-            f"+{_f4(float(t1['test']['delta_s']['point']))} "
+            f"{_sf4(float(t1['test']['delta_s']['point']))} "
             f"[{_f4(float(t1['test']['delta_s']['low']))}, "
             f"{_f4(float(t1['test']['delta_s']['high']))}] vs base; "
-            f"+{_f4(float(t1['test']['delta_p']['point']))} "
+            f"{_sf4(float(t1['test']['delta_p']['point']))} "
             f"[{_f4(float(t1['test']['delta_p']['low']))}, "
             f"{_f4(float(t1['test']['delta_p']['high']))}] vs probe",
             f"{conf['replicates']:,} image bootstrap",
@@ -1321,10 +1338,10 @@ def t12_phase6_casp(results: Results) -> list[Table]:
             _f4(float(t3["base_rho_wc"])),
             f"probe {_f4(float(t3['base_probe_rho_wc']))}",
             _f4(float(t3["arm_rho_wc"])),
-            f"+{_f4(float(t3['test']['delta_s']['point']))} "
+            f"{_sf4(float(t3['test']['delta_s']['point']))} "
             f"[{_f4(float(t3['test']['delta_s']['low']))}, "
             f"{_f4(float(t3['test']['delta_s']['high']))}] vs base; "
-            f"+{_f4(float(t3['test']['delta_p']['point']))} "
+            f"{_sf4(float(t3['test']['delta_p']['point']))} "
             f"[{_f4(float(t3['test']['delta_p']['low']))}, "
             f"{_f4(float(t3['test']['delta_p']['high']))}] vs probe",
             f"{conf['replicates']:,} image bootstrap",
@@ -1335,10 +1352,10 @@ def t12_phase6_casp(results: Results) -> list[Table]:
             _f4(float(t3_tr["base_rho_wc"])),
             f"probe {_f4(float(t3_tr['base_probe_rho_wc']))}",
             _f4(float(t3_tr["arm_rho_wc"])),
-            f"+{_f4(float(t3_tr['test']['delta_s']['point']))} "
+            f"{_sf4(float(t3_tr['test']['delta_s']['point']))} "
             f"[{_f4(float(t3_tr['test']['delta_s']['low']))}, "
             f"{_f4(float(t3_tr['test']['delta_s']['high']))}] vs base; "
-            f"+{_f4(float(t3_tr['test']['delta_p']['point']))} "
+            f"{_sf4(float(t3_tr['test']['delta_p']['point']))} "
             f"[{_f4(float(t3_tr['test']['delta_p']['low']))}, "
             f"{_f4(float(t3_tr['test']['delta_p']['high']))}] vs probe",
             f"{conf['replicates']:,} image bootstrap",
@@ -1349,10 +1366,10 @@ def t12_phase6_casp(results: Results) -> list[Table]:
             f"{mc_t4['other_correct']}/{t4['items']} "
             f"({_pct(mc_t4['other_correct'] / t4['items'])}%)",
             "two-sided p < 0.05",
-            f"{t4['correct']}/{t4['items']} ({_pct(t4['top1'])}%)",
-            f"+{t4['correct'] - mc_t4['other_correct']} items "
-            f"(95% CI [{_pct(t4['wilson_low'])}%, "
+            f"{t4['correct']}/{t4['items']} ({_pct(t4['top1'])}%; "
+            f"Wilson 95% CI [{_pct(t4['wilson_low'])}%, "
             f"{_pct(t4['wilson_high'])}%])",
+            f"{t4['correct'] - mc_t4['other_correct']:+d} items",
             f"McNemar p = {_p(float(mc_t4['p_value']))} "
             f"({mc_t4['arm_only']} vs {mc_t4['other_only']})",
             _yes(verdict["t4_beats_c_star"] and verdict["t4_beats_base"]),
@@ -1361,12 +1378,12 @@ def t12_phase6_casp(results: Results) -> list[Table]:
             "T4 sealed TallyQA-VG (vs top frozen fg-clip2-so400m)",
             f"{fg['t4']['correct']}/{t4['items']} "
             f"({_pct(fg['t4']['correct'] / t4['items'])}%)",
-            "secondary comparison",
+            "exploratory, unadjusted",
             f"{t4['correct']}/{t4['items']} ({_pct(t4['top1'])}%)",
-            f"+{t4['correct'] - fg['t4']['correct']} items",
+            f"{t4['correct'] - fg['t4']['correct']:+d} items",
             f"McNemar p = {_p(fg_mcnemar_p)} "
             f"({fg_arm_only} vs {fg_other_only})",
-            _yes(fg_mcnemar_p < float(conf["level"])),
+            "n/a (exploratory)",
         ),
         (
             "Guard: ImageNet-1k val (50k top-1)",
@@ -1395,10 +1412,10 @@ def t12_phase6_casp(results: Results) -> list[Table]:
     ]
     w_sel = conf["wise_ft"]
     arm_name = str(conf["arm_name"])
-    conf_table = Table(
+    return Table(
         "t12_phase6_casp_confirmatory",
         f"T12. Phase 6 Stage 6C: CASP confirmatory evaluation ({arm_name}, "
-        f"{passed_count} of {total_criteria} criteria passed)",
+        f"{passed_criteria} of {total_criteria} criteria passed)",
         (
             "endpoint",
             "reference",
@@ -1422,12 +1439,24 @@ def t12_phase6_casp(results: Results) -> list[Table]:
             f"{_pct(float(t1['arm_exact_acc']))}%, count-aware MRR = "
             f"{_f4(float(t1['arm_count_aware_mrr']))}; T3 exact acc = "
             f"{_pct(float(t3['arm_exact_acc']))}%.",
-            "The T4 comparison against fg-clip2-so400m is computed directly "
-            "from committed prediction arrays and integer manifest counts "
-            "outside the 11 pre-registered verdict keys (all 11 are true).",
+            f"Pre-registered verdict: {passed_criteria} of {total_criteria} "
+            f"individual criteria and both roll-up flags ({passed_keys} of "
+            f"{total_keys} verdict keys) are true. The T4 comparison against "
+            "fg-clip2-so400m is an exploratory, unadjusted secondary check "
+            "computed directly from committed prediction arrays and integer "
+            "manifest counts outside the pre-registered criteria.",
         ),
     )
 
+
+def _t12b_per_count(
+    conf: Mapping[str, Any],
+    gopt: Mapping[str, Any],
+    fg: Mapping[str, Any],
+    t4_truth: Sequence[int],
+) -> Table:
+    t2 = conf["t2"]
+    t4 = conf["t4"]
     per_count_rows: list[tuple[str, ...]] = []
     gopt_t4_preds = [int(p) for p in gopt["t4"]["predictions"]]
     fg_t4_preds = [int(p) for p in fg["t4"]["predictions"]]
@@ -1462,7 +1491,7 @@ def t12_phase6_casp(results: Results) -> list[Table]:
             _pct(float(t4["top1"])),
         )
     )
-    per_count_table = Table(
+    return Table(
         "t12b_phase6_casp_per_count",
         "T12b. Phase 6 per-count accuracy across N = 2 to 10 (T2 "
         "CountBench-491 and sealed T4)",
@@ -1485,12 +1514,20 @@ def t12_phase6_casp(results: Results) -> list[Table]:
         ),
     )
 
+
+def _t12c_dev_wise_ft(
+    train_sum: Mapping[str, Any], wise_ft: Mapping[str, Any]
+) -> Table:
     base_ret = float(wise_ft["base_d_ret"])
     sel_step = int(wise_ft["selected_checkpoint_step"])
     dev_rows: list[tuple[str, ...]] = []
+    raw_sel_drop = 0.0
     for entry in train_sum["dev_history"]:
         step = int(entry["step"])
         m = entry["metrics"]
+        drop = base_ret - float(m["d_ret_r1"])
+        if step == sel_step:
+            raw_sel_drop = drop
         alpha = "0.00" if step == 0 else "1.00"
         dev_rows.append(
             (
@@ -1502,7 +1539,7 @@ def t12_phase6_casp(results: Results) -> list[Table]:
                 _f4(float(m["d_b_rho"])),
                 _pct(float(m["d_b_top1"])),
                 _f2(float(m["d_ret_r1"])),
-                _f2(base_ret - float(m["d_ret_r1"])),
+                _f2(drop),
             )
         )
     for sweep in sorted(
@@ -1524,7 +1561,9 @@ def t12_phase6_casp(results: Results) -> list[Table]:
                 _f2(base_ret - float(sel["d_ret_r1"])),
             )
         )
-    dev_table = Table(
+    chosen = wise_ft["selected"]
+    chosen_drop = base_ret - float(chosen["d_ret_r1"])
+    return Table(
         "t12c_phase6_dev_wise_ft",
         "T12c. Phase 6 Stage 6B Dev Suite trajectory and decoupled WiSE-FT "
         "selection",
@@ -1544,13 +1583,39 @@ def t12_phase6_casp(results: Results) -> list[Table]:
             "Source: results/phase6-casp/casp-r1/train_summary.json and "
             "wise_ft.json.",
             f"Base D_ret R@1 = {_f2(base_ret)}% (retention drop cap <= "
-            f"{_f2(float(wise_ft['max_ret_drop']))} pts). Raw step 200 "
-            "exceeded the cap (drop 1.10 pts); decoupled WiSE-FT "
-            "(alpha_vis = 0.90, alpha_text = 1.00) reduced D_ret drop to "
-            "0.40 pts while preserving D_nat at 44.00%.",
+            f"{_f2(float(wise_ft['max_ret_drop']))} pts). Raw step {sel_step} "
+            f"exceeded the cap (drop {_f2(raw_sel_drop)} pts); decoupled "
+            f"WiSE-FT (alpha_vis = {_f2(float(chosen['alpha_vis']))}, "
+            f"alpha_text = {_f2(float(chosen['alpha_text']))}) reduced D_ret "
+            f"drop to {_f2(chosen_drop)} pts while preserving D_nat at "
+            f"{_pct(float(chosen['d_nat_top1']))}%.",
         ),
     )
-    return [conf_table, per_count_table, dev_table]
+
+
+def t12_phase6_casp(results: Results) -> list[Table]:
+    """Builds T12, T12b, and T12c for Stage 6B/6C CASP (casp-r1).
+
+    Args:
+        results: The tracked result reader.
+
+    Returns:
+        Confirmatory summary table, per-count breakdown table, and Dev Suite
+        trajectory / WiSE-FT selection table.
+    """
+    conf = results.json("results/phase6-casp/casp-r1/confirmatory.json")
+    audit_summary = results.json("results/phase6-audit/summary.json")
+    fg = results.json("results/phase6-audit/fg-clip2-so400m.json")
+    gopt = results.json("results/phase6-audit/siglip2-gopt-384.json")
+    manifest = results.json("results/phase6-audit/t4-manifest.json")
+    train_sum = results.json("results/phase6-casp/casp-r1/train_summary.json")
+    wise_ft = results.json("results/phase6-casp/casp-r1/wise_ft.json")
+    t4_truth = [int(item["count"]) for item in manifest["items"]]
+    return [
+        _t12_confirmatory(conf, audit_summary, fg, t4_truth),
+        _t12b_per_count(conf, gopt, fg, t4_truth),
+        _t12c_dev_wise_ft(train_sum, wise_ft),
+    ]
 
 
 def build_tables(root: pathlib.Path) -> list[Table]:

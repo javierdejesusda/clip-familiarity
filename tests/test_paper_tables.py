@@ -328,15 +328,19 @@ def test_t10_phase5_step_b_reports_b0_and_tier_c_arms(
     assert _cell(table, b0, "in1k_50k_pct") == "78.488"
     assert _cell(table, b0, "flickr_r1_pct") == "79.16"
     assert _cell(table, b4a, "t2_correct") == "230/491"
+    assert "(37 vs 94)" in _cell(table, b4a, "h1_mcnemar_p")
     assert _cell(table, b4a, "in1k_drop_pts") == "5.650"
     assert _cell(table, b4a, "flickr_drop_pts") == "10.60"
     assert _cell(table, b4a, "guards_hold") == "no"
     assert _cell(table, b4b, "t2_correct") == "239/491"
+    assert "(52 vs 100)" in _cell(table, b4b, "h1_mcnemar_p")
     assert _cell(table, b4b, "t1_rho_wc") == "0.5660"
     assert _cell(table, b4b, "t3_rho_wc") == "0.3563"
     assert _cell(table, b4b, "in1k_drop_pts") == "2.948"
     assert _cell(table, b4b, "flickr_drop_pts") == "7.72"
     assert _cell(table, b4b, "guards_hold") == "no"
+    joined_notes = "\n".join(table.notes)  # type: ignore[attr-defined]
+    assert "0.025" in joined_notes
 
 
 def test_t11_phase6_stage6a_audit_and_transparent_anchor_footnote(
@@ -379,21 +383,33 @@ def test_t12_phase6_casp_confirmatory_reports_all_endpoints(
     in1k = _row(table, "Guard: ImageNet-1k val (50k top-1)")
     flickr = _row(table, "Guard: Flickr30k 1k (T2I R@1)")
 
-    assert _cell(table, t2, "casp_r1") == "438/491 (89.21%)"
+    assert "9 of 9 criteria passed" in table.title  # type: ignore[attr-defined]
+    assert "438/491 (89.21%" in _cell(table, t2, "casp_r1")
+    assert "Wilson 95% CI [86.15%, 91.65%]" in _cell(table, t2, "casp_r1")
+    assert _cell(table, t2, "delta_or_ci") == "+31 items"
     assert "6.53e-05" in _cell(table, t2, "test_statistic")
     assert "+27" in _cell(table, paiss, "delta_or_ci")
+    assert "one-sided" in _cell(table, paiss, "test_statistic")
     assert "1.26e-08" in _cell(table, paiss, "test_statistic")
     assert _cell(table, t1, "casp_r1") == "0.4787"
     assert _cell(table, t3, "casp_r1") == "0.3562"
     assert _cell(table, t3_tr, "casp_r1") == "0.2797"
-    assert _cell(table, t4_base, "casp_r1") == "152/450 (33.78%)"
+    assert "152/450 (33.78%" in _cell(table, t4_base, "casp_r1")
+    assert "Wilson 95% CI [29.56%, 38.27%]" in _cell(table, t4_base, "casp_r1")
+    assert _cell(table, t4_base, "delta_or_ci") == "+34 items"
     assert "0.00169" in _cell(table, t4_base, "test_statistic")
     assert "0.0451" in _cell(table, t4_fg, "test_statistic")
+    assert _cell(table, t4_fg, "bound_or_probe") == "exploratory, unadjusted"
+    assert _cell(table, t4_fg, "passed") == "n/a (exploratory)"
     assert "84.982%" in _cell(table, in1k, "casp_r1")
     assert "-0.006 pts" in _cell(table, in1k, "delta_or_ci")
     assert "83.98%" in _cell(table, flickr, "casp_r1")
     assert "0.10 pts" in _cell(table, flickr, "delta_or_ci")
-    assert all(_cell(table, row, "passed") == "yes" for row in table.rows)  # type: ignore[attr-defined]
+    pre_reg_rows = [row for row in table.rows if row[0] != t4_fg[0]]  # type: ignore[attr-defined]
+    assert len(pre_reg_rows) == 8
+    assert all(_cell(table, row, "passed") == "yes" for row in pre_reg_rows)
+    joined_notes = "\n".join(table.notes)  # type: ignore[attr-defined]
+    assert "11 of 11 verdict keys" in joined_notes
 
 
 def test_t12b_phase6_casp_per_count_covers_n2_to_n10_and_total(
@@ -435,3 +451,17 @@ def test_t12c_phase6_dev_wise_ft_reports_trajectory_and_selection(
     assert _cell(table, selected, "d_b_rho_wc") == "0.5146"
     assert _cell(table, selected, "d_ret_r1_pct") == "73.00"
     assert _cell(table, selected, "d_ret_drop_pts") == "0.40"
+
+
+def test_exact_mcnemar_p_edge_cases() -> None:
+    tables = _module("paper_tables")
+
+    assert tables._exact_mcnemar_p(0, 0) == 1.0
+    assert tables._exact_mcnemar_p(5, 5) == 1.0
+    assert tables._exact_mcnemar_p(72, 49) == pytest.approx(
+        0.045051739725735895, rel=1e-9
+    )
+    assert tables._exact_mcnemar_p(45, 14) == pytest.approx(
+        6.530630444913366e-05, rel=1e-9
+    )
+    assert tables._exact_mcnemar_p(600, 600) == 1.0

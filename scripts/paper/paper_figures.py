@@ -350,9 +350,14 @@ def f7_sota_frontier(results: Results) -> Figure:
     """
     p5a = results.json("results/phase5-step-a/decision.json")
     p5b = results.json("results/phase5-step-b/decision.json")
+    b0 = results.json("results/phase5-step-b/b0.json")
     p6a = results.json("results/phase6-audit/summary.json")
     conf = results.json("results/phase6-casp/casp-r1/confirmatory.json")
-    t2_n = 491.0
+    t2_n = float(conf["t2"]["items"])
+    paiss = conf["t2"]["paiss"]
+    paiss_pub = 100.0 * paiss["paiss"]["correct"] / paiss["paiss"]["items"]
+    paiss_dom = 100.0 * paiss["dominance_bound"] / t2_n
+    arms_by_name = {str(a["name"]): a for a in p5b["arms"]}
 
     figure = Figure(figsize=(8.6, 3.6), layout="constrained")
     axes = figure.subplots(1, 2)
@@ -369,7 +374,7 @@ def f7_sota_frontier(results: Results) -> Figure:
         marker="o",
         s=22,
         alpha=0.85,
-        label="Phase 5A frozen (24)",
+        label=f"Phase 5A frozen ({len(p5_frozen)})",
     )
     ax.scatter(
         [r["total_params"] / 1e6 for r in p5_tuned],
@@ -377,7 +382,7 @@ def f7_sota_frontier(results: Results) -> Figure:
         color=PLURAL,
         marker="s",
         s=28,
-        label="Prior counting fine-tunes (2)",
+        label=f"Prior counting fine-tunes ({len(p5_tuned)})",
     )
     ax.scatter(
         [r["total_params"] / 1e6 for r in p6_new],
@@ -385,7 +390,7 @@ def f7_sota_frontier(results: Results) -> Figure:
         color=AXIS,
         marker="^",
         s=36,
-        label="Phase 6A frozen (5)",
+        label=f"Phase 6A frozen ({len(p6_new)})",
     )
     b0_params = next(
         r["total_params"]
@@ -411,21 +416,21 @@ def f7_sota_frontier(results: Results) -> Figure:
         marker="*",
         s=110,
         zorder=5,
-        label="CASP casp-r1 (89.2%)",
+        label=f"CASP {conf['arm_name']} ({casp_t2:.1f}%)",
     )
     ax.axhline(
-        100.0 * 410 / 540,
+        paiss_pub,
         color=MUTED,
         linestyle=":",
         linewidth=0.9,
-        label="Paiss published (75.9%)",
+        label=f"Paiss published ({paiss_pub:.1f}%)",
     )
     ax.axhline(
-        100.0 * 411 / t2_n,
+        paiss_dom,
         color=INK,
         linestyle="--",
         linewidth=0.9,
-        label="Paiss dominance (83.7%)",
+        label=f"Paiss dominance ({paiss_dom:.1f}%)",
     )
     ax.set_xscale("log")
     ax.set_xticks([150, 300, 600, 1200, 2400])
@@ -438,49 +443,57 @@ def f7_sota_frontier(results: Results) -> Figure:
     ax.legend(fontsize=6.5, loc="lower right")
 
     ax = axes[1]
+    b0_t2 = 100.0 * int(b0["t2"]["correct"]) / t2_n
+    c_star_t2 = 100.0 * int(p6a["c_star_frozen"]["t2_correct"]) / t2_n
+    in1k_cap = float(conf["guards"]["imagenet_max_drop"])
     pareto_points = [
         (
             0.0,
-            100.0 * 287 / t2_n,
+            b0_t2,
             "B0\n(SigLIP2-B/16)",
             MUTED,
             "o",
-            (5, -12),
+            (-6, -4),
+            "right",
         ),
         (
             float(p5b["guards"]["B4a"]["imagenet_drop"]),
-            100.0 * p5b["arms"][0]["t2_correct"] / t2_n,
+            100.0 * arms_by_name["B4a"]["t2_correct"] / t2_n,
             "B4a",
             KILL,
             "x",
-            (-16, 6),
+            (-8, 6),
+            "right",
         ),
         (
             float(p5b["guards"]["B4b"]["imagenet_drop"]),
-            100.0 * p5b["arms"][1]["t2_correct"] / t2_n,
+            100.0 * arms_by_name["B4b"]["t2_correct"] / t2_n,
             "B4b",
             KILL,
             "x",
-            (5, 4),
+            (6, 4),
+            "left",
         ),
         (
             0.0,
-            100.0 * 407 / t2_n,
+            c_star_t2,
             "C**_frozen\n(gopt-384)",
             AXIS,
             "^",
-            (6, -12),
+            (-6, -12),
+            "right",
         ),
         (
             float(conf["guards"]["imagenet_drop"]),
             casp_t2,
-            "CASP casp-r1",
+            f"CASP {conf['arm_name']}",
             CASP,
             "*",
-            (6, -4),
+            (-7, -3),
+            "right",
         ),
     ]
-    for drop, acc, label, color, marker, offset in pareto_points:
+    for drop, acc, label, color, marker, offset, ha in pareto_points:
         size = 110 if marker == "*" else 40
         ax.scatter([drop], [acc], color=color, marker=marker, s=size, zorder=4)
         ax.annotate(
@@ -488,23 +501,30 @@ def f7_sota_frontier(results: Results) -> Figure:
             (drop, acc),
             xytext=offset,
             textcoords="offset points",
-            fontsize=7,
+            fontsize=6.8,
             color=color,
+            ha=ha,
         )
     ax.axvline(
-        1.0,
+        in1k_cap,
         color=KILL,
         linestyle="--",
         linewidth=0.8,
-        label="IN-1k drop cap (1.0 pt)",
+        label=f"IN-1k drop cap ({in1k_cap:.1f} pt)",
     )
-    ax.axhline(100.0 * 411 / t2_n, color=INK, linestyle="--", linewidth=0.8)
+    ax.axhline(
+        paiss_dom,
+        color=INK,
+        linestyle="--",
+        linewidth=0.8,
+        label=f"Paiss dominance ({paiss_dom:.1f}%)",
+    )
     ax.set_xlabel("ImageNet-1k 50k top-1 drop vs base (pts, lower is better)")
     ax.set_ylabel("CountBench-491 (T2) top-1 (%)")
-    ax.set_xlim(-0.8, 6.4)
+    ax.set_xlim(-2.6, 6.5)
     ax.set_ylim(42, 95)
     ax.set_title("B. Counting vs zero-shot retention", loc="left")
-    ax.legend(fontsize=6.5, loc="lower left")
+    ax.legend(fontsize=6.3, loc="lower left")
 
     figure.suptitle(
         "F7. Phase 5 and Phase 6 single-embedding dual-encoder SOTA"
@@ -587,25 +607,19 @@ def f8_casp_per_count(results: Results) -> Figure:
     ]
     gopt_preds = [int(p) for p in gopt["t4"]["predictions"]]
     fg_preds = [int(p) for p in fg["t4"]["predictions"]]
-    t4_base = [
-        100.0
-        * sum(gopt_preds[i] == n for i, t in enumerate(t4_truth) if t == n)
-        / 50.0
-        for n in counts
-    ]
-    t4_fg = [
-        100.0
-        * sum(fg_preds[i] == n for i, t in enumerate(t4_truth) if t == n)
-        / 50.0
-        for n in counts
-    ]
+    t4_base = []
+    t4_fg = []
+    for n in counts:
+        idx = [i for i, t in enumerate(t4_truth) if t == n]
+        t4_base.append(100.0 * sum(gopt_preds[i] == n for i in idx) / len(idx))
+        t4_fg.append(100.0 * sum(fg_preds[i] == n for i in idx) / len(idx))
     ax.plot(
         counts,
         t2_casp,
         color=CASP,
         marker="o",
         linewidth=1.5,
-        label="T2 CASP casp-r1 (89.2%)",
+        label=f"T2 CASP {conf['arm_name']} ({100.0 * conf['t2']['top1']:.1f}%)",
     )
     ax.plot(
         counts,
@@ -614,7 +628,7 @@ def f8_casp_per_count(results: Results) -> Figure:
         linestyle="--",
         marker="^",
         linewidth=1.3,
-        label="T4 CASP casp-r1 (33.8%)",
+        label=f"T4 CASP {conf['arm_name']} ({100.0 * conf['t4']['top1']:.1f}%)",
     )
     ax.plot(
         counts,
@@ -623,7 +637,7 @@ def f8_casp_per_count(results: Results) -> Figure:
         linestyle=":",
         marker="s",
         linewidth=1.1,
-        label="T4 fg-clip2-so400m (28.7%)",
+        label=f"T4 fg-clip2-so400m ({100.0 * fg['t4']['top1']:.1f}%)",
     )
     ax.plot(
         counts,
@@ -632,7 +646,7 @@ def f8_casp_per_count(results: Results) -> Figure:
         linestyle=":",
         marker="v",
         linewidth=1.1,
-        label="T4 gopt-384 base (26.2%)",
+        label=f"T4 gopt-384 base ({100.0 * gopt['t4']['top1']:.1f}%)",
     )
     ax.set_xticks(counts)
     ax.set_xlabel("ground-truth count N")
@@ -691,9 +705,10 @@ def f9_casp_dev_wise_ft(results: Results) -> Figure:
         marker="s",
         label="D_b rho_wc (x100)",
     )
+    ret_cap = float(wise_ft["max_ret_drop"])
     ax.axvline(sel_step, color=MUTED, linestyle="--", linewidth=0.8)
     ax.set_xlabel("training step")
-    ax.set_ylabel("counting dev score (%)")
+    ax.set_ylabel("D_nat top-1 (%) / D_b rho_wc (x100)")
     ax.set_ylim(24, 70)
     ax.set_title("A. Stage 6B Dev Suite trajectory", loc="left")
 
@@ -708,17 +723,18 @@ def f9_casp_dev_wise_ft(results: Results) -> Figure:
         label="D_ret R@1 drop (pts)",
     )
     ax_r.axhline(
-        float(wise_ft["max_ret_drop"]),
+        ret_cap,
         color=KILL,
         linestyle="--",
         linewidth=0.7,
         alpha=0.7,
+        label=f"D_ret drop cap ({ret_cap:.1f} pt)",
     )
     ax_r.set_ylabel("D_ret R@1 drop (pts)", color=KILL)
     ax_r.set_ylim(-0.2, 2.6)
     h1, l1 = ax.get_legend_handles_labels()
     h2, l2 = ax_r.get_legend_handles_labels()
-    ax.legend(h1 + h2, l1 + l2, fontsize=6.2, loc="lower right")
+    ax.legend(h1 + h2, l1 + l2, fontsize=6.0, loc="lower right")
 
     ax = axes[1]
     sweep_200 = next(
@@ -752,7 +768,7 @@ def f9_casp_dev_wise_ft(results: Results) -> Figure:
         marker="x",
         s=65,
         zorder=5,
-        label="Raw step 200 (1.0, 1.0)",
+        label=f"Raw step {sel_step} (1.0, 1.0)",
     )
     ax.scatter(
         [base_ret - float(sel["d_ret_r1"])],
@@ -761,14 +777,17 @@ def f9_casp_dev_wise_ft(results: Results) -> Figure:
         marker="*",
         s=120,
         zorder=6,
-        label="Selected WiSE-FT (0.9, 1.0)",
+        label=(
+            f"Selected WiSE-FT ({float(sel['alpha_vis']):.1f}, "
+            f"{float(sel['alpha_text']):.1f})"
+        ),
     )
     ax.axvline(
-        float(wise_ft["max_ret_drop"]),
+        ret_cap,
         color=KILL,
         linestyle="--",
         linewidth=0.8,
-        label="D_ret drop cap (1.0 pt)",
+        label=f"D_ret drop cap ({ret_cap:.1f} pt)",
     )
     figure.colorbar(sc, ax=ax, shrink=0.85, label="alpha_vis")
     ax.set_xlabel("D_ret R@1 drop vs base (pts)")
