@@ -1023,3 +1023,138 @@ def test_inference_checkpoint_pin_reflects_artifact_bytes(
     pin2 = run6.inference_checkpoint_pin(p2, meta)
     assert pin1 != pin2
     assert pin1 == run6.inference_checkpoint_pin(p1, meta)
+
+
+def test_evaluate_dev_suite_with_precomputed_images_matches_full_eval() -> None:
+    enc = _DeterministicEncoder(perfect=True)
+    d_nat = []
+    for n in countbench.COUNTBENCH_COUNTS:
+        idx = n - 2
+        blob = _solid_bytes((idx * 25, 0, 0))
+        word = {
+            2: "two",
+            3: "three",
+            4: "four",
+            5: "five",
+            6: "six",
+            7: "seven",
+            8: "eight",
+            9: "nine",
+            10: "ten",
+        }[n]
+        cap = f"there are {word} dogs here"
+        cands = countbench.candidate_captions(cap, n)
+        d_nat.append(
+            data6.NaturalItem(
+                key=f"nat:{n}",
+                image_sha256=f"{n:064x}",
+                dhash=n,
+                count=n,
+                caption=cap,
+                candidates=cands,
+                source="tallyqa",
+                image_bytes=blob,
+            )
+        )
+    coco_blobs = {n: _solid_bytes(((n - 2) * 25, 0, 0)) for n in range(2, 11)}
+    d_b = p5_b.ScoringSet(
+        name="D_b",
+        category=("dog",) * 9,
+        count=tuple(range(2, 11)),
+        image=tuple(range(2, 11)),
+        image_ids=tuple(range(2, 11)),
+        image_sha256=tuple(f"{n:064x}" for n in range(2, 11)),
+        read=lambda image_id: coco_blobs[int(image_id)],
+        plurals=p5_reg.PLURALS,
+        quotas={"dog": 1},
+    )
+    d_ret_imgs = [
+        p4.decode_rgb(_solid_bytes((i * 25, 10 * i, 15 * i))) for i in range(5)
+    ]
+    d_ret_caps = [f"color {i * 25} {10 * i} {15 * i}" for i in range(5)]
+
+    full = run6.evaluate_dev_suite(
+        enc,
+        d_nat=d_nat,
+        d_b=d_b,
+        d_ret_images=d_ret_imgs,
+        d_ret_captions=d_ret_caps,
+    )
+    pre = run6.precompute_dev_image_embeddings(
+        enc,
+        d_nat=d_nat,
+        d_b=d_b,
+        d_ret_images=d_ret_imgs,
+    )
+    calls_before = enc.image_calls
+    reused = run6.evaluate_dev_suite(
+        enc,
+        d_nat=d_nat,
+        d_b=d_b,
+        d_ret_images=d_ret_imgs,
+        d_ret_captions=d_ret_caps,
+        precomputed_images=pre,
+    )
+    assert enc.image_calls == calls_before
+    assert reused == full
+
+
+def test_run_wise_ft_sweep_reuses_vision_across_alpha_text() -> None:
+    torch.manual_seed(0)
+    model = _TinySiglip2WithGrid(width=16, vocab=32)
+    handle = casp.apply_casp_adapters(model, rank=2, alpha=4.0)
+    state = casp.casp_state_dict(model, handle)
+
+    full_calls = 0
+    reuse_calls = 0
+
+    def _metrics(score: float) -> run6.DevSuiteMetrics:
+        return run6.DevSuiteMetrics(
+            d_nat_top1=score,
+            d_nat_correct=round(score * 90),
+            d_nat_items=90,
+            d_nat_per_count={str(n): score for n in range(2, 11)},
+            d_b_top1=score,
+            d_b_rho=0.5,
+            d_b_items=90,
+            d_ret_r1=85.0,
+            d_ret_hits=850,
+            d_ret_items=1000,
+        )
+
+    def eval_full(_m: nn.Module) -> run6.DevSuiteMetrics:
+        nonlocal full_calls
+        full_calls += 1
+        return _metrics(0.75)
+
+    def eval_reuse(_m: nn.Module) -> run6.DevSuiteMetrics:
+        nonlocal reuse_calls
+        reuse_calls += 1
+        return _metrics(0.80)
+
+    best, records = run6.run_wise_ft_sweep(
+        model=model,
+        handle=handle,
+        state=state,
+        eval_dev=eval_full,
+        eval_dev_reuse_images=eval_reuse,
+        base_d_ret=85.0,
+        max_ret_drop=1.0,
+        alpha_vis_grid=(0.0, 0.5, 1.0),
+        alpha_text_grid=(0.0, 0.5, 1.0),
+    )
+    assert full_calls == 3
+    assert reuse_calls == 6
+    assert len(records) == 9
+    assert best.d_nat_top1 == pytest.approx(0.80)
+
+
+def test_autocast_encoder_delegates_cleanly() -> None:
+    enc = _DeterministicEncoder(perfect=True)
+    wrapped = run6.AutocastEncoder(enc, torch.device("cpu"))
+    imgs = [p4.decode_rgb(_solid_bytes((50, 10, 20)))]
+    assert np.allclose(wrapped.embed_images(imgs), enc.embed_images(imgs))
+    assert np.allclose(
+        wrapped.embed_texts(["two dogs"]), enc.embed_texts(["two dogs"])
+    )
+    assert wrapped.logit_scale() == enc.logit_scale()

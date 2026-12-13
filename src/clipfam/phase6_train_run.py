@@ -19,6 +19,7 @@ Executable via `python -m clipfam.phase6_train_run` with four resumable stages:
 import argparse
 from collections import defaultdict
 from collections.abc import Callable
+from collections.abc import Iterable
 from collections.abc import Iterator
 from collections.abc import Mapping
 from collections.abc import Sequence
@@ -606,6 +607,41 @@ def build_phase6_replay_and_d_ret(
     )
 
 
+class AutocastEncoder:
+    """Wraps a `phase4_pipeline.Encoder` with CUDA bfloat16 autocast.
+
+    Used strictly for Stage 6B teacher-cache generation and Dev Suite
+    evaluation (never for Stage 6C confirmatory evaluation, which uses the
+    exact Phase 5 / Stage 6A FP32 encoder path).
+    """
+
+    def __init__(self, inner: pipe.Encoder, device: torch.device) -> None:
+        """Wraps `inner` under bf16 autocast when `device.type == 'cuda'`."""
+        self._inner = inner
+        self._device = device
+
+    def _ctx(self) -> torch.autocast:
+        return torch.autocast(
+            self._device.type,
+            dtype=torch.bfloat16,
+            enabled=self._device.type == "cuda",
+        )
+
+    def embed_images(self, images: Iterable[Image.Image]) -> npt.NDArray[Any]:
+        """Embeds images under bf16 autocast on CUDA."""
+        with self._ctx():
+            return self._inner.embed_images(images)
+
+    def embed_texts(self, texts: Sequence[str]) -> npt.NDArray[Any]:
+        """Embeds texts under bf16 autocast on CUDA."""
+        with self._ctx():
+            return self._inner.embed_texts(texts)
+
+    def logit_scale(self) -> float:
+        """Returns the wrapped encoder's logit scale."""
+        return self._inner.logit_scale()
+
+
 def _replay_keys_sha256(replay_samples: Sequence[p5_replay.Sample]) -> str:
     return hashlib.sha256(
         "\n".join(s.key for s in replay_samples).encode("utf-8")
@@ -692,13 +728,31 @@ def build_teacher_replay_cache(
         len(replay_samples),
         checkpoint_pin,
     )
-    raw_im = np.asarray(
-        towers.embed_images(p4.decode_rgb(s.image) for s in replay_samples),
-        dtype=np.float32,
+    chunk_size = 20_000
+    t0 = time.time()
+    im_chunks: list[npt.NDArray[np.float64]] = []
+    for start in range(0, len(replay_samples), chunk_size):
+        sub = replay_samples[start : start + chunk_size]
+        im_chunks.append(
+            np.asarray(
+                towers.embed_images(p4.decode_rgb(s.image) for s in sub),
+                dtype=np.float64,
+            )
+        )
+        _LOG.info(
+            "Teacher image cache: %d/%d (%.1fs)",
+            min(start + chunk_size, len(replay_samples)),
+            len(replay_samples),
+            time.time() - t0,
+        )
+    raw_im = (
+        np.concatenate(im_chunks, axis=0)
+        if im_chunks
+        else np.empty((0, 0), dtype=np.float64)
     )
     raw_tx = np.asarray(
         towers.embed_texts([s.caption for s in replay_samples]),
-        dtype=np.float32,
+        dtype=np.float64,
     )
     f0 = torch.from_numpy(_arrays.unit_rows(raw_im).astype(np.float16))
     g0 = torch.from_numpy(_arrays.unit_rows(raw_tx).astype(np.float16))
@@ -770,23 +824,26 @@ class DevSuiteMetrics:
         )
 
 
-def evaluate_dev_suite(
+@dataclasses.dataclass(frozen=True)
+class DevImageEmbeddings:
+    """Unit-normalized Dev Suite image embeddings reusable across alpha_text."""
+
+    nat_im_x: npt.NDArray[np.float64]
+    db_im_x: npt.NDArray[np.float64]
+    ret_im_x: npt.NDArray[np.float64]
+
+
+def precompute_dev_image_embeddings(
     towers: pipe.Encoder,
     *,
     d_nat: Sequence[data6.NaturalItem],
     d_b: p5_b.ScoringSet,
     d_ret_images: Sequence[Image.Image],
-    d_ret_captions: Sequence[str],
     d_nat_images: Sequence[Image.Image] | None = None,
     d_b_images: Sequence[Image.Image] | None = None,
-) -> DevSuiteMetrics:
-    """Evaluates a dual encoder strictly on the sealed Dev Suite.
-
-    Never reads T1, T2, T3, T4, ImageNet-1k val, or Flickr30k 1k.
-    """
-    # 1. D_nat 9-way natural-caption count-swap accuracy (overall + per-count)
+) -> DevImageEmbeddings:
+    """Computes unit-normalized image embeddings for `(D_nat, D_b, D_ret)`."""
     unique_nat_shas = list(dict.fromkeys(it.image_sha256 for it in d_nat))
-    sha_to_idx = {sha: i for i, sha in enumerate(unique_nat_shas)}
     if d_nat_images is not None:
         nat_im_raw = np.asarray(
             towers.embed_images(d_nat_images), dtype=np.float64
@@ -802,7 +859,53 @@ def evaluate_dev_suite(
             ),
             dtype=np.float64,
         )
-    nat_im_x = _arrays.unit_rows(nat_im_raw)
+    if d_b_images is not None:
+        db_im_raw = np.asarray(
+            towers.embed_images(d_b_images), dtype=np.float64
+        )
+    else:
+        db_im_raw = np.asarray(
+            towers.embed_images(d_b.images()), dtype=np.float64
+        )
+    ret_im_raw = np.asarray(towers.embed_images(d_ret_images), dtype=np.float64)
+    return DevImageEmbeddings(
+        nat_im_x=_arrays.unit_rows(nat_im_raw),
+        db_im_x=_arrays.unit_rows(db_im_raw),
+        ret_im_x=_arrays.unit_rows(ret_im_raw),
+    )
+
+
+def evaluate_dev_suite(
+    towers: pipe.Encoder,
+    *,
+    d_nat: Sequence[data6.NaturalItem],
+    d_b: p5_b.ScoringSet,
+    d_ret_images: Sequence[Image.Image],
+    d_ret_captions: Sequence[str],
+    d_nat_images: Sequence[Image.Image] | None = None,
+    d_b_images: Sequence[Image.Image] | None = None,
+    precomputed_images: DevImageEmbeddings | None = None,
+) -> DevSuiteMetrics:
+    """Evaluates a dual encoder strictly on the sealed Dev Suite.
+
+    Never reads T1, T2, T3, T4, ImageNet-1k val, or Flickr30k 1k.
+    """
+    im_emb = (
+        precomputed_images
+        if precomputed_images is not None
+        else precompute_dev_image_embeddings(
+            towers,
+            d_nat=d_nat,
+            d_b=d_b,
+            d_ret_images=d_ret_images,
+            d_nat_images=d_nat_images,
+            d_b_images=d_b_images,
+        )
+    )
+
+    # 1. D_nat 9-way natural-caption count-swap accuracy (overall + per-count)
+    unique_nat_shas = list(dict.fromkeys(it.image_sha256 for it in d_nat))
+    sha_to_idx = {sha: i for i, sha in enumerate(unique_nat_shas)}
     nat_unique_caps = list(
         dict.fromkeys(c for it in d_nat for c in it.candidates)
     )
@@ -810,7 +913,7 @@ def evaluate_dev_suite(
     nat_tx_x = _arrays.unit_rows(
         np.asarray(towers.embed_texts(nat_unique_caps), dtype=np.float64)
     )
-    nat_im_rows = nat_im_x[[sha_to_idx[it.image_sha256] for it in d_nat]]
+    nat_im_rows = im_emb.nat_im_x[[sha_to_idx[it.image_sha256] for it in d_nat]]
     nat_cand_idx = np.array(
         [[cap_pos[c] for c in it.candidates] for it in d_nat], dtype=np.int64
     )
@@ -826,15 +929,7 @@ def evaluate_dev_suite(
         )
 
     # 2. D_b readout s rho_wc and 9-way exact top-1
-    if d_b_images is not None:
-        db_im_raw = np.asarray(
-            towers.embed_images(d_b_images), dtype=np.float64
-        )
-    else:
-        db_im_raw = np.asarray(
-            towers.embed_images(d_b.images()), dtype=np.float64
-        )
-    db_readout = p5_b.readout(towers, d_b, _arrays.unit_rows(db_im_raw))
+    db_readout = p5_b.readout(towers, d_b, im_emb.db_im_x)
     db_rho_val = ps.rho_wc(db_readout.items, d_b.quotas)
     db_rho = float(db_rho_val) if db_rho_val is not None else 0.0
     db_preds = np.argmax(db_readout.similarity, axis=1) + 2
@@ -842,14 +937,11 @@ def evaluate_dev_suite(
     db_top1 = float((db_preds == db_truth).mean())
 
     # 3. D_ret 1k CC3M T2I R@1 retention proxy
-    ret_im_x = _arrays.unit_rows(
-        np.asarray(towers.embed_images(d_ret_images), dtype=np.float64)
-    )
     ret_tx_x = _arrays.unit_rows(
         np.asarray(towers.embed_texts(d_ret_captions), dtype=np.float64)
     )
     ret_hits_arr = guards.text_to_image_hits(
-        ret_im_x, ret_tx_x, np.arange(len(d_ret_captions))
+        im_emb.ret_im_x, ret_tx_x, np.arange(len(d_ret_captions))
     )
     ret_hits = int(ret_hits_arr.sum())
     ret_r1 = 100.0 * ret_hits / max(1, len(d_ret_captions))
@@ -1083,6 +1175,7 @@ def run_wise_ft_sweep(
     handle: casp.CaspHandle,
     state: Mapping[str, Mapping[str, torch.Tensor]],
     eval_dev: Callable[[nn.Module], DevSuiteMetrics],
+    eval_dev_reuse_images: Callable[[nn.Module], DevSuiteMetrics] | None = None,
     base_d_ret: float,
     max_ret_drop: float,
     alpha_vis_grid: Sequence[float],
@@ -1091,9 +1184,10 @@ def run_wise_ft_sweep(
     """Sweeps `(alpha_vis, alpha_text)` strictly on the sealed Dev Suite."""
     points: list[casp.WiseFtPoint] = []
     records: list[dict[str, Any]] = []
+    reuse_fn = eval_dev_reuse_images or eval_dev
     model.eval()
     for alpha_vis in alpha_vis_grid:
-        for alpha_text in alpha_text_grid:
+        for text_idx, alpha_text in enumerate(alpha_text_grid):
             casp.apply_wise_ft(
                 model,
                 handle,
@@ -1101,7 +1195,7 @@ def run_wise_ft_sweep(
                 alpha_vis=alpha_vis,
                 alpha_text=alpha_text,
             )
-            metrics = eval_dev(model)
+            metrics = eval_dev(model) if text_idx == 0 else reuse_fn(model)
             pt = metrics.to_wise_ft_point(alpha_vis, alpha_text)
             points.append(pt)
             records.append(
@@ -1131,6 +1225,7 @@ def train_casp_loop(
     density_head: casp.SpatialDensityHead,
     batch_for_step: Callable[[int], casp.CaspBatch],
     eval_dev: Callable[[nn.Module], DevSuiteMetrics],
+    eval_dev_reuse_images: Callable[[nn.Module], DevSuiteMetrics] | None = None,
     config: CaspRunConfig,
     out_dir: pathlib.Path,
     base_d_ret: float,
@@ -1144,6 +1239,8 @@ def train_casp_loop(
         density_head: Training-only `SpatialDensityHead` (discarded on export).
         batch_for_step: Deterministic batch builder for 0-based optimizer step.
         eval_dev: Sealed Dev Suite evaluator `(model) -> DevSuiteMetrics`.
+        eval_dev_reuse_images: Optional fast evaluator reusing cached vision
+            embeddings when `alpha_vis` is unchanged during WiSE-FT sweeps.
         config: Run configuration.
         out_dir: Run directory under `results/phase6-casp/<run_name>`.
         base_d_ret: Frozen base `D_ret` T2I R@1 for retention guard filtering.
@@ -1347,6 +1444,7 @@ def train_casp_loop(
             handle=handle,
             state=state,
             eval_dev=eval_dev,
+            eval_dev_reuse_images=eval_dev_reuse_images,
             base_d_ret=base_d_ret,
             max_ret_drop=config.max_ret_drop,
             alpha_vis_grid=config.alpha_vis_grid,
@@ -2024,14 +2122,16 @@ def run_teacher_cache(
     batch_size: int = 64,
 ) -> dict[str, Any]:
     """Precomputes frozen-teacher `(f_0, g_0)` cache and base Dev metrics."""
+    torch_device = torch.device(device)
     loaded, _ = load_phase6_base(
         base_name, device=device, batch_size=batch_size
     )
+    fast_towers = AutocastEncoder(loaded.towers, torch_device)
     pool = p5_b.ReplayPool(data_dir / "replay")
     all_replay = pool.pairs(0, len(pool))
     teacher_dir = cache_dir / "teacher" / base_name
     build_teacher_replay_cache(
-        loaded.towers,
+        fast_towers,
         all_replay,
         teacher_dir / "replay_embeds.pt",
         checkpoint_pin=loaded.checkpoint_pin,
@@ -2049,7 +2149,7 @@ def run_teacher_cache(
     d_ret_imgs = [p4.decode_rgb(s.image) for s in d_ret_samples]
     d_ret_caps = [s.caption for s in d_ret_samples]
     base_dev = evaluate_dev_suite(
-        loaded.towers,
+        fast_towers,
         d_nat=d_nat,
         d_b=d_b,
         d_ret_images=d_ret_imgs,
@@ -2109,6 +2209,7 @@ def run_train(
         all_replay,
         checkpoint_pin=loaded.checkpoint_pin,
     )
+    del all_replay
     read_coco = phase5_run.coco_reader(phase5_data_dir)
     grounded_raw = _read_json(data_dir / "coco_grounded.json")["cells"]
     grounded_by_key: dict[str, GroundedCell] = {}
@@ -2190,17 +2291,33 @@ def run_train(
     )
 
     locked_tok = p5_b.LockedTokenizer(handle_model.tokenizer)
+    cached_dev_images: list[DevImageEmbeddings | None] = [None]
 
-    def eval_dev(m: nn.Module) -> DevSuiteMetrics:
+    def _make_eval_towers(m: nn.Module) -> pipe.Encoder:
         eval_handle = dataclasses.replace(
             handle_model,
             model=cast(models.ClipTower, m),
             preprocess=p5_b._already_preprocessed,
             tokenizer=cast(models.ClipTokenizer, locked_tok),
         )
-        towers = phase5_run.HandleEncoder(
-            eval_handle, eval_batch_size, phase5_run.TEXT_BATCH
+        return AutocastEncoder(
+            phase5_run.HandleEncoder(
+                eval_handle, eval_batch_size, phase5_run.TEXT_BATCH
+            ),
+            torch_device,
         )
+
+    def eval_dev(m: nn.Module) -> DevSuiteMetrics:
+        towers = _make_eval_towers(m)
+        pre = precompute_dev_image_embeddings(
+            towers,
+            d_nat=d_nat,
+            d_b=d_b,
+            d_ret_images=d_ret_pre,
+            d_nat_images=d_nat_pre,
+            d_b_images=d_b_pre,
+        )
+        cached_dev_images[0] = pre
         return evaluate_dev_suite(
             towers,
             d_nat=d_nat,
@@ -2209,6 +2326,22 @@ def run_train(
             d_ret_captions=d_ret_caps,
             d_nat_images=d_nat_pre,
             d_b_images=d_b_pre,
+            precomputed_images=pre,
+        )
+
+    def eval_dev_reuse(m: nn.Module) -> DevSuiteMetrics:
+        pre = cached_dev_images[0]
+        if pre is None:
+            return eval_dev(m)
+        return evaluate_dev_suite(
+            _make_eval_towers(m),
+            d_nat=d_nat,
+            d_b=d_b,
+            d_ret_images=d_ret_pre,
+            d_ret_captions=d_ret_caps,
+            d_nat_images=d_nat_pre,
+            d_b_images=d_b_pre,
+            precomputed_images=pre,
         )
 
     n_replay = len(pool)
@@ -2250,6 +2383,7 @@ def run_train(
         density_head=density_head,
         batch_for_step=batch_for_step,
         eval_dev=eval_dev,
+        eval_dev_reuse_images=eval_dev_reuse,
         config=config,
         out_dir=out_dir,
         base_d_ret=base_d_ret,
