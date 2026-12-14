@@ -10,8 +10,10 @@ Implements exact verification and diagnostic analyses for Phase 7:
 """
 
 from collections import defaultdict
+from collections.abc import Callable
 from collections.abc import Mapping
 from collections.abc import Sequence
+import logging
 import math
 import time
 from typing import Any
@@ -30,7 +32,10 @@ from clipfam import phase5_s2
 from clipfam import phase6_casp as casp
 from clipfam.analysis import phase4_decision as p4_dec
 from clipfam.analysis import phase4_stats as ps
+from clipfam.analysis import phase5_step_b_decision as dec_b
 from clipfam.analysis import sensitivity
+
+_LOG = logging.getLogger(__name__)
 
 
 def merge_casp_weights(
@@ -489,6 +494,63 @@ def benchmark_inference_latency(
     }
 
 
+def summarize_ranking_endpoint(
+    items: ps.Items,
+    similarity: npt.NDArray[Any],
+    quotas: Mapping[str, int],
+    *,
+    replicates: int = 2000,
+    include_partial: bool = False,
+    include_mrr: bool = False,
+) -> dict[str, Any]:
+    """Computes bootstrap CIs, exact accuracy, and optional MRR for T1/T3.
+
+    Args:
+        items: Ranking `ps.Items` carrying `score`, `count`, `category`,
+            `image`, and optional `controls`.
+        similarity: Per-item 9-way count similarity matrix `(n, 9)`.
+        quotas: Category quota mapping for within-category statistics.
+        replicates: Number of paired image-bootstrap replicates.
+        include_partial: Whether to compute `partial_wc` with controls.
+        include_mrr: Whether to compute T1 count-aware MRR.
+
+    Returns:
+        Dict with `rho_wc`, `a_adj`, optional `partial_wc`, `exact_acc`,
+        and optional `count_aware_mrr`.
+    """
+    unique_imgs = np.unique(items.image)
+    draws = ps.image_draws(unique_imgs, replicates)
+    rho_val = ps.rho_wc(items, quotas)
+    rho_reps = ps.replicate_values(
+        lambda it: ps.rho_wc(it, quotas), draws, items
+    )
+    aadj_val = ps.a_adj(items, quotas)
+    aadj_reps = ps.replicate_values(
+        lambda it: ps.a_adj(it, quotas), draws, items
+    )
+    preds = np.asarray(np.argmax(similarity, axis=1) + 2, dtype=np.int64)
+    out: dict[str, Any] = {
+        "rho_wc": _boot_estimate(rho_val, rho_reps),
+        "a_adj": _boot_estimate(aadj_val, aadj_reps),
+        "exact_acc": float(np.mean(preds == items.count)),
+    }
+    if include_partial and items.controls is not None:
+        part_val = ps.partial_wc(items, quotas)
+        part_reps = ps.replicate_values(
+            lambda it: ps.partial_wc(it, quotas), draws, items
+        )
+        out["partial_wc"] = _boot_estimate(part_val, part_reps)
+    if include_mrr:
+        out["count_aware_mrr"] = _safe_float(
+            dec_b.count_aware_mrr(
+                np.asarray(similarity, dtype=np.float64),
+                items.count,
+                items.category,
+            )
+        )
+    return out
+
+
 def fit_and_score_matched_probes(
     *,
     fit_set: phase5_s2.CellSet,
@@ -499,8 +561,9 @@ def fit_and_score_matched_probes(
     device: str = "cuda",
     hnl_epochs: int = phase5_s2.HNL_EPOCHS,
     hnl_learning_rates: Sequence[float] = phase5_s2.HNL_LEARNING_RATES,
+    on_progress: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
-    """Fits `H_lin` and `H_nl` on `fit_set` (tuned on `d_a_set`) and scores.
+    """Fits `H_lin`, exploratory `H_mid`, and `H_nl` on `fit_set` and scores.
 
     Args:
         fit_set: Fitting cells and cached features.
@@ -512,11 +575,22 @@ def fit_and_score_matched_probes(
         device: Torch device for `H_nl` training and scoring.
         hnl_epochs: Epochs per learning rate for `H_nl`.
         hnl_learning_rates: Learning-rate grid for `H_nl`.
+        on_progress: Optional callback invoked after each completed probe so
+            callers can persist partial progress atomically.
 
     Returns:
-        Dict with `n_fit_cells`, `h_lin`, and `h_nl` selection metadata and
-        per-endpoint `rho_wc` / `a_adj` scores.
+        Dict with `n_fit_cells`, `n_fit_images`, `h_lin`, exploratory `h_mid`,
+        and `h_nl` selection metadata, timings, and per-endpoint scores.
     """
+    result: dict[str, Any] = {
+        "n_fit_cells": len(fit_set.rows),
+        "n_fit_images": len(np.unique(fit_set.cells.image_id)),
+        "h_lin": None,
+        "h_mid": None,
+        "h_nl": None,
+    }
+
+    t0 = time.perf_counter()
     h_lin = phase5_s2.fit_ridge("lin", fit_set, d_a_set, d_a_quotas)
     lin_eval: dict[str, dict[str, float | None]] = {}
     for name, (ev_set, ev_quotas) in eval_sets.items():
@@ -526,7 +600,22 @@ def fit_and_score_matched_probes(
             "rho_wc": _safe_float(ps.rho_wc(items, ev_quotas)),
             "a_adj": _safe_float(ps.a_adj(items, ev_quotas)),
         }
+    result["h_lin"] = {
+        "alpha": float(h_lin.alpha),
+        "d_a_rho_wc": float(h_lin.d_a),
+        "elapsed_s": float(time.perf_counter() - t0),
+        "eval": lin_eval,
+    }
+    _LOG.info(
+        "Matched probe H_lin done (cells=%d, elapsed=%.1fs, d_a=%.4f)",
+        result["n_fit_cells"],
+        result["h_lin"]["elapsed_s"],
+        h_lin.d_a,
+    )
+    if on_progress is not None:
+        on_progress(dict(result))
 
+    t1 = time.perf_counter()
     h_mid = phase5_s2.fit_ridge("mid", fit_set, d_a_set, d_a_quotas)
     mid_eval: dict[str, dict[str, float | None]] = {}
     for name, (ev_set, ev_quotas) in eval_sets.items():
@@ -536,7 +625,24 @@ def fit_and_score_matched_probes(
             "rho_wc": _safe_float(ps.rho_wc(items, ev_quotas)),
             "a_adj": _safe_float(ps.a_adj(items, ev_quotas)),
         }
+    result["h_mid"] = {
+        "exploratory": True,
+        "alpha": float(h_mid.alpha),
+        "d_a_rho_wc": float(h_mid.d_a),
+        "elapsed_s": float(time.perf_counter() - t1),
+        "eval": mid_eval,
+    }
+    _LOG.info(
+        "Matched probe H_mid (exploratory) done (cells=%d, elapsed=%.1fs, "
+        "d_a=%.4f)",
+        result["n_fit_cells"],
+        result["h_mid"]["elapsed_s"],
+        h_mid.d_a,
+    )
+    if on_progress is not None:
+        on_progress(dict(result))
 
+    t2 = time.perf_counter()
     h_nl = phase5_s2.fit_hnl(
         fit_set,
         d_a_set,
@@ -556,24 +662,22 @@ def fit_and_score_matched_probes(
             "rho_wc": _safe_float(ps.rho_wc(items, ev_quotas)),
             "a_adj": _safe_float(ps.a_adj(items, ev_quotas)),
         }
-
-    return {
-        "n_fit_cells": len(fit_set.rows),
-        "n_fit_images": len(np.unique(fit_set.cells.image_id)),
-        "h_lin": {
-            "alpha": float(h_lin.alpha),
-            "d_a_rho_wc": float(h_lin.d_a),
-            "eval": lin_eval,
-        },
-        "h_mid": {
-            "alpha": float(h_mid.alpha),
-            "d_a_rho_wc": float(h_mid.d_a),
-            "eval": mid_eval,
-        },
-        "h_nl": {
-            "learning_rate": float(h_nl.learning_rate),
-            "epoch": int(h_nl.epoch),
-            "d_a_rho_wc": float(h_nl.d_a),
-            "eval": nl_eval,
-        },
+    result["h_nl"] = {
+        "learning_rate": float(h_nl.learning_rate),
+        "epoch": int(h_nl.epoch),
+        "d_a_rho_wc": float(h_nl.d_a),
+        "elapsed_s": float(time.perf_counter() - t2),
+        "eval": nl_eval,
     }
+    _LOG.info(
+        "Matched probe H_nl done (cells=%d, elapsed=%.1fs, lr=%g, ep=%d, "
+        "d_a=%.4f)",
+        result["n_fit_cells"],
+        result["h_nl"]["elapsed_s"],
+        h_nl.learning_rate,
+        h_nl.epoch,
+        h_nl.d_a,
+    )
+    if on_progress is not None:
+        on_progress(dict(result))
+    return result

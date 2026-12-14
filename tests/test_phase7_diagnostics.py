@@ -354,6 +354,111 @@ def test_fit_matched_data_probes_fits_hlin_and_hnl_on_synthetic_cells() -> None:
     assert out["h_lin"]["eval"]["T1"]["rho_wc"] > 0.5
     assert out["h_mid"]["eval"]["T1"]["rho_wc"] > 0.5
     assert out["h_nl"]["eval"]["T1"]["rho_wc"] > 0.3
+    assert out["h_mid"]["exploratory"] is True
+    assert out["h_lin"]["elapsed_s"] >= 0.0
+    assert out["h_nl"]["elapsed_s"] >= 0.0
+
+
+def test_fit_matched_data_probes_emits_incremental_progress() -> None:
+    rng = np.random.default_rng(7)
+    n_imgs = 30
+    img_ids = np.arange(n_imgs)
+    counts = rng.integers(2, 11, size=n_imgs)
+    final = rng.normal(scale=0.05, size=(n_imgs, 6))
+    final[:, 0] += np.log2(counts)
+    tokens = rng.normal(scale=0.05, size=(n_imgs, 3, 4, 8)).astype(np.float16)
+    block_means = tokens.astype(np.float32).mean(axis=2)
+    feats = phase5_s2.Features(
+        tokens=tokens,
+        block_means=block_means,
+        final=final.astype(np.float32),
+        image_ids=img_ids,
+    )
+    cats = np.array(["cat" if i % 2 == 0 else "dog" for i in range(n_imgs)])
+    fit_cells = phase5_s2.CellTable(cats[:18], counts[:18], img_ids[:18])
+    da_cells = phase5_s2.CellTable(cats[18:24], counts[18:24], img_ids[18:24])
+    ev_cells = phase5_s2.CellTable(cats[24:], counts[24:], img_ids[24:])
+    quotas = {"cat": 3, "dog": 3}
+    text_emb = {
+        "cat": np.eye(6, dtype=np.float32)[0],
+        "dog": np.eye(6, dtype=np.float32)[1],
+    }
+    snapshots: list[tuple[bool, bool, bool]] = []
+
+    def _on_progress(partial: dict[str, Any]) -> None:
+        snapshots.append(
+            (
+                partial.get("h_lin") is not None,
+                partial.get("h_mid") is not None,
+                partial.get("h_nl") is not None,
+            )
+        )
+
+    diag7.fit_and_score_matched_probes(
+        fit_set=phase5_s2.CellSet(feats, fit_cells),
+        d_a_set=phase5_s2.CellSet(feats, da_cells),
+        d_a_quotas=quotas,
+        eval_sets={"T1": (phase5_s2.CellSet(feats, ev_cells), quotas)},
+        text_embeddings=text_emb,
+        device="cpu",
+        hnl_epochs=1,
+        hnl_learning_rates=(1e-2,),
+        on_progress=_on_progress,
+    )
+
+    assert snapshots == [
+        (True, False, False),
+        (True, True, False),
+        (True, True, True),
+    ]
+
+
+def test_summarize_ranking_endpoint_computes_cis_and_mrr() -> None:
+    from clipfam.analysis import phase4_stats as ps
+
+    rng = np.random.default_rng(13)
+    cats = []
+    counts = []
+    imgs = []
+    scores = []
+    sims = []
+    ctrls = []
+    for cat in ("cat", "dog"):
+        for n_val in range(2, 11):
+            for rep in range(2):
+                cats.append(cat)
+                counts.append(n_val)
+                imgs.append(f"{cat}_{n_val}_{rep}")
+                scores.append(float(n_val) + float(rng.normal(scale=0.1)))
+                row = np.full(9, -1.0, dtype=np.float64)
+                row[n_val - 2] = 1.0
+                sims.append(row)
+                ctrls.append([0.1, 1.0, 0.2, 1.0])
+    items = ps.Items(
+        score=np.asarray(scores, dtype=np.float64),
+        count=np.asarray(counts, dtype=np.int64),
+        category=np.asarray(cats, dtype=np.str_),
+        image=np.asarray(imgs),
+        controls=np.asarray(ctrls, dtype=np.float64),
+    )
+    sim_arr = np.asarray(sims, dtype=np.float64)
+    quotas = {"cat": 18, "dog": 18}
+
+    summary = diag7.summarize_ranking_endpoint(
+        items,
+        sim_arr,
+        quotas,
+        replicates=50,
+        include_partial=True,
+        include_mrr=True,
+    )
+
+    assert summary["rho_wc"]["value"] > 0.9
+    assert summary["rho_wc"]["low"] <= summary["rho_wc"]["value"]
+    assert summary["a_adj"]["value"] > 0.9
+    assert summary["partial_wc"]["value"] > 0.8
+    assert summary["exact_acc"] == pytest.approx(1.0)
+    assert summary["count_aware_mrr"] == pytest.approx(1.0)
 
 
 def test_fixed_axis_bridge_partial_wc_full_ranking_and_optional_boundary() -> (

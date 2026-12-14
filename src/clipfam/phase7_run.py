@@ -31,8 +31,10 @@ from collections.abc import Mapping
 from collections.abc import Sequence
 import dataclasses
 import gc
+import hashlib
 import json
 import logging
+import math
 import pathlib
 import shutil
 from typing import Any
@@ -87,6 +89,153 @@ def _free_memory() -> None:
     gc.collect()
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
+
+
+def _file_sha256(path: pathlib.Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def image_byte_hashes(
+    ids: Sequence[Any], reader: Callable[[Any], bytes]
+) -> list[str]:
+    """Computes real SHA-256 hex digests of raw image bytes in `ids` order.
+
+    Args:
+        ids: Sequence of image identifiers.
+        reader: Callable returning raw bytes for each identifier.
+
+    Returns:
+        List of 64-character lowercase SHA-256 hex digests matching `ids`.
+    """
+    return [hashlib.sha256(reader(img_id)).hexdigest() for img_id in ids]
+
+
+def eval_arm_cache_valid(
+    cached: Mapping[str, Any],
+    *,
+    inf_sha256: str,
+    require_in50k: bool,
+) -> bool:
+    """Checks whether a cached Stage 7B `eval_merged.json` can be reused.
+
+    Args:
+        cached: Parsed `eval_merged.json` dictionary.
+        inf_sha256: SHA-256 hex digest of the current `selected_inference.pt`.
+        require_in50k: Whether full 50k ImageNet-1k evaluation is required.
+
+    Returns:
+        True iff checkpoint digest, required 50k score, and enriched endpoint
+        statistics all match.
+    """
+    meta = cached.get("meta")
+    scores = cached.get("scores")
+    if not isinstance(meta, Mapping) or not isinstance(scores, Mapping):
+        return False
+    if meta.get("inf_ckpt_sha256") != inf_sha256:
+        return False
+    if "t1_stats" not in scores:
+        return False
+    return not (require_in50k and scores.get("imagenet_50k") is None)
+
+
+def compute_retention_guard_verdicts(
+    *,
+    base_in50k_top1: float,
+    base_flickr_r1: float,
+    arm_in50k_top1: float,
+    arm_flickr_r1: float,
+    max_in50k_drop: float = guards.IMAGENET_MAX_DROP,
+    max_flickr_drop: float = guards.FLICKR_MAX_DROP,
+) -> dict[str, Any]:
+    """Computes Phase 5/6 retention-guard drops and pass flags.
+
+    Args:
+        base_in50k_top1: Frozen base full 50k ImageNet-1k top-1 percentage.
+        base_flickr_r1: Frozen base Flickr30k 1k T2I R@1 percentage.
+        arm_in50k_top1: Adapted arm full 50k ImageNet-1k top-1 percentage.
+        arm_flickr_r1: Adapted arm Flickr30k 1k T2I R@1 percentage.
+        max_in50k_drop: Maximum permitted ImageNet-1k drop in percentage points.
+        max_flickr_drop: Maximum permitted Flickr30k drop in percentage points.
+
+    Returns:
+        Dict of base/arm values, signed drops, and guard pass booleans.
+    """
+    in_drop = float(base_in50k_top1 - arm_in50k_top1)
+    fl_drop = float(base_flickr_r1 - arm_flickr_r1)
+    pass_in = in_drop <= float(max_in50k_drop) + 1e-12
+    pass_fl = fl_drop <= float(max_flickr_drop) + 1e-12
+    return {
+        "base_in50k_top1": float(base_in50k_top1),
+        "arm_in50k_top1": float(arm_in50k_top1),
+        "in50k_drop": in_drop,
+        "max_in50k_drop": float(max_in50k_drop),
+        "passes_in50k_guard": pass_in,
+        "base_flickr_r1": float(base_flickr_r1),
+        "arm_flickr_r1": float(arm_flickr_r1),
+        "flickr_drop": fl_drop,
+        "max_flickr_drop": float(max_flickr_drop),
+        "passes_flickr_guard": pass_fl,
+        "passes_both_guards": pass_in and pass_fl,
+    }
+
+
+def assert_dev_reference_matches(
+    measured: Mapping[str, Any],
+    reference: Mapping[str, Any],
+    *,
+    atol: float = 1e-6,
+) -> None:
+    """Asserts that Dev Suite metrics reproduce a locked Phase 6B reference.
+
+    Args:
+        measured: Measured Dev Suite metrics dict.
+        reference: Locked Phase 6B `wise_ft.json` selected metrics dict.
+        atol: Absolute floating-point tolerance per metric.
+
+    Raises:
+        ValueError: Any of `d_nat_top1`, `d_b_top1`, `d_b_rho`, or `d_ret_r1`
+            diverges beyond `atol`.
+    """
+    for key in ("d_nat_top1", "d_b_top1", "d_b_rho", "d_ret_r1"):
+        got = float(measured[key])
+        exp = float(reference[key])
+        if not math.isclose(got, exp, rel_tol=0.0, abs_tol=atol):
+            raise ValueError(
+                f"Dev Suite mismatch on {key}: measured={got:.8f}, "
+                f"locked={exp:.8f}, diff={abs(got - exp):.8f} > {atol}"
+            )
+
+
+def compute_paired_mcnemar(
+    arm_preds: Sequence[int],
+    ref_preds: Sequence[int],
+    truth: Sequence[int],
+    *,
+    other_name: str,
+    level: float = 0.05,
+) -> dict[str, Any]:
+    """Computes aggregate exact McNemar statistics from count predictions.
+
+    Args:
+        arm_preds: Predicted counts for the adapted arm.
+        ref_preds: Predicted counts for the reference comparator.
+        truth: Ground-truth counts aligned to the same items.
+        other_name: Label of the reference comparator.
+        level: Two-sided significance level.
+
+    Returns:
+        Aggregate McNemar dictionary (`dec_b.mcnemar(...).as_dict()`).
+    """
+    truth_arr = np.asarray(truth, dtype=np.int64)
+    arm_ok = np.asarray(arm_preds, dtype=np.int64) == truth_arr
+    ref_ok = np.asarray(ref_preds, dtype=np.int64) == truth_arr
+    return dec_b.mcnemar(
+        arm_ok, ref_ok, other=other_name, level=level
+    ).as_dict()
 
 
 def phase5a_t4_backfill_targets() -> tuple[str, ...]:
@@ -325,6 +474,11 @@ def run_audit_2026(
             "params": {"vision": vision_p, "text": text_p, "total": total_p},
             "parity": parity_rec,
             "parity_passed": parity_passed,
+            "parity_status": (
+                "verified"
+                if entry.imagenet_top1 is not None
+                else "measured_only"
+            ),
             "flickr_1k": flickr_rec,
             "imagenet_50k": in50k_rec,
             "t2": t2_rec,
@@ -400,6 +554,68 @@ def run_t4_backfill(
     return _read_json(out_path)
 
 
+def run_audit_so400m_50k(
+    *,
+    out_path: pathlib.Path = AUDIT7_DIR / "so400m-frozen-50k.json",
+    p6_audit_dir: pathlib.Path = audit6.AUDIT_DIR,
+    p5_step_a_dir: pathlib.Path = pathlib.Path("results/phase5-step-a"),
+    device: str = "cuda",
+    batch_size: int = 64,
+) -> dict[str, Any]:
+    """Computes the locked frozen 50k ImageNet-1k baseline for `so400m-384`.
+
+    Args:
+        out_path: Output JSON path for the frozen SO400M 50k baseline.
+        p6_audit_dir: Committed Stage 6A audit directory.
+        p5_step_a_dir: Committed Phase 5A audit directory.
+        device: Torch device string.
+        batch_size: Image batch size for full 50k ImageNet-1k scoring.
+
+    Returns:
+        Dict containing full 50k ImageNet-1k score plus locked Stage 6A and
+        Phase 5A reference anchors for `siglip2-so400m-384`.
+    """
+    if out_path.is_file():
+        cached = _read_json(out_path)
+        if cached.get("imagenet_50k") is not None:
+            _LOG.info("Keeping existing SO400M 50k baseline %s", out_path)
+            return cached
+    base_name = "siglip2-so400m-384"
+    loaded, context_len = p6_train.load_phase6_base(
+        base_name, device=device, batch_size=batch_size
+    )
+    in50k = guards.imagenet_top1(loaded.towers).as_dict()
+    p6_doc = _read_json(p6_audit_dir / f"{base_name}.json")
+    p5_doc = _read_json(p5_step_a_dir / f"{base_name}.json")
+    record = {
+        "encoder": base_name,
+        "checkpoint_pin": loaded.checkpoint_pin,
+        "preprocess": loaded.preprocess,
+        "context_length": context_len,
+        "imagenet_50k": in50k,
+        "flickr_1k": p6_doc["flickr_1k"],
+        "t4_stage6a": {
+            "correct": int(p6_doc["t4"]["correct"]),
+            "items": int(p6_doc["t4"]["items"]),
+            "top1": float(p6_doc["t4"]["top1"]),
+        },
+        "t2_phase5a_anchor": {
+            "correct": int(p5_doc["t2"]["correct"]),
+            "items": int(p5_doc["t2"]["items"]),
+            "top1": float(p5_doc["t2"]["top1"]),
+        },
+        "t2_stage6a_audit": {
+            "correct": int(p6_doc["t2"]["correct"]),
+            "items": int(p6_doc["t2"]["items"]),
+            "top1": float(p6_doc["t2"]["top1"]),
+        },
+    }
+    _write_json(out_path, record)
+    del loaded
+    _free_memory()
+    return record
+
+
 def _load_merged_casp_encoder(
     inf_path: pathlib.Path,
     *,
@@ -455,6 +671,7 @@ def _load_merged_casp_encoder(
             "context_length": context_len,
             "removed_parametrizations": removed,
             "merged_param_count": sum(p.numel() for p in model.parameters()),
+            "inf_ckpt_sha256": _file_sha256(inf_path),
         },
         context_len,
     )
@@ -471,6 +688,11 @@ def _score_endpoints_fast(
     phase5_imagenet_dir: pathlib.Path,
     manifests_dir: pathlib.Path,
     run_full_in50k: bool = False,
+    base_name: str | None = None,
+    casp_r1_confirmatory_path: pathlib.Path = pathlib.Path(
+        "results/phase6-casp/casp-r1/confirmatory.json"
+    ),
+    replicates: int = 2000,
 ) -> dict[str, Any]:
     """Scores T1, T2, T3, T3-5cat, T4, Flickr30k 1k, IN-10k (+ optional 50k)."""
     cb_shard = phase5_data.DEFAULT_SOURCES.fetch(phase5_data.COUNTBENCH_FILE)
@@ -524,8 +746,72 @@ def _score_endpoints_fast(
     t3_rd = p5_b.readout(loaded.towers, t3_set, t3_x)
     tr_set = set(dec_b.TRANSFER_CATEGORIES)
     tr_quotas = {k: v for k, v in t3_set.quotas.items() if k in tr_set}
+    tr_mask = np.isin(t3_rd.items.category, sorted(tr_set))
     t3_tr_items = p6_train._subset_items(t3_rd.items, tr_set)
+    t3_tr_sim = t3_rd.similarity[tr_mask]
     from clipfam.analysis import phase4_stats as ps
+
+    t1_stats = diag7.summarize_ranking_endpoint(
+        t1_rd.items,
+        t1_rd.similarity,
+        t1_set.quotas,
+        replicates=replicates,
+        include_partial=True,
+        include_mrr=True,
+    )
+    t3_stats = diag7.summarize_ranking_endpoint(
+        t3_rd.items,
+        t3_rd.similarity,
+        t3_set.quotas,
+        replicates=replicates,
+        include_partial=False,
+        include_mrr=False,
+    )
+    t3_5cat_stats = diag7.summarize_ranking_endpoint(
+        t3_tr_items,
+        t3_tr_sim,
+        tr_quotas,
+        replicates=replicates,
+        include_partial=False,
+        include_mrr=False,
+    )
+
+    paired_tests: dict[str, Any] = {}
+    t2_truth = [int(c) for c in cb_data.counts]
+    t4_truth = [int(it.count) for it in t4_manifest.items]
+    if base_name is not None:
+        base_audit_path = p6_audit_dir / f"{base_name}.json"
+        if base_audit_path.is_file():
+            base_doc = _read_json(base_audit_path)
+            paired_tests["t2_mcnemar_vs_base"] = compute_paired_mcnemar(
+                t2_rec["predictions"],
+                base_doc["t2"]["predictions"],
+                t2_truth,
+                other_name=base_name,
+            )
+            paired_tests["t4_mcnemar_vs_base"] = compute_paired_mcnemar(
+                t4_rec["predictions"],
+                base_doc["t4"]["predictions"],
+                t4_truth,
+                other_name=base_name,
+            )
+        if (
+            base_name == "siglip2-gopt-384"
+            and casp_r1_confirmatory_path.is_file()
+        ):
+            casp_doc = _read_json(casp_r1_confirmatory_path)
+            paired_tests["t2_mcnemar_vs_casp_r1"] = compute_paired_mcnemar(
+                t2_rec["predictions"],
+                casp_doc["t2"]["predictions"],
+                t2_truth,
+                other_name="casp-r1",
+            )
+            paired_tests["t4_mcnemar_vs_casp_r1"] = compute_paired_mcnemar(
+                t4_rec["predictions"],
+                casp_doc["t4"]["predictions"],
+                t4_truth,
+                other_name="casp-r1",
+            )
 
     imagenet = phase5_run.ImageNetSubsets(phase5_imagenet_dir)
     in10k = guards.imagenet_top1(
@@ -552,9 +838,13 @@ def _score_endpoints_fast(
         "t4": t4_rec,
         "t1_rho_wc": ps.rho_wc(t1_rd.items, t1_set.quotas),
         "t1_exact_acc": float(np.mean(t1_preds == t1_rd.items.count)),
+        "t1_stats": t1_stats,
         "t3_rho_wc": ps.rho_wc(t3_rd.items, t3_set.quotas),
         "t3_exact_acc": float(np.mean(t3_preds == t3_rd.items.count)),
+        "t3_stats": t3_stats,
         "t3_5cat_rho_wc": ps.rho_wc(t3_tr_items, tr_quotas),
+        "t3_5cat_stats": t3_5cat_stats,
+        "paired_tests": paired_tests,
         "imagenet_10k": in10k,
         "imagenet_50k": in50k,
         "flickr_1k": flickr_rec,
@@ -603,13 +893,26 @@ def run_diag_merged(
     m_un.eval()
     cb_shard = phase5_data.DEFAULT_SOURCES.fetch(phase5_data.COUNTBENCH_FILE)
     cb_data = phase5_run.countbench_rows((cb_shard,))
-    sample_imgs = list(cb_data.images())[:32]
+    t4_manifest = t4.load_t4_manifest(p6_audit_dir / audit6.T4_MANIFEST_FILE)
+    all_t2_imgs = list(cb_data.images())
+    all_t2_texts = list(dict.fromkeys(cb_data.texts))
+    sample_imgs = all_t2_imgs[:32]
     sample_texts = list(cb_data.texts[:64])
-    unmerged_im = np.asarray(
-        unmerged.towers.embed_images(sample_imgs), dtype=np.float32
+
+    def _t4_img_iter() -> Any:
+        for item in t4_manifest.items:
+            yield p4.decode_rgb(
+                (t4_images_dir / f"{item.image_sha256}.bin").read_bytes()
+            )
+
+    unmerged_t2_im = np.asarray(
+        unmerged.towers.embed_images(all_t2_imgs), dtype=np.float32
     )
-    unmerged_tx = np.asarray(
-        unmerged.towers.embed_texts(sample_texts), dtype=np.float32
+    unmerged_t2_tx = np.asarray(
+        unmerged.towers.embed_texts(all_t2_texts), dtype=np.float32
+    )
+    unmerged_t4_im = np.asarray(
+        unmerged.towers.embed_images(_t4_img_iter()), dtype=np.float32
     )
     del unmerged, m_un
     _free_memory()
@@ -617,14 +920,18 @@ def run_diag_merged(
     merged, meta, context_len = _load_merged_casp_encoder(
         inf_path, device=device, batch_size=batch_size
     )
-    merged_im = np.asarray(
-        merged.towers.embed_images(sample_imgs), dtype=np.float32
+    merged_t2_im = np.asarray(
+        merged.towers.embed_images(all_t2_imgs), dtype=np.float32
     )
-    merged_tx = np.asarray(
-        merged.towers.embed_texts(sample_texts), dtype=np.float32
+    merged_t2_tx = np.asarray(
+        merged.towers.embed_texts(all_t2_texts), dtype=np.float32
     )
-    max_im_diff = float(np.max(np.abs(merged_im - unmerged_im)))
-    max_tx_diff = float(np.max(np.abs(merged_tx - unmerged_tx)))
+    merged_t4_im = np.asarray(
+        merged.towers.embed_images(_t4_img_iter()), dtype=np.float32
+    )
+    max_im_diff = float(np.max(np.abs(merged_t2_im - unmerged_t2_im)))
+    max_tx_diff = float(np.max(np.abs(merged_t2_tx - unmerged_t2_tx)))
+    max_t4_im_diff = float(np.max(np.abs(merged_t4_im - unmerged_t4_im)))
 
     scores = _score_endpoints_fast(
         merged,
@@ -636,6 +943,7 @@ def run_diag_merged(
         phase5_imagenet_dir=phase5_imagenet_dir,
         manifests_dir=manifests_dir,
         run_full_in50k=False,
+        base_name=base_name,
     )
 
     base_loaded, _ = p6_train.load_phase6_base(
@@ -646,12 +954,26 @@ def run_diag_merged(
         merged.towers,
         sample_images=sample_imgs,
         sample_texts=sample_texts,
-        warmup=5,
-        iters=40,
+        warmup=10,
+        iters=100,
         device=device,
     )
     del base_loaded, merged
     _free_memory()
+
+    conf_path = inf_path.parent / "confirmatory.json"
+    t2_pred_exact_match: bool | None = None
+    t4_agg_exact_match: bool | None = None
+    if conf_path.is_file():
+        conf_doc = _read_json(conf_path)
+        t2_pred_exact_match = list(scores["t2"]["predictions"]) == list(
+            conf_doc["t2"]["predictions"]
+        )
+        t4_agg_exact_match = int(scores["t4"]["correct"]) == int(
+            conf_doc["t4"]["correct"]
+        ) and list(scores["t4"]["predictions"]) == list(
+            conf_doc["t4"]["predictions"]
+        )
 
     record = {
         "meta": meta,
@@ -659,8 +981,14 @@ def run_diag_merged(
         "param_count_exact_match": (
             meta["merged_param_count"] == base_param_count
         ),
+        "n_t2_images_checked": len(all_t2_imgs),
+        "n_t2_unique_texts_checked": len(all_t2_texts),
+        "n_t4_images_checked": len(t4_manifest.items),
         "max_abs_image_embed_diff": max_im_diff,
         "max_abs_text_embed_diff": max_tx_diff,
+        "max_abs_t4_image_embed_diff": max_t4_im_diff,
+        "t2_predictions_exact_match": t2_pred_exact_match,
+        "t4_predictions_exact_match": t4_agg_exact_match,
         "latency": latency,
         "scores": scores,
     }
@@ -790,7 +1118,19 @@ def run_diag_tied_alpha(
     device: str = "cuda",
     batch_size: int = 64,
 ) -> dict[str, Any]:
-    """Compares tied `(0.9, 0.9)` vs decoupled `(0.9, 1.0)` on Dev & T1-T4."""
+    """Compares tied `(0.9, 0.9)` vs decoupled `(0.9, 1.0)` on Dev & T1-T4.
+
+    Evaluates Dev Suite first via the exact Phase 6B parametrized LoRA
+    pathway and asserts locked `wise_ft.json` reproduction for `(0.9, 1.0)`,
+    then physically merges weights to score both merged Dev Suite and T1-T4.
+    """
+    inf_ckpt = torch.load(inf_path, map_location="cpu", weights_only=True)
+    base_name = str(inf_ckpt["base_name"])
+    rank = int(inf_ckpt["meta"]["rank"].item())
+    alpha = float(inf_ckpt["meta"]["alpha"].item())
+    adapt_text = any(k.startswith("text.") for k in inf_ckpt["lora"])
+    casp_state = {"lora": inf_ckpt["lora"], "attn_pool": inf_ckpt["attn_pool"]}
+
     d_nat = p6_train._load_natural_items(
         p6_data_dir / "d_nat.json", p6_data_dir / "nat_images"
     )
@@ -801,8 +1141,90 @@ def run_diag_tied_alpha(
         phase6_cache_dir=p6_cache_dir,
     )
     d_ret_samples, _ = p6_train.load_d_ret(p6_data_dir / "d_ret.parquet")
-    d_ret_imgs = [p4.decode_rgb(s.image) for s in d_ret_samples]
     d_ret_caps = [s.caption for s in d_ret_samples]
+
+    # Exact Phase 6B parametrized Dev Suite evaluation pathway.
+    param_loaded, _ = p6_train.load_phase6_base(
+        base_name, device=device, batch_size=batch_size
+    )
+    handle_model = p6_train._require_open_clip_handle(param_loaded, base_name)
+    m_param = cast(nn.Module, handle_model.model)
+    casp_handle = casp.apply_casp_adapters(
+        m_param, rank=rank, alpha=alpha, adapt_text=adapt_text
+    )
+    unique_nat_shas = list(dict.fromkeys(it.image_sha256 for it in d_nat))
+    first_nat_blob: dict[str, bytes] = {}
+    for it in d_nat:
+        if it.image_sha256 not in first_nat_blob:
+            first_nat_blob[it.image_sha256] = it.image_bytes
+    d_nat_pre = cast(
+        list[Image.Image],
+        [
+            handle_model.preprocess(p4.decode_rgb(first_nat_blob[s]))
+            for s in unique_nat_shas
+        ],
+    )
+    d_b_pre = cast(
+        list[Image.Image],
+        p5_b.preprocessed_images(
+            handle_model.preprocess, d_b.read, d_b.image_ids
+        ),
+    )
+    d_ret_pre = cast(
+        list[Image.Image],
+        [
+            handle_model.preprocess(p4.decode_rgb(s.image))
+            for s in d_ret_samples
+        ],
+    )
+    locked_tok = p5_b.LockedTokenizer(handle_model.tokenizer)
+    torch_device = torch.device(device)
+
+    def _eval_dev_for_model(m: nn.Module) -> dict[str, Any]:
+        eval_handle = dataclasses.replace(
+            handle_model,
+            model=cast(models.ClipTower, m),
+            preprocess=p5_b._already_preprocessed,
+            tokenizer=cast(models.ClipTokenizer, locked_tok),
+        )
+        towers = p6_train.AutocastEncoder(
+            phase5_run.HandleEncoder(
+                eval_handle, batch_size, phase5_run.TEXT_BATCH
+            ),
+            torch_device,
+        )
+        return p6_train.evaluate_dev_suite(
+            towers,
+            d_nat=d_nat,
+            d_b=d_b,
+            d_ret_images=d_ret_pre,
+            d_ret_captions=d_ret_caps,
+            d_nat_images=d_nat_pre,
+            d_b_images=d_b_pre,
+        ).as_dict()
+
+    param_dev_by_label: dict[str, dict[str, Any]] = {}
+    for label, av, at in (
+        ("tied_0.9_0.9", 0.9, 0.9),
+        ("decoupled_0.9_1.0", 0.9, 1.0),
+    ):
+        casp.apply_wise_ft(
+            m_param, casp_handle, casp_state, alpha_vis=av, alpha_text=at
+        )
+        m_param.eval()
+        param_dev_by_label[label] = _eval_dev_for_model(m_param)
+
+    wise_ft_ref_path = inf_path.parent / "wise_ft.json"
+    locked_ref_verified = False
+    if wise_ft_ref_path.is_file():
+        locked_ref = _read_json(wise_ft_ref_path)["selected"]
+        assert_dev_reference_matches(
+            param_dev_by_label["decoupled_0.9_1.0"], locked_ref
+        )
+        locked_ref_verified = True
+
+    del param_loaded, m_param
+    _free_memory()
 
     points: dict[str, Any] = {}
     for label, av, at in (
@@ -816,16 +1238,8 @@ def run_diag_tied_alpha(
             override_alpha_vis=av,
             override_alpha_text=at,
         )
-        fast_towers = p6_train.AutocastEncoder(
-            loaded.towers, torch.device(device)
-        )
-        dev_m = p6_train.evaluate_dev_suite(
-            fast_towers,
-            d_nat=d_nat,
-            d_b=d_b,
-            d_ret_images=d_ret_imgs,
-            d_ret_captions=d_ret_caps,
-        )
+        merged_handle = p6_train._require_open_clip_handle(loaded, base_name)
+        merged_dev = _eval_dev_for_model(cast(nn.Module, merged_handle.model))
         ep_scores = _score_endpoints_fast(
             loaded,
             context_len=context_len,
@@ -836,10 +1250,14 @@ def run_diag_tied_alpha(
             phase5_imagenet_dir=phase5_imagenet_dir,
             manifests_dir=manifests_dir,
             run_full_in50k=False,
+            base_name=base_name,
         )
         points[label] = {
             "meta": meta,
-            "dev_suite": dev_m.as_dict(),
+            "locked_ref_verified": locked_ref_verified,
+            "dev_suite": param_dev_by_label[label],
+            "dev_suite_parametrized": param_dev_by_label[label],
+            "dev_suite_merged": merged_dev,
             "endpoints": ep_scores,
         }
         del loaded
@@ -907,12 +1325,17 @@ def run_diag_probes(
         ids: Sequence[Any],
         reader: Any,
         *,
+        image_sha256: Sequence[str] | None = None,
         h: models.ModelHandle = handle,
         ckpt_pin: str = pin,
         prep_str: str = prep,
     ) -> phase5_s2.Features:
         ids_list = list(ids)
-        sha_list = [f"{name}:{i}" for i in ids_list]
+        sha_list = (
+            list(image_sha256)
+            if image_sha256 is not None
+            else image_byte_hashes(ids_list, reader)
+        )
         arrs = p5_tok.extract(
             h,
             (p4.decode_rgb(reader(i)) for i in ids_list),
@@ -931,9 +1354,18 @@ def run_diag_probes(
             image_ids=arrs.image_ids,
         )
 
-    f_da = _extract_tokens("D_a", d_a_set.image_ids, d_a_set.read)
-    f_t1 = _extract_tokens("T1", t1_sc.image_ids, t1_sc.read)
-    f_t3 = _extract_tokens("T3", t3_sc.image_ids, t3_sc.read)
+    f_da = _extract_tokens(
+        "D_a",
+        d_a_set.image_ids,
+        d_a_set.read,
+        image_sha256=d_a_set.image_sha256,
+    )
+    f_t1 = _extract_tokens(
+        "T1", t1_sc.image_ids, t1_sc.read, image_sha256=t1_sc.image_sha256
+    )
+    f_t3 = _extract_tokens(
+        "T3", t3_sc.image_ids, t3_sc.read, image_sha256=t3_sc.image_sha256
+    )
 
     # Category text embeddings for H_nl.
     all_plurals = {**p5_reg.PLURALS, **p5_reg.T3_PLURALS}
@@ -976,8 +1408,13 @@ def run_diag_probes(
     da_cs = phase5_s2.CellSet(f_da, da_cells)
 
     # Extract and fit the 19k Phase 5 split first, then release its token cache
-    # before writing the ~75 GB Phase 6 pool cache to avoid disk/RAM pressure.
-    f_p5 = _extract_tokens("fit_p5", fit_p5_set.image_ids, fit_p5_set.read)
+    # before writing the Phase 6 pool cache to avoid disk/RAM pressure.
+    f_p5 = _extract_tokens(
+        "fit_p5",
+        fit_p5_set.image_ids,
+        fit_p5_set.read,
+        image_sha256=fit_p5_set.image_sha256,
+    )
     model_obj = cast(nn.Module, handle.model)
     model_obj.to(torch.device("cpu"))
     _free_memory()
@@ -988,6 +1425,14 @@ def run_diag_probes(
         eval_sets=eval_sets,
         text_embeddings=text_emb,
         device=device,
+        on_progress=lambda partial: _write_json(
+            out_path,
+            {
+                "base_name": base_name,
+                "phase5_split_19k": partial,
+                "phase6_pool_111k": None,
+            },
+        ),
     )
     _write_json(
         out_path,
@@ -1001,6 +1446,16 @@ def run_diag_probes(
     _free_memory()
     shutil.rmtree(tok_root / "fit_p5", ignore_errors=True)
 
+    disk_free_gb = shutil.disk_usage(tok_root.parent).free / (1024**3)
+    est_tokens_gb = (len(p6_unique_ids) * 1_351_680) / (1024**3)
+    _LOG.info(
+        "Stage 7A-2 diag-probes preflight: fit_p6 cells=%d unique_images=%d "
+        "est_cache=%.1f GiB free_disk=%.1f GiB",
+        len(p6_table.count),
+        len(p6_unique_ids),
+        est_tokens_gb,
+        disk_free_gb,
+    )
     model_obj.to(torch.device(device))
     f_p6 = _extract_tokens("fit_p6", p6_unique_ids.tolist(), read_coco)
     del loaded, handle, model_obj
@@ -1013,6 +1468,14 @@ def run_diag_probes(
         eval_sets=eval_sets,
         text_embeddings=text_emb,
         device=device,
+        on_progress=lambda partial: _write_json(
+            out_path,
+            {
+                "base_name": base_name,
+                "phase5_split_19k": res_p5,
+                "phase6_pool_111k": partial,
+            },
+        ),
     )
     del f_p6
     _free_memory()
@@ -1287,6 +1750,7 @@ def run_eval_arm(
     *,
     out_root: pathlib.Path = CASP7_DIR,
     p6_audit_dir: pathlib.Path = audit6.AUDIT_DIR,
+    p7_audit_dir: pathlib.Path = AUDIT7_DIR,
     t4_images_dir: pathlib.Path = audit6.T4_IMAGES_DIR,
     phase4_data_dir: pathlib.Path = pathlib.Path("data/phase4"),
     phase5_imagenet_dir: pathlib.Path = pathlib.Path("data/phase5/imagenet"),
@@ -1296,18 +1760,43 @@ def run_eval_arm(
     batch_size: int = 64,
     full_in50k: bool | None = None,
 ) -> dict[str, Any]:
-    """Evaluates one trained Stage 7B arm with physically merged weights."""
+    """Evaluates one trained Stage 7B arm with physically merged weights.
+
+    Args:
+        arm_name: Pre-registered Stage 7B arm identifier.
+        out_root: Root directory storing Stage 7B arm checkpoints and JSONs.
+        p6_audit_dir: Stage 6A audit directory for T4 manifest and base refs.
+        p7_audit_dir: Phase 7A audit directory for SO400M 50k baseline.
+        t4_images_dir: Directory containing sealed T4 image binaries.
+        phase4_data_dir: Phase 4 image cache directory.
+        phase5_imagenet_dir: Phase 5 ImageNet-1k 10k subset directory.
+        manifests_dir: Phase 4 manifest directory.
+        cache_dir: Phase 7 embedding cache directory.
+        device: Torch device string.
+        batch_size: Image batch size.
+        full_in50k: Optional override forcing or skipping 50k ImageNet-1k.
+
+    Returns:
+        Evaluation summary dictionary written to `eval_merged.json`.
+    """
     arm = casp7.ARMS_BY_NAME[arm_name]
     run_dir = out_root / arm.run_name
     eval_path = run_dir / "eval_merged.json"
-    if eval_path.is_file():
-        _LOG.info("Keeping existing Stage 7B eval %s", eval_path)
-        return _read_json(eval_path)
     inf_path = run_dir / "selected_inference.pt"
+    do_50k = arm.full_imagenet_50k if full_in50k is None else full_in50k
+    inf_sha = _file_sha256(inf_path)
+    if eval_path.is_file():
+        cached = _read_json(eval_path)
+        if eval_arm_cache_valid(
+            cached, inf_sha256=inf_sha, require_in50k=do_50k
+        ):
+            _LOG.info("Keeping existing Stage 7B eval %s", eval_path)
+            return cached
+        _LOG.info("Recomputing stale Stage 7B eval %s", eval_path)
+
     loaded, meta, context_len = _load_merged_casp_encoder(
         inf_path, device=device, batch_size=batch_size
     )
-    do_50k = arm.full_imagenet_50k if full_in50k is None else full_in50k
     scores = _score_endpoints_fast(
         loaded,
         context_len=context_len,
@@ -1318,8 +1807,43 @@ def run_eval_arm(
         phase5_imagenet_dir=phase5_imagenet_dir,
         manifests_dir=manifests_dir,
         run_full_in50k=do_50k,
+        base_name=arm.base_name,
     )
-    record = {"arm": arm.as_dict(), "meta": meta, "scores": scores}
+
+    retention_guards: dict[str, Any] | None = None
+    if do_50k and scores["imagenet_50k"] is not None:
+        base_in50k: float | None = None
+        base_flickr: float | None = None
+        if arm.base_name == "siglip2-gopt-384":
+            in50k_path = p6_audit_dir / "imagenet-50k.json"
+            base_doc_path = p6_audit_dir / "siglip2-gopt-384.json"
+            if in50k_path.is_file() and base_doc_path.is_file():
+                base_in50k = float(
+                    _read_json(in50k_path)["siglip2-gopt-384"]["top1"]
+                )
+                base_flickr = float(
+                    _read_json(base_doc_path)["flickr_1k"]["r1"]
+                )
+        elif arm.base_name == "siglip2-so400m-384":
+            so_ref_path = p7_audit_dir / "so400m-frozen-50k.json"
+            if so_ref_path.is_file():
+                so_ref = _read_json(so_ref_path)
+                base_in50k = float(so_ref["imagenet_50k"]["top1"])
+                base_flickr = float(so_ref["flickr_1k"]["r1"])
+        if base_in50k is not None and base_flickr is not None:
+            retention_guards = compute_retention_guard_verdicts(
+                base_in50k_top1=base_in50k,
+                base_flickr_r1=base_flickr,
+                arm_in50k_top1=float(scores["imagenet_50k"]["top1"]),
+                arm_flickr_r1=float(scores["flickr_1k"]["r1"]),
+            )
+
+    record = {
+        "arm": arm.as_dict(),
+        "meta": meta,
+        "scores": scores,
+        "retention_guards": retention_guards,
+    }
     _write_json(eval_path, record)
     del loaded
     _free_memory()
@@ -1336,6 +1860,7 @@ def build_parser() -> argparse.ArgumentParser:
         required=True,
         choices=(
             "audit-2026",
+            "audit-so400m-50k",
             "t4-backfill",
             "diag-merged",
             "diag-axis",
@@ -1369,6 +1894,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             batch_size=args.batch_size,
             run_full_in50k=bool(args.full_in50k),
         )
+    elif stage == "audit-so400m-50k":
+        run_audit_so400m_50k(device=args.device, batch_size=args.batch_size)
     elif stage == "t4-backfill":
         run_t4_backfill(device=args.device, batch_size=args.batch_size)
     elif stage == "diag-merged":

@@ -2,6 +2,8 @@
 
 import dataclasses
 from types import SimpleNamespace
+from typing import Any
+from typing import cast
 
 import numpy as np
 from PIL import Image
@@ -295,6 +297,7 @@ def test_prepare_radio_model_casts_fp16_weights_and_conditioner_to_fp32() -> (
 
     assert not prepared.training
     assert all(p.dtype == torch.float32 for p in prepared.parameters())
-    assert prepared.input_conditioner.dtype == torch.float32
-    conditioned = prepared.input_conditioner(torch.ones(1, 3, 4, 4))
+    cond = cast(Any, prepared.input_conditioner)
+    assert cond.dtype == torch.float32
+    conditioned = cond(torch.ones(1, 3, 4, 4))
     assert conditioned.dtype == torch.float32

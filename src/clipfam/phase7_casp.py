@@ -429,6 +429,13 @@ def build_phase7_optimizer(
     return torch.optim.AdamW(groups, betas=(0.9, 0.98), eps=1e-6)
 
 
+def _compatible_arm_config(arm: Phase7ArmSpec) -> dict[str, Any]:
+    """Returns config identity fields that must match when resuming a run."""
+    cfg = arm.as_dict()
+    cfg.pop("steps", None)
+    return cfg
+
+
 def train_phase7_loop(
     *,
     model: nn.Module,
@@ -442,7 +449,27 @@ def train_phase7_loop(
     base_d_ret: float,
     device: torch.device,
 ) -> dict[str, Any]:
-    """Runs one Stage 7B training arm with resumable checkpoints and WiSE-FT."""
+    """Runs one Stage 7B training arm with resumable checkpoints and WiSE-FT.
+
+    Args:
+        model: CASP-parametrized dual encoder.
+        handle: `CaspHandle` returned by `apply_casp_adapters`.
+        density_head: Deterministically seeded training-only density head.
+        batch_for_step: Deterministic batch builder indexed by 0-based step.
+        eval_dev: Full Dev Suite evaluator computing fresh image embeddings.
+        eval_dev_reuse_images: Dev Suite evaluator reusing cached vision embeds.
+        arm: Pre-registered Stage 7B arm configuration.
+        out_dir: Output directory for checkpoints and JSON logs.
+        base_d_ret: Frozen base model `D_ret` R@1 used for retention guard.
+        device: Torch training device.
+
+    Returns:
+        Training summary dict written to `train_summary.json`.
+
+    Raises:
+        ValueError: Existing checkpoint configuration is incompatible with
+            `arm`.
+    """
     out_dir.mkdir(parents=True, exist_ok=True)
     p6_train._write_json(out_dir / "config.json", arm.as_dict())
     set_attn_pool_trainable(model, arm.unfreeze_attn_pool)
@@ -453,10 +480,21 @@ def train_phase7_loop(
 
     start_step = 0
     dev_history: list[dict[str, Any]] = []
+    train_log: list[dict[str, Any]] = []
+    expected_cfg = _compatible_arm_config(arm)
     ckpts = sorted(out_dir.glob("checkpoint-step-*.pt"))
     if ckpts:
         latest = ckpts[-1]
         saved = torch.load(latest, map_location="cpu", weights_only=False)
+        saved_cfg = saved.get("arm_config")
+        if saved_cfg is not None:
+            saved_compat = dict(saved_cfg)
+            saved_compat.pop("steps", None)
+            if saved_compat != expected_cfg:
+                raise ValueError(
+                    f"Checkpoint {latest} has incompatible arm_config for "
+                    f"{arm.run_name}"
+                )
         start_step = int(saved["step"])
         casp.apply_wise_ft(
             model, handle, saved["casp_state"], alpha_vis=1.0, alpha_text=1.0
@@ -464,6 +502,13 @@ def train_phase7_loop(
         density_head.load_state_dict(saved["density_head"])
         optimizer.load_state_dict(saved["optimizer"])
         dev_history = list(saved.get("dev_history", []))
+        train_log = list(saved.get("train_log", []))
+        cpu_rng = saved.get("cpu_rng_state")
+        if isinstance(cpu_rng, torch.Tensor):
+            torch.set_rng_state(cpu_rng)
+        cuda_rng = saved.get("cuda_rng_state")
+        if cuda_rng is not None and torch.cuda.is_available():
+            torch.cuda.set_rng_state_all(cuda_rng)
         _LOG.info(
             "Resumed %s from checkpoint step %d", arm.run_name, start_step
         )
@@ -493,7 +538,6 @@ def train_phase7_loop(
         device=device,
     )
 
-    train_log: list[dict[str, Any]] = []
     t_start = time.time()
     for step in range(start_step, arm.steps):
         mult = p6_train.cosine_lr_multiplier(
@@ -582,6 +626,7 @@ def train_phase7_loop(
                     "step": done_step,
                     "base_name": arm.base_name,
                     "run_name": arm.run_name,
+                    "arm_config": arm.as_dict(),
                     "casp_state": casp.casp_state_dict(model, handle),
                     "density_head": {
                         k: v.detach().cpu().clone()
@@ -589,6 +634,13 @@ def train_phase7_loop(
                     },
                     "optimizer": optimizer.state_dict(),
                     "dev_history": dev_history,
+                    "train_log": train_log,
+                    "cpu_rng_state": torch.get_rng_state(),
+                    "cuda_rng_state": (
+                        torch.cuda.get_rng_state_all()
+                        if torch.cuda.is_available()
+                        else None
+                    ),
                 },
                 tmp,
             )

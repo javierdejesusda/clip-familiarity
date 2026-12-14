@@ -1,10 +1,12 @@
 """Tests for Phase 7B CASP ablations, seeded head, and std-LoRA backward."""
 
 import copy
+import dataclasses
 import pathlib
 from typing import Any
 from typing import cast
 
+import pytest
 import torch
 from torch import nn
 
@@ -279,7 +281,8 @@ def test_train_phase7_loop_respects_lr_schedule_and_exports_merged_state(
 def test_build_phase7_optimizer_matches_phase6_decay_split_and_eps() -> None:
     model = _TinyDualEncoder(width=8)
     # Give attn_pool a bias so 1D no-decay splitting is tested directly.
-    model.visual.trunk.attn_pool = nn.Linear(8, 8, bias=True)
+    trunk: Any = model.visual.trunk
+    trunk.attn_pool = nn.Linear(8, 8, bias=True)
     casp.apply_casp_adapters(model, rank=2, alpha=4.0, seed=0)
     head = casp7.make_seeded_density_head(width=8, seed=0)
     arm = casp7.ARMS_BY_NAME["p7-casp-gopt-seed1"]
@@ -295,3 +298,81 @@ def test_build_phase7_optimizer_matches_phase6_decay_split_and_eps() -> None:
                 assert wd == arm.weight_decay
             else:
                 assert wd == 0.0
+
+
+def test_train_phase7_loop_resume_preserves_train_log_rng_and_checks_config(
+    tmp_path: pathlib.Path,
+) -> None:
+    out_dir = tmp_path / "p7-resume"
+    arm_step1 = casp7.Phase7ArmSpec(
+        run_name="p7-resume",
+        base_name="siglip2-gopt-384",
+        mode=casp7.MODE_CASP,
+        unfreeze_attn_pool=True,
+        steps=1,
+        lr_schedule_steps=1200,
+        eval_every=1,
+        save_every=1,
+        micro_count=2,
+        micro_replay=2,
+        alpha_vis_grid=(0.9,),
+        alpha_text_grid=(0.9, 1.0),
+        seed=0,
+    )
+    arm_step2 = dataclasses.replace(arm_step1, steps=2)
+    arm_wrong = dataclasses.replace(arm_step2, seed=99)
+
+    def _run(arm: casp7.Phase7ArmSpec) -> dict[str, Any]:
+        torch.manual_seed(0)
+        model = _TinyDualEncoder(width=8)
+        handle = casp.apply_casp_adapters(model, rank=2, alpha=4.0, seed=0)
+        head = casp7.make_seeded_density_head(width=8, seed=0)
+
+        def eval_dev(_m: nn.Module) -> p6_train.DevSuiteMetrics:
+            return p6_train.DevSuiteMetrics(
+                d_nat_top1=0.35,
+                d_nat_correct=35,
+                d_nat_items=100,
+                d_nat_per_count={"2": 0.35},
+                d_b_top1=0.25,
+                d_b_rho=0.45,
+                d_b_items=100,
+                d_ret_r1=73.0,
+                d_ret_hits=730,
+                d_ret_items=1000,
+            )
+
+        return casp7.train_phase7_loop(
+            model=model,
+            handle=handle,
+            density_head=head,
+            batch_for_step=lambda _s: _make_batch(width=8),
+            eval_dev=eval_dev,
+            eval_dev_reuse_images=eval_dev,
+            arm=arm,
+            out_dir=out_dir,
+            base_d_ret=73.4,
+            device=torch.device("cpu"),
+        )
+
+    s1 = _run(arm_step1)
+    assert len(s1["train_log_tail"]) == 1
+    ckpt1 = torch.load(
+        out_dir / "checkpoint-step-00001.pt",
+        map_location="cpu",
+        weights_only=False,
+    )
+    assert "train_log" in ckpt1
+    assert len(ckpt1["train_log"]) == 1
+    assert "cpu_rng_state" in ckpt1
+    assert "arm_config" in ckpt1
+
+    with pytest.raises(ValueError, match="incompatible"):
+        _run(arm_wrong)
+
+    s2 = _run(arm_step2)
+    assert [row["step"] for row in s2["train_log_tail"]] == [1, 2]
+
+    # Resuming after final step must still retain the full training log tail.
+    s2_again = _run(arm_step2)
+    assert [row["step"] for row in s2_again["train_log_tail"]] == [1, 2]

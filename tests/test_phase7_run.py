@@ -162,3 +162,98 @@ def test_axis_manifest_filters_unavailable_and_missing_pixmo_boundary(
     )
 
     assert [it["image_id"] for it in filtered.items] == ["rank_ok"]
+
+
+def test_image_byte_hashes_returns_real_sha256_digests() -> None:
+    import hashlib
+
+    blobs = {10: b"img-bytes-a", 20: b"img-bytes-b"}
+    hashes = run7.image_byte_hashes([10, 20], lambda i: blobs[i])
+
+    assert hashes == [
+        hashlib.sha256(b"img-bytes-a").hexdigest(),
+        hashlib.sha256(b"img-bytes-b").hexdigest(),
+    ]
+
+
+def test_eval_arm_cache_valid_checks_digest_in50k_and_stats() -> None:
+    cached = {
+        "meta": {"inf_ckpt_sha256": "abc123"},
+        "scores": {
+            "imagenet_50k": None,
+            "t1_stats": {"rho_wc": {"value": 0.4}},
+        },
+    }
+    assert run7.eval_arm_cache_valid(
+        cached, inf_sha256="abc123", require_in50k=False
+    )
+    assert not run7.eval_arm_cache_valid(
+        cached, inf_sha256="different", require_in50k=False
+    )
+    assert not run7.eval_arm_cache_valid(
+        cached, inf_sha256="abc123", require_in50k=True
+    )
+    assert not run7.eval_arm_cache_valid(
+        {"meta": {"inf_ckpt_sha256": "abc123"}, "scores": {}},
+        inf_sha256="abc123",
+        require_in50k=False,
+    )
+
+
+def test_compute_retention_guard_verdicts_checks_thresholds() -> None:
+    passing = run7.compute_retention_guard_verdicts(
+        base_in50k_top1=84.50,
+        base_flickr_r1=84.60,
+        arm_in50k_top1=84.10,
+        arm_flickr_r1=83.80,
+    )
+    assert passing["passes_in50k_guard"] is True
+    assert passing["passes_flickr_guard"] is True
+    assert passing["passes_both_guards"] is True
+
+    failing = run7.compute_retention_guard_verdicts(
+        base_in50k_top1=84.50,
+        base_flickr_r1=84.60,
+        arm_in50k_top1=83.00,
+        arm_flickr_r1=82.50,
+    )
+    assert failing["passes_in50k_guard"] is False
+    assert failing["passes_flickr_guard"] is False
+    assert failing["passes_both_guards"] is False
+
+
+def test_assert_dev_reference_matches_detects_drift() -> None:
+    import pytest
+
+    ref = {
+        "d_nat_top1": 0.44,
+        "d_b_top1": 0.23577235772357724,
+        "d_b_rho": 0.5145742169784553,
+        "d_ret_r1": 73.0,
+    }
+    run7.assert_dev_reference_matches(dict(ref), ref)
+    drifted = dict(ref)
+    drifted["d_nat_top1"] = 0.435
+    with pytest.raises(ValueError, match="d_nat_top1"):
+        run7.assert_dev_reference_matches(drifted, ref)
+
+
+def test_compute_paired_mcnemar_returns_aggregate_counts() -> None:
+    res = run7.compute_paired_mcnemar(
+        arm_preds=[2, 3, 4, 5],
+        ref_preds=[2, 2, 4, 4],
+        truth=[2, 3, 5, 5],
+        other_name="base",
+    )
+    assert res["other"] == "base"
+    assert res["arm_only"] == 2
+    assert res["other_only"] == 0
+    assert res["arm_correct"] == 3
+    assert res["other_correct"] == 1
+    assert "p_value" in res
+
+
+def test_cli_parser_accepts_audit_so400m_50k_stage() -> None:
+    parser = run7.build_parser()
+    args = parser.parse_args(["--stage", "audit-so400m-50k", "--device", "cpu"])
+    assert args.stage == "audit-so400m-50k"
