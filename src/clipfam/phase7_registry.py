@@ -89,6 +89,8 @@ class Phase7Candidate:
         architecture: OpenCLIP architecture name when applicable.
         pretrained_tag: OpenCLIP pretrained tag when applicable.
         checkpoint_url: Direct checkpoint URL for TULIP weights.
+        checkpoint_sha256: Pinned sha256 of the `checkpoint_url` bytes; the
+            file is rejected before unpickling when its digest differs.
         adaptor_name: RADIO text adaptor name when `loader == NVIDIA_RADIO`.
         notes: Short provenance note.
     """
@@ -108,6 +110,7 @@ class Phase7Candidate:
     architecture: str | None = None
     pretrained_tag: str | None = None
     checkpoint_url: str | None = None
+    checkpoint_sha256: str | None = None
     adaptor_name: str | None = None
     notes: str = ""
 
@@ -161,6 +164,9 @@ CANDIDATES: tuple[Phase7Candidate, ...] = (
             "https://s3.us-west-1.wasabisys.com/tulip/ckpt-s2/"
             "tulip-G-16-384.ckpt"
         ),
+        checkpoint_sha256=(
+            "57f4c54452ad157c149e498ea9d9fc65ca70fa8ea48c60df419aec88e3302ee0"
+        ),
         notes="TULIP Giant-16-384 SL2 (UC Berkeley 2025), targets counting.",
     ),
     Phase7Candidate(
@@ -180,6 +186,9 @@ CANDIDATES: tuple[Phase7Candidate, ...] = (
         checkpoint_url=(
             "https://s3.us-west-1.wasabisys.com/tulip/ckpt-s2/"
             "tulip-so400m-14-384.ckpt"
+        ),
+        checkpoint_sha256=(
+            "03bc2d2807f99522be722105c22bf3081400fb8a647b0d4baff80b43349ebb14"
         ),
         notes="TULIP SO400M-14-384 SL2 (UC Berkeley 2025), targets counting.",
     ),
@@ -625,6 +634,8 @@ def _download_tulip_checkpoint(
 ) -> tuple[pathlib.Path, str]:
     if entry.checkpoint_url is None:
         raise ValueError(f"{entry.name} has no checkpoint_url")
+    if entry.checkpoint_sha256 is None:
+        raise ValueError(f"{entry.name} has no checkpoint_sha256")
     cache_dir.mkdir(parents=True, exist_ok=True)
     target = cache_dir / f"{entry.name}.ckpt"
     if not target.is_file():
@@ -643,7 +654,14 @@ def _download_tulip_checkpoint(
     with open(target, "rb") as handle:
         for block in iter(lambda: handle.read(1 << 20), b""):
             digest.update(block)
-    return target, digest.hexdigest()
+    actual = digest.hexdigest()
+    if actual != entry.checkpoint_sha256:
+        target.unlink()
+        raise ValueError(
+            f"{entry.name} checkpoint sha256 mismatch: expected "
+            f"{entry.checkpoint_sha256}, got {actual}"
+        )
+    return target, actual
 
 
 def prepare_radio_model(model: nn.Module, device: torch.device) -> nn.Module:
