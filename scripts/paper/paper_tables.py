@@ -1811,6 +1811,10 @@ def t14_phase7_casp_arms(results: Results) -> Table:
     conf = results.json("results/phase6-casp/casp-r1/confirmatory.json")
     train_sum = results.json("results/phase6-casp/casp-r1/train_summary.json")
     wise_ft = results.json("results/phase6-casp/casp-r1/wise_ft.json")
+    tied_alpha = results.json(
+        "results/phase7-diagnostics/tied-alpha-control.json"
+    )
+    ref_in10k = tied_alpha["decoupled_0.9_1.0"]["endpoints"]["imagenet_10k"]
     sel_wf = wise_ft["selected"]
     rows: list[tuple[str, ...]] = [
         (
@@ -1828,8 +1832,8 @@ def t14_phase7_casp_arms(results: Results) -> Table:
             _f4(float(conf["t1"]["arm_rho_wc"])),
             _f4(float(conf["t3"]["arm_rho_wc"])),
             _f4(float(conf["t3"]["transfer_5cat"]["arm_rho_wc"])),
+            _f2(float(ref_in10k["top1"])),
             _f3(float(conf["guards"]["imagenet_arm"]["top1"])),
-            "50k",
             _f2(float(conf["guards"]["flickr_arm"]["r1"])),
         )
     ]
@@ -1837,6 +1841,12 @@ def t14_phase7_casp_arms(results: Results) -> Table:
         "Source: results/phase6-casp/casp-r1/{confirmatory,train_summary,"
         "wise_ft}.json and results/phase7-casp/<arm>/{config,eval_merged}."
         "json.",
+        "The casp-r1 in1k_10k_pct cell is the merged casp-r1 model at its "
+        "locked (0.90, 1.00) WiSE-FT point on the same 10k ImageNet-1k "
+        "subset as the arms (results/phase7-diagnostics/"
+        "tied-alpha-control.json, decoupled endpoints); in1k_50k_pct is "
+        "the full 50k validation set and is reported only where it was "
+        "run.",
     ]
     for arm_name in tracked_phase7_casp_arms(results):
         ev = results.json(f"results/phase7-casp/{arm_name}/eval_merged.json")
@@ -1851,12 +1861,7 @@ def t14_phase7_casp_arms(results: Results) -> Table:
         mc_t2 = paired.get("t2_mcnemar_vs_casp_r1")
         mc_t4 = paired.get("t4_mcnemar_vs_casp_r1")
         in50k = scores.get("imagenet_50k")
-        if in50k is not None:
-            in1k_pct = _f3(float(in50k["top1"]))
-            in1k_set = "50k"
-        else:
-            in1k_pct = _f2(float(scores["imagenet_10k"]["top1"]))
-            in1k_set = "10k"
+        in1k_50k_pct = "-" if in50k is None else _f3(float(in50k["top1"]))
         rows.append(
             (
                 str(meta["run_name"]),
@@ -1873,8 +1878,8 @@ def t14_phase7_casp_arms(results: Results) -> Table:
                 _f4(float(scores["t1_rho_wc"])),
                 _f4(float(scores["t3_rho_wc"])),
                 _f4(float(scores["t3_5cat_rho_wc"])),
-                in1k_pct,
-                in1k_set,
+                _f2(float(scores["imagenet_10k"]["top1"])),
+                in1k_50k_pct,
                 _f2(float(scores["flickr_1k"]["r1"])),
             )
         )
@@ -1897,8 +1902,8 @@ def t14_phase7_casp_arms(results: Results) -> Table:
             "t1_rho_wc",
             "t3_rho_wc",
             "t3_5cat_rho_wc",
-            "in1k_pct",
-            "in1k_set",
+            "in1k_10k_pct",
+            "in1k_50k_pct",
             "flickr_r1_pct",
         ),
         tuple(rows),
@@ -1980,6 +1985,8 @@ def _t15b_merged_parity_and_tied_alpha(
     tied_m = tied["meta"]
     dec_d = dec["dev_suite"]
     tied_d = tied["dev_suite"]
+    dec_dm = dec["dev_suite_merged"]
+    tied_dm = tied["dev_suite_merged"]
     dec_ep = dec["endpoints"]
     tied_ep = tied["endpoints"]
     tied_pt = tied_ep["paired_tests"]
@@ -2124,6 +2131,16 @@ def _t15b_merged_parity_and_tied_alpha(
             f"{int(dec_m['checkpoint_step'])}; locked Dev Suite reference "
             f"verified: decoupled = {_yes(dec['locked_ref_verified'])}, "
             f"tied = {_yes(tied['locked_ref_verified'])}.",
+            "The Dev Suite rows use the parametrized (live LoRA) model on "
+            "which the WiSE-FT point was locked; the merged model gives "
+            f"D_nat {dec_dm['d_nat_correct']}/{dec_dm['d_nat_items']} "
+            f"(decoupled) vs {tied_dm['d_nat_correct']}/"
+            f"{tied_dm['d_nat_items']} (tied), D_b rho_wc "
+            f"{_f4(float(dec_dm['d_b_rho']))} vs "
+            f"{_f4(float(tied_dm['d_b_rho']))}, D_ret R@1 "
+            f"{_f2(float(dec_dm['d_ret_r1']))} vs "
+            f"{_f2(float(tied_dm['d_ret_r1']))}; the endpoint rows below "
+            "the Dev rows are merged-model scores.",
         ),
     )
 

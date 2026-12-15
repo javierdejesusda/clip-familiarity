@@ -529,7 +529,7 @@ def test_t13_phase7_audit_lists_six_candidates_and_notes(
     assert "42,098/50,000" in joined_notes
     assert "83.74%" in joined_notes
     assert "4,187/5,000" in joined_notes
-    assert "25" in joined_notes
+    assert "25 encoders scored" in joined_notes
     assert "siglip2-l16-256-webli" in joined_notes
     assert "115/450" in joined_notes
 
@@ -562,8 +562,8 @@ def test_t14_phase7_casp_arms_lists_reference_and_tracked_arms(
     assert _cell(table, ref, "t1_rho_wc") == "0.4787"
     assert _cell(table, ref, "t3_rho_wc") == "0.3562"
     assert _cell(table, ref, "t3_5cat_rho_wc") == "0.2797"
-    assert _cell(table, ref, "in1k_pct") == "84.982"
-    assert _cell(table, ref, "in1k_set") == "50k"
+    assert _cell(table, ref, "in1k_10k_pct") == "85.34"
+    assert _cell(table, ref, "in1k_50k_pct") == "84.982"
     assert _cell(table, ref, "flickr_r1_pct") == "83.98"
 
     assert _cell(table, std_lora, "mode") == "std_lora"
@@ -578,8 +578,8 @@ def test_t14_phase7_casp_arms_lists_reference_and_tracked_arms(
     assert _cell(table, std_lora, "t1_rho_wc") == "0.4871"
     assert _cell(table, std_lora, "t3_rho_wc") == "0.3597"
     assert _cell(table, std_lora, "t3_5cat_rho_wc") == "0.2833"
-    assert _cell(table, std_lora, "in1k_pct") == "85.27"
-    assert _cell(table, std_lora, "in1k_set") == "10k"
+    assert _cell(table, std_lora, "in1k_10k_pct") == "85.27"
+    assert _cell(table, std_lora, "in1k_50k_pct") == "-"
     assert _cell(table, std_lora, "flickr_r1_pct") == "85.38"
 
     assert _cell(table, no_sp, "t2_correct") == "446/491"
@@ -651,6 +651,10 @@ def test_t15b_phase7_merged_parity_and_tied_alpha(
     assert "440/491" in _cell(table, t2, "base_or_tied")
     assert "152/450" in _cell(table, t4, "merged_or_decoupled")
     assert "153/450" in _cell(table, t4, "base_or_tied")
+    joined_notes = "\n".join(table.notes)  # type: ignore[attr-defined]
+    assert "parametrized (live LoRA) model" in joined_notes
+    assert "D_nat 197/450 (decoupled) vs 198/450 (tied)" in joined_notes
+    assert "D_ret R@1 72.60 vs 72.70" in joined_notes
 
 
 def test_t15c_phase7_matched_probes_reports_splits_and_null_h_nl(
@@ -767,8 +771,8 @@ def test_t14_discovers_future_arms_in_registry_order(
         "p7-casp-so400m-seed0",
     ]
     so_row = _row(table, "p7-casp-so400m-seed0")
-    assert _cell(table, so_row, "in1k_pct") == "84.321"
-    assert _cell(table, so_row, "in1k_set") == "50k"
+    assert _cell(table, so_row, "in1k_50k_pct") == "84.321"
+    assert _cell(table, so_row, "in1k_10k_pct") != "-"
     assert _cell(table, so_row, "t2_mcnemar_vs_casp_r1_p") == "-"
     joined_notes = "\n".join(table.notes)
     assert "unfreeze_attn_pool = false" in joined_notes
