@@ -1,6 +1,8 @@
 """Tests for Phase 7 registry and 2025-2026 dual-encoder wrappers."""
 
 import dataclasses
+import hashlib
+import io
 from types import SimpleNamespace
 from typing import Any
 from typing import cast
@@ -301,3 +303,117 @@ def test_prepare_radio_model_casts_fp16_weights_and_conditioner_to_fp32() -> (
     assert cond.dtype == torch.float32
     conditioned = cond(torch.ones(1, 3, 4, 4))
     assert conditioned.dtype == torch.float32
+
+
+def _tulip_candidates() -> list[reg7.Phase7Candidate]:
+    return [c for c in reg7.CANDIDATES if c.loader == reg7.TULIP_OPEN_CLIP]
+
+
+def test_tulip_candidates_pin_the_audited_checkpoint_sha256() -> None:
+    audited = {
+        "tulip-g16-384": (
+            "57f4c54452ad157c149e498ea9d9fc65ca70fa8ea48c60df419aec88e3302ee0"
+        ),
+        "tulip-so400m-14-384": (
+            "03bc2d2807f99522be722105c22bf3081400fb8a647b0d4baff80b43349ebb14"
+        ),
+    }
+    pinned = {c.name: c.checkpoint_sha256 for c in _tulip_candidates()}
+    assert pinned == audited
+
+
+def _tulip_entry(sha256: str) -> reg7.Phase7Candidate:
+    base = _tulip_candidates()[0]
+    return dataclasses.replace(
+        base,
+        checkpoint_url="https://example.invalid/tulip.ckpt",
+        checkpoint_sha256=sha256,
+    )
+
+
+def test_download_tulip_checkpoint_returns_cached_file_with_matching_digest(
+    tmp_path: Any,
+) -> None:
+    payload = b"tulip checkpoint bytes"
+    sha = hashlib.sha256(payload).hexdigest()
+    entry = _tulip_entry(sha)
+    (tmp_path / f"{entry.name}.ckpt").write_bytes(payload)
+
+    path, digest = reg7._download_tulip_checkpoint(entry, tmp_path)
+
+    assert digest == sha
+    assert path.read_bytes() == payload
+
+
+def test_download_tulip_checkpoint_rejects_and_deletes_a_mismatched_file(
+    tmp_path: Any,
+) -> None:
+    entry = _tulip_entry("0" * 64)
+    target = tmp_path / f"{entry.name}.ckpt"
+    target.write_bytes(b"tampered bytes")
+
+    with pytest.raises(ValueError, match="sha256 mismatch"):
+        reg7._download_tulip_checkpoint(entry, tmp_path)
+
+    assert not target.exists()
+
+
+def test_download_tulip_checkpoint_verifies_freshly_downloaded_bytes(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry = _tulip_entry("0" * 64)
+
+    def fake_urlopen(req: Any, timeout: float) -> io.BytesIO:
+        del req, timeout
+        return io.BytesIO(b"served by a compromised bucket")
+
+    monkeypatch.setattr(reg7.urllib.request, "urlopen", fake_urlopen)
+
+    with pytest.raises(ValueError, match="sha256 mismatch"):
+        reg7._download_tulip_checkpoint(entry, tmp_path)
+
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_download_tulip_checkpoint_requires_a_pinned_digest(
+    tmp_path: Any,
+) -> None:
+    entry = _tulip_entry("0" * 64)
+    unpinned = dataclasses.replace(entry, checkpoint_sha256=None)
+
+    with pytest.raises(ValueError, match="no checkpoint_sha256"):
+        reg7._download_tulip_checkpoint(unpinned, tmp_path)
+
+
+def test_download_tulip_checkpoint_refuses_an_empty_pin_before_downloading(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry = dataclasses.replace(_tulip_entry("0" * 64), checkpoint_sha256="")
+
+    def forbidden_urlopen(req: Any, timeout: float) -> io.BytesIO:
+        raise AssertionError("downloaded despite an empty pin")
+
+    monkeypatch.setattr(reg7.urllib.request, "urlopen", forbidden_urlopen)
+
+    with pytest.raises(ValueError, match="no checkpoint_sha256"):
+        reg7._download_tulip_checkpoint(entry, tmp_path)
+
+
+def test_download_tulip_checkpoint_caches_a_verified_fresh_download(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    payload = b"genuine tulip checkpoint"
+    entry = _tulip_entry(hashlib.sha256(payload).hexdigest())
+
+    def fake_urlopen(req: Any, timeout: float) -> io.BytesIO:
+        del req, timeout
+        return io.BytesIO(payload)
+
+    monkeypatch.setattr(reg7.urllib.request, "urlopen", fake_urlopen)
+
+    path, digest = reg7._download_tulip_checkpoint(entry, tmp_path)
+
+    assert digest == entry.checkpoint_sha256
+    assert path == tmp_path / f"{entry.name}.ckpt"
+    assert path.read_bytes() == payload
+    assert sorted(p.name for p in tmp_path.iterdir()) == [path.name]
