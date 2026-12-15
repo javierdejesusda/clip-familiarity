@@ -1,0 +1,39 @@
+{
+ "any_benchmark_exact_d0": 298,
+ "any_benchmark_exact_fraction": 0.6622222222222223,
+ "any_benchmark_near_fraction": 0.7844444444444445,
+ "any_benchmark_near_le_max": 353,
+ "by_benchmark": {
+  "countbench": {
+   "exact_d0": 0,
+   "exact_fraction": 0.0,
+   "near_fraction": 0.0,
+   "near_le_max": 0,
+   "reference_count": 485
+  },
+  "pixmo-test": {
+   "exact_d0": 0,
+   "exact_fraction": 0.0,
+   "near_fraction": 0.0,
+   "near_le_max": 0,
+   "reference_count": 464
+  },
+  "pixmo-val": {
+   "exact_d0": 0,
+   "exact_fraction": 0.0,
+   "near_fraction": 0.0,
+   "near_le_max": 0,
+   "reference_count": 501
+  },
+  "tallyqa-simple": {
+   "exact_d0": 298,
+   "exact_fraction": 0.6622222222222223,
+   "near_fraction": 0.7844444444444445,
+   "near_le_max": 353,
+   "reference_count": 17984
+  }
+ },
+ "max_distance": 4,
+ "t4_count": 450,
+ "t4_manifest_sha256": "e7e39253c9359c37aac191738850b12f17d9a800dcfd734ca2dfaff512c07e9a"
+}

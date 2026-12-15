@@ -1,0 +1,162 @@
+{
+ "frozen_siglip2_gopt_384": {
+  "sets": {
+   "coco-fresh": {
+    "a12_plural": {
+     "high": 0.6652040153851276,
+     "low": 0.6276278023664009,
+     "undefined": 0,
+     "value": 0.6459425843374766
+    },
+    "a12_w": {
+     "high": 0.5193447013856489,
+     "low": 0.4790746413196171,
+     "undefined": 0,
+     "value": 0.49865442205705324
+    },
+    "null_q95": {
+     "covariance_matched": 0.19796639685995107,
+     "permuted_text": 0.23321030561706432,
+     "random": 0.07915610210178631
+    },
+    "partial_wc_w": {
+     "high": 0.3105112764817179,
+     "low": 0.2558322744538047,
+     "undefined": 0,
+     "value": 0.2853307518936698
+    },
+    "rho_wc_w": {
+     "high": 0.3265830768123685,
+     "low": 0.2736421132385511,
+     "undefined": 0,
+     "value": 0.30121732797323725
+    },
+    "t1_pass": true,
+    "t2_pass": true
+   },
+   "pixmo-points": {
+    "a12_plural": {
+     "high": null,
+     "low": null,
+     "undefined": 2000,
+     "value": null
+    },
+    "a12_w": {
+     "high": null,
+     "low": null,
+     "undefined": 2000,
+     "value": null
+    },
+    "null_q95": {
+     "covariance_matched": 0.12181449904878143,
+     "permuted_text": 0.1420349788267893,
+     "random": 0.06556030110289836
+    },
+    "partial_wc_w": {
+     "high": 0.21229438377386692,
+     "low": 0.11597557951169224,
+     "undefined": 0,
+     "value": 0.16505056332800647
+    },
+    "rho_wc_w": {
+     "high": 0.22003922947269378,
+     "low": 0.12730501542432743,
+     "undefined": 0,
+     "value": 0.17638949393046907
+    },
+    "t1_pass": false,
+    "t2_pass": true
+   }
+  },
+  "text_scalars": {
+   "cos_aa_bb": 0.977478879001095,
+   "cos_aa_w": 0.9937426479634899,
+   "cos_bb_w": 0.9943199798309764,
+   "r0_intercept": 2.1265018587840916,
+   "r0_sigma": 0.6646519435245896,
+   "r0_slope": 2.923872406746863,
+   "reading_aa_on_bb": 0.8228294468567727,
+   "reading_bb_on_aa": 0.8066561009719211
+  }
+ },
+ "merged_casp_r1": {
+  "sets": {
+   "coco-fresh": {
+    "a12_plural": {
+     "high": 0.6793561719924367,
+     "low": 0.6414622896531117,
+     "undefined": 0,
+     "value": 0.6597377154866252
+    },
+    "a12_w": {
+     "high": 0.5712301886456451,
+     "low": 0.5301997560444488,
+     "undefined": 0,
+     "value": 0.5510556238106541
+    },
+    "null_q95": {
+     "covariance_matched": 0.322772175109742,
+     "permuted_text": 0.39230698853916657,
+     "random": 0.10647860184564718
+    },
+    "partial_wc_w": {
+     "high": 0.4533497288715596,
+     "low": 0.40472500092055863,
+     "undefined": 0,
+     "value": 0.43144967149128494
+    },
+    "rho_wc_w": {
+     "high": 0.469889048620446,
+     "low": 0.4246591144267955,
+     "undefined": 0,
+     "value": 0.448755336243181
+    },
+    "t1_pass": true,
+    "t2_pass": true
+   },
+   "pixmo-points": {
+    "a12_plural": {
+     "high": null,
+     "low": null,
+     "undefined": 2000,
+     "value": null
+    },
+    "a12_w": {
+     "high": null,
+     "low": null,
+     "undefined": 2000,
+     "value": null
+    },
+    "null_q95": {
+     "covariance_matched": 0.19494007386132048,
+     "permuted_text": 0.24471295905343637,
+     "random": 0.07792511100666606
+    },
+    "partial_wc_w": {
+     "high": 0.3109396734981471,
+     "low": 0.2208306308655699,
+     "undefined": 0,
+     "value": 0.26665270877360575
+    },
+    "rho_wc_w": {
+     "high": 0.3231801081330848,
+     "low": 0.23618137436851736,
+     "undefined": 0,
+     "value": 0.28203368833873427
+    },
+    "t1_pass": false,
+    "t2_pass": true
+   }
+  },
+  "text_scalars": {
+   "cos_aa_bb": 0.9746397135423006,
+   "cos_aa_w": 0.9927962421572547,
+   "cos_bb_w": 0.9940065118588063,
+   "r0_intercept": 2.1575249301562676,
+   "r0_sigma": 0.5867831503212506,
+   "r0_slope": 4.514332165417217,
+   "reading_aa_on_bb": 0.8928022127316484,
+   "reading_bb_on_aa": 0.8806512533881071
+  }
+ }
+}

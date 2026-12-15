@@ -1,4 +1,4 @@
-"""Paper tables T1 to T12 and the derived secondary labels.
+"""Paper tables T1 to T15 and the derived secondary labels.
 
 Each table is formatting of committed numbers. Medians, ranges and counts
 over the 18 checkpoints are arithmetic on committed fields; none is a
@@ -28,6 +28,7 @@ from clipfam.phase4_registry import COCO_FRESH
 from clipfam.phase4_registry import COCO_PROMINENT
 from clipfam.phase4_registry import PIXMO_MIXED
 from clipfam.phase4_registry import PRIMARY_SETS
+from clipfam.phase7_casp import STAGE7B_ARMS
 
 DECIDED_RUNS = (
     "pilot",
@@ -1618,6 +1619,714 @@ def t12_phase6_casp(results: Results) -> list[Table]:
     ]
 
 
+def t13_phase7_audit(results: Results) -> Table:
+    """Builds T13: Phase 7 Stage 7A 2025-2026 audit and sealed T4.
+
+    Args:
+        results: The tracked result reader.
+
+    Returns:
+        Six-candidate audit table with summary flags, frozen SO400M 50k
+        reference, and aggregate Phase 5A T4 backfill summary in the notes.
+    """
+    summary = results.json("results/phase7-audit/summary.json")
+    so400m = results.json("results/phase7-audit/so400m-frozen-50k.json")
+    t4_p5a = results.json("results/phase7-audit/t4-phase5a.json")
+    rows: list[tuple[str, ...]] = []
+    for row in summary["rows"]:
+        enc = str(row["encoder"])
+        detail = results.json(f"results/phase7-audit/{enc}.json")
+        in50k = detail.get("imagenet_50k")
+        in50k_cell = _f3(float(in50k["top1"])) if in50k is not None else "-"
+        t2_c = int(row["t2_correct"])
+        t2_n = int(row["t2_items"])
+        t4_c = int(row["t4_correct"])
+        t4_n = int(row["t4_items"])
+        rows.append(
+            (
+                enc,
+                str(row["corpus"]),
+                str(row["license_id"]),
+                _params_m(int(detail["params"]["total"])),
+                _f2(float(row["in10k_top1"])),
+                in50k_cell,
+                _f2(float(row["flickr_r1"])),
+                f"{t2_c}/{t2_n}",
+                _pct(t2_c / t2_n),
+                _f4(float(row["t1_s_weighted"])),
+                _f4(float(row["t3_s_weighted"])),
+                f"{t4_c}/{t4_n}",
+                _pct(t4_c / t4_n),
+            )
+        )
+    so_in = so400m["imagenet_50k"]
+    so_fl = so400m["flickr_1k"]
+    so_t2_a = so400m["t2_phase5a_anchor"]
+    so_t2_6 = so400m["t2_stage6a_audit"]
+    so_t4 = so400m["t4_stage6a"]
+    p5a_encs = t4_p5a["encoders"]
+    p5a_ranked = sorted(
+        (
+            (
+                str(name),
+                int(entry["t4"]["correct"]),
+                int(entry["t4"]["items"]),
+            )
+            for name, entry in p5a_encs.items()
+        ),
+        key=lambda item: (-item[1], item[0]),
+    )
+    top_name, top_c, top_n = p5a_ranked[0]
+    low_name, low_c, low_n = p5a_ranked[-1]
+    t2_ref_n = int(summary["rows"][0]["t2_items"])
+    t4_ref_n = int(summary["rows"][0]["t4_items"])
+    return Table(
+        "t13_phase7_audit",
+        "T13. Phase 7 Stage 7A: 2025-2026 frozen dual-encoder audit and "
+        "sealed T4",
+        (
+            "encoder",
+            "corpus",
+            "license",
+            "params_m",
+            "parity_10k_pct",
+            "in1k_50k_pct",
+            "flickr_r1_pct",
+            "t2_correct",
+            "t2_top1_pct",
+            "t1_rho_wc",
+            "t3_rho_wc",
+            "t4_correct",
+            "t4_top1_pct",
+        ),
+        tuple(rows),
+        (
+            "Source: results/phase7-audit/summary.json, per-encoder "
+            "results/phase7-audit/<encoder>.json, so400m-frozen-50k.json, "
+            "and t4-phase5a.json.",
+            f"Reference counts: frozen_leader_t2_ref = "
+            f"{summary['frozen_leader_t2_ref']}/{t2_ref_n}, "
+            f"casp_r1_t2_ref = {summary['casp_r1_t2_ref']}/{t2_ref_n}, "
+            f"casp_r1_t4_ref = {summary['casp_r1_t4_ref']}/{t4_ref_n}. "
+            f"Flags: any_beats_frozen_siglip2_gopt_t2 = "
+            f"{_yes(summary['any_beats_frozen_siglip2_gopt_t2'])}, "
+            f"any_beats_casp_t2 = {_yes(summary['any_beats_casp_t2'])}, "
+            f"any_beats_casp_t4 = {_yes(summary['any_beats_casp_t4'])}.",
+            f"Frozen {so400m['encoder']} full-50k reference "
+            f"(so400m-frozen-50k.json): ImageNet-1k 50k = "
+            f"{_f3(float(so_in['top1']))}% "
+            f"({so_in['n_correct']:,}/{so_in['n_images']:,}), "
+            f"Flickr30k 1k R@1 = {_f2(float(so_fl['r1']))}% "
+            f"({so_fl['n_hits']:,}/{so_fl['n_captions']:,}), "
+            f"T2 = {so_t2_a['correct']}/{so_t2_a['items']} (Phase 5A anchor) "
+            f"/ {so_t2_6['correct']}/{so_t2_6['items']} (Stage 6A audit), "
+            f"T4 = {so_t4['correct']}/{so_t4['items']} "
+            f"({_pct(float(so_t4['top1']))}%).",
+            f"Phase 5A sealed T4 backfill (t4-phase5a.json, aggregate only): "
+            f"{int(t4_p5a['count'])} encoders scored; top encoder = "
+            f"{top_name} ({top_c}/{top_n}, {_pct(top_c / top_n)}%), lowest = "
+            f"{low_name} ({low_c}/{low_n}, {_pct(low_c / low_n)}%).",
+        ),
+    )
+
+
+def tracked_phase7_casp_arms(results: Results) -> list[str]:
+    """Lists tracked Phase 7 Stage 7B CASP arm names in registry order.
+
+    Args:
+        results: The tracked result reader.
+
+    Returns:
+        Arm names whose `results/phase7-casp/<arm>/eval_merged.json` is
+        tracked, ordered by `STAGE7B_ARMS` followed by any extra tracked arms.
+    """
+    prefix = "results/phase7-casp/"
+    suffix = "/eval_merged.json"
+    present = {
+        path[len(prefix) : -len(suffix)]
+        for path in results.tracked
+        if path.startswith(prefix)
+        and path.endswith(suffix)
+        and "/" not in path[len(prefix) : -len(suffix)]
+    }
+    ordered = [arm.run_name for arm in STAGE7B_ARMS if arm.run_name in present]
+    extra = sorted(present - set(ordered))
+    return [*ordered, *extra]
+
+
+def _phase7_arm_note(arm_name: str, cfg: Mapping[str, Any]) -> str:
+    mode = str(cfg["mode"])
+    unfreeze_pool = bool(cfg["unfreeze_attn_pool"])
+    l_ord = float(cfg["lambda_ord"])
+    l_sp = float(cfg["lambda_sp"])
+    l_emb = float(cfg["lambda_emb"])
+    l_sim = float(cfg["lambda_sim"])
+    l_rep = float(cfg["lambda_rep"])
+    comp_w = float(cfg["source_weights"].get("composite", 0.0))
+    if mode == "std_lora":
+        return (
+            f"{arm_name}: mode = {mode}, unfreeze_attn_pool = false, "
+            f"lambda_ord = {l_ord}, lambda_sp = {l_sp}, lambda_emb = {l_emb}, "
+            f"lambda_sim = {l_sim}, source_weights.composite = {comp_w}, "
+            f"lambda_rep = {l_rep} (standard LoRA baseline removing "
+            "attn_pool unfreezing, spatial density head, EMD ordinal loss, "
+            "distillation, and composite scenes)."
+        )
+    removed: list[str] = []
+    if l_sp == 0.0:
+        removed.append(
+            f"lambda_sp = {l_sp} (removes spatial density head loss)"
+        )
+    if comp_w == 0.0:
+        removed.append(
+            f"source_weights.composite = {comp_w} (removes composite scenes)"
+        )
+    if not unfreeze_pool:
+        removed.append("unfreeze_attn_pool = false (keeps attn_pool frozen)")
+    if l_ord == 0.0:
+        removed.append(f"lambda_ord = {l_ord} (removes EMD ordinal loss)")
+    if l_emb == 0.0 and l_sim == 0.0:
+        removed.append(
+            f"lambda_emb = {l_emb}, lambda_sim = {l_sim} "
+            "(removes anchor and similarity distillation)"
+        )
+    if removed:
+        return f"{arm_name}: {'; '.join(removed)}."
+    return (
+        f"{arm_name}: full CASP config (base = {cfg['base_name']}, "
+        f"steps = {int(cfg['steps'])}, seed = {int(cfg['seed'])})."
+    )
+
+
+def t14_phase7_casp_arms(results: Results) -> Table:
+    """Builds T14: Phase 6 casp-r1 reference and tracked Phase 7 Stage 7B arms.
+
+    Args:
+        results: The tracked result reader.
+
+    Returns:
+        Comparison table ordered by `casp-r1` reference followed by tracked
+        Stage 7B arms in `STAGE7B_ARMS` registry order.
+    """
+    conf = results.json("results/phase6-casp/casp-r1/confirmatory.json")
+    train_sum = results.json("results/phase6-casp/casp-r1/train_summary.json")
+    wise_ft = results.json("results/phase6-casp/casp-r1/wise_ft.json")
+    tied_alpha = results.json(
+        "results/phase7-diagnostics/tied-alpha-control.json"
+    )
+    ref_in10k = tied_alpha["decoupled_0.9_1.0"]["endpoints"]["imagenet_10k"]
+    sel_wf = wise_ft["selected"]
+    rows: list[tuple[str, ...]] = [
+        (
+            str(conf["arm_name"]),
+            "casp",
+            str(conf["base_name"]),
+            str(int(train_sum["final_step"])),
+            str(int(wise_ft["selected_checkpoint_step"])),
+            _f2(float(sel_wf["alpha_vis"])),
+            _f2(float(sel_wf["alpha_text"])),
+            f"{conf['t2']['correct']}/{conf['t2']['items']}",
+            "ref",
+            f"{conf['t4']['correct']}/{conf['t4']['items']}",
+            "ref",
+            _f4(float(conf["t1"]["arm_rho_wc"])),
+            _f4(float(conf["t3"]["arm_rho_wc"])),
+            _f4(float(conf["t3"]["transfer_5cat"]["arm_rho_wc"])),
+            _f2(float(ref_in10k["top1"])),
+            _f3(float(conf["guards"]["imagenet_arm"]["top1"])),
+            _f2(float(conf["guards"]["flickr_arm"]["r1"])),
+        )
+    ]
+    notes: list[str] = [
+        "Source: results/phase6-casp/casp-r1/{confirmatory,train_summary,"
+        "wise_ft}.json and results/phase7-casp/<arm>/{config,eval_merged}."
+        "json.",
+        "The casp-r1 in1k_10k_pct cell is the merged casp-r1 model at its "
+        "locked (0.90, 1.00) WiSE-FT point on the same 10k ImageNet-1k "
+        "subset as the arms (results/phase7-diagnostics/"
+        "tied-alpha-control.json, decoupled endpoints); in1k_50k_pct is "
+        "the full 50k validation set and is reported only where it was "
+        "run.",
+    ]
+    for arm_name in tracked_phase7_casp_arms(results):
+        ev = results.json(f"results/phase7-casp/{arm_name}/eval_merged.json")
+        cfg_path = f"results/phase7-casp/{arm_name}/config.json"
+        cfg = (
+            results.json(cfg_path) if cfg_path in results.tracked else ev["arm"]
+        )
+        arm_cfg = ev["arm"]
+        meta = ev["meta"]
+        scores = ev["scores"]
+        paired = scores.get("paired_tests", {})
+        mc_t2 = paired.get("t2_mcnemar_vs_casp_r1")
+        mc_t4 = paired.get("t4_mcnemar_vs_casp_r1")
+        in50k = scores.get("imagenet_50k")
+        in1k_50k_pct = "-" if in50k is None else _f3(float(in50k["top1"]))
+        rows.append(
+            (
+                str(meta["run_name"]),
+                str(arm_cfg["mode"]),
+                str(meta["base_name"]),
+                str(int(arm_cfg["steps"])),
+                str(int(meta["checkpoint_step"])),
+                _f2(float(meta["alpha_vis"])),
+                _f2(float(meta["alpha_text"])),
+                f"{scores['t2']['correct']}/{scores['t2']['items']}",
+                _p(float(mc_t2["p_value"])) if mc_t2 is not None else "-",
+                f"{scores['t4']['correct']}/{scores['t4']['items']}",
+                _p(float(mc_t4["p_value"])) if mc_t4 is not None else "-",
+                _f4(float(scores["t1_rho_wc"])),
+                _f4(float(scores["t3_rho_wc"])),
+                _f4(float(scores["t3_5cat_rho_wc"])),
+                _f2(float(scores["imagenet_10k"]["top1"])),
+                in1k_50k_pct,
+                _f2(float(scores["flickr_1k"]["r1"])),
+            )
+        )
+        notes.append(_phase7_arm_note(arm_name, cfg))
+    return Table(
+        "t14_phase7_casp_arms",
+        "T14. Phase 7 Stage 7B: CASP ablations and replications vs casp-r1",
+        (
+            "arm",
+            "mode",
+            "base",
+            "steps",
+            "ckpt_step",
+            "alpha_vis",
+            "alpha_text",
+            "t2_correct",
+            "t2_mcnemar_vs_casp_r1_p",
+            "t4_correct",
+            "t4_mcnemar_vs_casp_r1_p",
+            "t1_rho_wc",
+            "t3_rho_wc",
+            "t3_5cat_rho_wc",
+            "in1k_10k_pct",
+            "in1k_50k_pct",
+            "flickr_r1_pct",
+        ),
+        tuple(rows),
+        tuple(notes),
+    )
+
+
+def _fmt_diff(value: float) -> str:
+    return "0.0" if value == 0.0 else f"{value:.3g}"
+
+
+def _fmt_boot(entry: Mapping[str, Any] | None) -> str:
+    if entry is None or entry.get("value") is None:
+        return "-"
+    return (
+        f"{_f4(float(entry['value']))} "
+        f"[{_f4(float(entry['low']))}, {_f4(float(entry['high']))}]"
+    )
+
+
+def _t15a_param_accounting(param_doc: Mapping[str, Any]) -> Table:
+    rows: list[tuple[str, ...]] = []
+    base_splits: list[str] = []
+    for base, entry in param_doc.items():
+        base_total = int(entry["base_total"])
+        trainable_total = int(entry["trainable_total"])
+        rows.append(
+            (
+                str(base),
+                f"{base_total:,}",
+                f"{trainable_total:,}",
+                _f2(100.0 * trainable_total / base_total),
+                f"{int(entry['attn_pool']):,}",
+                f"{int(entry['vision_lora']):,}",
+                f"{int(entry['text_lora']):,}",
+                f"{int(entry['density_head']):,}",
+                f"{int(entry['trainable_inference_backbone']):,}",
+                f"{int(entry['merged_inference_total']):,}",
+            )
+        )
+        base_splits.append(
+            f"{base}: vision_base = {int(entry['vision_base']):,}, "
+            f"text_base = {int(entry['text_base']):,}"
+        )
+    return Table(
+        "t15a_phase7_param_accounting",
+        "T15a. Phase 7 diagnostic: CASP component parameter accounting",
+        (
+            "base",
+            "base_total",
+            "trainable_total",
+            "trainable_pct",
+            "attn_pool",
+            "vision_lora",
+            "text_lora",
+            "density_head",
+            "trainable_inference_backbone",
+            "merged_inference_total",
+        ),
+        tuple(rows),
+        (
+            "Source: results/phase7-diagnostics/param-accounting.json.",
+            "Base tower splits: " + "; ".join(base_splits) + ".",
+            "The spatial density head is training-only and discarded after "
+            "weight merging, leaving merged_inference_total equal to "
+            "base_total.",
+        ),
+    )
+
+
+def _t15b_merged_parity_and_tied_alpha(
+    mp: Mapping[str, Any], ta: Mapping[str, Any]
+) -> Table:
+    lat = mp["latency"]
+    mp_meta = mp["meta"]
+    dec = ta["decoupled_0.9_1.0"]
+    tied = ta["tied_0.9_0.9"]
+    dec_m = dec["meta"]
+    tied_m = tied["meta"]
+    dec_d = dec["dev_suite"]
+    tied_d = tied["dev_suite"]
+    dec_dm = dec["dev_suite_merged"]
+    tied_dm = tied["dev_suite_merged"]
+    dec_ep = dec["endpoints"]
+    tied_ep = tied["endpoints"]
+    tied_pt = tied_ep["paired_tests"]
+    rows: list[tuple[str, ...]] = [
+        (
+            "merged_parity",
+            "parametrizations folded",
+            str(int(mp_meta["removed_parametrizations"])),
+            "0",
+        ),
+        (
+            "merged_parity",
+            "param count match",
+            f"{_yes(mp['param_count_exact_match'])} "
+            f"({int(mp_meta['merged_param_count']):,})",
+            f"{int(mp['base_param_count']):,}",
+        ),
+        (
+            "merged_parity",
+            "max abs embed diff (T2 img / T2 txt / T4 img)",
+            f"{_fmt_diff(float(mp['max_abs_image_embed_diff']))} / "
+            f"{_fmt_diff(float(mp['max_abs_text_embed_diff']))} / "
+            f"{_fmt_diff(float(mp['max_abs_t4_image_embed_diff']))}",
+            f"{int(mp['n_t2_images_checked'])} / "
+            f"{int(mp['n_t2_unique_texts_checked'])} / "
+            f"{int(mp['n_t4_images_checked'])}",
+        ),
+        (
+            "merged_parity",
+            "prediction parity (T2 / T4)",
+            f"{_yes(mp['t2_predictions_exact_match'])} / "
+            f"{_yes(mp['t4_predictions_exact_match'])}",
+            "exact match",
+        ),
+        (
+            "merged_parity",
+            f"image latency median (batch {int(lat['batch_images'])})",
+            f"{_f2(float(lat['image_merged']['median_ms']))} ms "
+            f"(ratio {_f4(float(lat['image_ratio_median']))})",
+            f"{_f2(float(lat['image_base']['median_ms']))} ms",
+        ),
+        (
+            "merged_parity",
+            f"text latency median (batch {int(lat['batch_texts'])})",
+            f"{_f2(float(lat['text_merged']['median_ms']))} ms "
+            f"(ratio {_f4(float(lat['text_ratio_median']))})",
+            f"{_f2(float(lat['text_base']['median_ms']))} ms",
+        ),
+        (
+            "tied_alpha",
+            "alpha (vis, text)",
+            f"({_f2(float(dec_m['alpha_vis']))}, "
+            f"{_f2(float(dec_m['alpha_text']))})",
+            f"({_f2(float(tied_m['alpha_vis']))}, "
+            f"{_f2(float(tied_m['alpha_text']))})",
+        ),
+        (
+            "tied_alpha",
+            "Dev D_nat top-1 (%)",
+            f"{_pct(float(dec_d['d_nat_top1']))} "
+            f"({dec_d['d_nat_correct']}/{dec_d['d_nat_items']})",
+            f"{_pct(float(tied_d['d_nat_top1']))} "
+            f"({tied_d['d_nat_correct']}/{tied_d['d_nat_items']})",
+        ),
+        (
+            "tied_alpha",
+            "Dev D_b rho_wc",
+            _f4(float(dec_d["d_b_rho"])),
+            _f4(float(tied_d["d_b_rho"])),
+        ),
+        (
+            "tied_alpha",
+            "Dev D_ret R@1 (%)",
+            f"{_f2(float(dec_d['d_ret_r1']))} "
+            f"({dec_d['d_ret_hits']}/{dec_d['d_ret_items']})",
+            f"{_f2(float(tied_d['d_ret_r1']))} "
+            f"({tied_d['d_ret_hits']}/{tied_d['d_ret_items']})",
+        ),
+        (
+            "tied_alpha",
+            "T2 CountBench-491",
+            f"{dec_ep['t2']['correct']}/{dec_ep['t2']['items']} "
+            f"({_pct(float(dec_ep['t2']['top1']))}%)",
+            f"{tied_ep['t2']['correct']}/{tied_ep['t2']['items']} "
+            f"({_pct(float(tied_ep['t2']['top1']))}%; vs casp-r1 p = "
+            f"{_p(float(tied_pt['t2_mcnemar_vs_casp_r1']['p_value']))})",
+        ),
+        (
+            "tied_alpha",
+            "T4 sealed TallyQA-VG",
+            f"{dec_ep['t4']['correct']}/{dec_ep['t4']['items']} "
+            f"({_pct(float(dec_ep['t4']['top1']))}%)",
+            f"{tied_ep['t4']['correct']}/{tied_ep['t4']['items']} "
+            f"({_pct(float(tied_ep['t4']['top1']))}%; vs casp-r1 p = "
+            f"{_p(float(tied_pt['t4_mcnemar_vs_casp_r1']['p_value']))})",
+        ),
+        (
+            "tied_alpha",
+            "T1 coco-fresh rho_wc",
+            _f4(float(dec_ep["t1_rho_wc"])),
+            _f4(float(tied_ep["t1_rho_wc"])),
+        ),
+        (
+            "tied_alpha",
+            "T3 pixmo-points rho_wc",
+            _f4(float(dec_ep["t3_rho_wc"])),
+            _f4(float(tied_ep["t3_rho_wc"])),
+        ),
+        (
+            "tied_alpha",
+            "T3 unseen 5-cat rho_wc",
+            _f4(float(dec_ep["t3_5cat_rho_wc"])),
+            _f4(float(tied_ep["t3_5cat_rho_wc"])),
+        ),
+        (
+            "tied_alpha",
+            "ImageNet-1k 10k top-1 (%)",
+            _f2(float(dec_ep["imagenet_10k"]["top1"])),
+            _f2(float(tied_ep["imagenet_10k"]["top1"])),
+        ),
+        (
+            "tied_alpha",
+            "Flickr30k 1k T2I R@1 (%)",
+            _f2(float(dec_ep["flickr_1k"]["r1"])),
+            _f2(float(tied_ep["flickr_1k"]["r1"])),
+        ),
+    ]
+    return Table(
+        "t15b_phase7_merged_parity_and_tied_alpha",
+        "T15b. Phase 7 diagnostic: merged-weight parity and tied-alpha control",
+        ("section", "metric", "merged_or_decoupled", "base_or_tied"),
+        tuple(rows),
+        (
+            "Source: results/phase7-diagnostics/merged-parity.json and "
+            "results/phase7-diagnostics/tied-alpha-control.json.",
+            f"Latency protocol: {int(lat['iters'])} timed iterations after "
+            f"{int(lat['warmup'])} warmup iterations on "
+            f"{mp_meta['base_name']} ({mp_meta['run_name']} step "
+            f"{int(mp_meta['checkpoint_step'])}).",
+            f"Tied-alpha control compares decoupled (0.90, 1.00) against tied "
+            f"(0.90, 0.90) on {dec_m['run_name']} step "
+            f"{int(dec_m['checkpoint_step'])}; locked Dev Suite reference "
+            f"verified: decoupled = {_yes(dec['locked_ref_verified'])}, "
+            f"tied = {_yes(tied['locked_ref_verified'])}.",
+            "The Dev Suite rows use the parametrized (live LoRA) model on "
+            "which the WiSE-FT point was locked; the merged model gives "
+            f"D_nat {dec_dm['d_nat_correct']}/{dec_dm['d_nat_items']} "
+            f"(decoupled) vs {tied_dm['d_nat_correct']}/"
+            f"{tied_dm['d_nat_items']} (tied), D_b rho_wc "
+            f"{_f4(float(dec_dm['d_b_rho']))} vs "
+            f"{_f4(float(tied_dm['d_b_rho']))}, D_ret R@1 "
+            f"{_f2(float(dec_dm['d_ret_r1']))} vs "
+            f"{_f2(float(tied_dm['d_ret_r1']))}; the endpoint rows below "
+            "the Dev rows are merged-model scores.",
+        ),
+    )
+
+
+def _t15c_matched_probes(probes_doc: Mapping[str, Any]) -> Table:
+    rows: list[tuple[str, ...]] = []
+    null_entries: list[str] = []
+    exploratory_labels: list[str] = []
+    for split_key in ("phase5_split_19k", "phase6_pool_111k"):
+        split = probes_doc[split_key]
+        fit_cells = f"{int(split['n_fit_cells']):,}"
+        fit_images = f"{int(split['n_fit_images']):,}"
+        for probe_key, label in (
+            ("h_lin", "H_lin"),
+            ("h_mid", "H_mid"),
+            ("h_nl", "H_nl"),
+        ):
+            rec = split.get(probe_key)
+            if rec is None:
+                null_entries.append(f"{split_key} {label}")
+                rows.append(
+                    (
+                        split_key,
+                        fit_cells,
+                        fit_images,
+                        label,
+                        "not run",
+                        "-",
+                        "-",
+                        "-",
+                        "-",
+                    )
+                )
+                continue
+            is_exp = bool(rec.get("exploratory", False))
+            if is_exp and label not in exploratory_labels:
+                exploratory_labels.append(label)
+            ev = rec["eval"]
+            rows.append(
+                (
+                    split_key,
+                    fit_cells,
+                    fit_images,
+                    label,
+                    "exploratory" if is_exp else "pre-registered",
+                    _f4(float(rec["d_a_rho_wc"])),
+                    _f4(float(ev["T1"]["rho_wc"])),
+                    _f4(float(ev["T3"]["rho_wc"])),
+                    _f4(float(ev["T3_5cat"]["rho_wc"])),
+                )
+            )
+    notes = [
+        f"Source: results/phase7-diagnostics/matched-probes-gopt.json "
+        f"(base: {probes_doc['base_name']}).",
+    ]
+    if exploratory_labels:
+        notes.append(
+            f"Exploratory probes marked `exploratory: true` in JSON: "
+            f"{', '.join(exploratory_labels)}."
+        )
+    if null_entries:
+        notes.append(
+            f"Entries reported as null in JSON (shown as '-'): "
+            f"{', '.join(null_entries)}."
+        )
+    return Table(
+        "t15c_phase7_matched_probes",
+        "T15c. Phase 7 diagnostic: matched-data probes on frozen "
+        f"{probes_doc['base_name']}",
+        (
+            "split",
+            "fit_cells",
+            "fit_images",
+            "probe",
+            "status",
+            "d_a_rho_wc",
+            "t1_rho_wc",
+            "t3_rho_wc",
+            "t3_5cat_rho_wc",
+        ),
+        tuple(rows),
+        tuple(notes),
+    )
+
+
+def _t15d_fixed_axis_and_t4_overlap(
+    bridge: Mapping[str, Any], overlap: Mapping[str, Any]
+) -> Table:
+    before_sets = bridge["frozen_siglip2_gopt_384"]["sets"]
+    after_sets = bridge["merged_casp_r1"]["sets"]
+    rows: list[tuple[str, ...]] = []
+    null_a12_sets: list[str] = []
+    for bench in ("coco-fresh", "pixmo-points"):
+        b_rec = before_sets[bench]
+        a_rec = after_sets[bench]
+        rows.append(
+            (
+                "fixed_axis_bridge",
+                bench,
+                "rho_wc(w)",
+                _fmt_boot(b_rec["rho_wc_w"]),
+                _fmt_boot(a_rec["rho_wc_w"]),
+            )
+        )
+        b_a12 = _fmt_boot(b_rec.get("a12_w"))
+        a_a12 = _fmt_boot(a_rec.get("a12_w"))
+        if b_a12 == "-" or a_a12 == "-":
+            null_a12_sets.append(bench)
+        rows.append(("fixed_axis_bridge", bench, "A_12(w)", b_a12, a_a12))
+    t4_n = int(overlap["t4_count"])
+    for bench, rec in sorted(overlap["by_benchmark"].items()):
+        rows.append(
+            (
+                "t4_phase3_overlap",
+                str(bench),
+                f"dhash overlap (ref {int(rec['reference_count']):,})",
+                f"{int(rec['exact_d0'])}/{t4_n} "
+                f"({_pct(float(rec['exact_fraction']))}%)",
+                f"{int(rec['near_le_max'])}/{t4_n} "
+                f"({_pct(float(rec['near_fraction']))}%)",
+            )
+        )
+    rows.append(
+        (
+            "t4_phase3_overlap",
+            "any_benchmark",
+            "dhash overlap (union)",
+            f"{int(overlap['any_benchmark_exact_d0'])}/{t4_n} "
+            f"({_pct(float(overlap['any_benchmark_exact_fraction']))}%)",
+            f"{int(overlap['any_benchmark_near_le_max'])}/{t4_n} "
+            f"({_pct(float(overlap['any_benchmark_near_fraction']))}%)",
+        )
+    )
+    notes = [
+        "Source: results/phase7-diagnostics/fixed-axis-bridge.json and "
+        "results/phase7-diagnostics/t4-phase3-overlap.json.",
+        "Fixed-axis bridge compares frozen_siglip2_gopt_384 (before) against "
+        "merged_casp_r1 (after) with 95% bootstrap intervals; null A_12(w) "
+        f"entries shown as '-' ({', '.join(null_a12_sets) or 'none'}).",
+        f"T4 Phase 3 overlap reports aggregate 64-bit dhash counts over "
+        f"{t4_n} sealed T4 hashes: exact is Hamming distance d = 0, near is "
+        f"d <= {int(overlap['max_distance'])} (no per-item data).",
+    ]
+    return Table(
+        "t15d_phase7_fixed_axis_and_t4_overlap",
+        "T15d. Phase 7 diagnostic: fixed-axis bridge and T4 Phase 3 overlap",
+        (
+            "diagnostic",
+            "benchmark",
+            "metric",
+            "before_or_exact",
+            "after_or_near",
+        ),
+        tuple(rows),
+        tuple(notes),
+    )
+
+
+def t15_phase7_diagnostics(results: Results) -> list[Table]:
+    """Builds T15a to T15d for Phase 7 diagnostics.
+
+    Args:
+        results: The tracked result reader.
+
+    Returns:
+        Parameter accounting, merged-weight parity and tied-alpha control,
+        matched probes, and fixed-axis bridge plus T4 overlap tables.
+    """
+    return [
+        _t15a_param_accounting(
+            results.json("results/phase7-diagnostics/param-accounting.json")
+        ),
+        _t15b_merged_parity_and_tied_alpha(
+            results.json("results/phase7-diagnostics/merged-parity.json"),
+            results.json("results/phase7-diagnostics/tied-alpha-control.json"),
+        ),
+        _t15c_matched_probes(
+            results.json("results/phase7-diagnostics/matched-probes-gopt.json")
+        ),
+        _t15d_fixed_axis_and_t4_overlap(
+            results.json("results/phase7-diagnostics/fixed-axis-bridge.json"),
+            results.json("results/phase7-diagnostics/t4-phase3-overlap.json"),
+        ),
+    ]
+
+
 def build_tables(root: pathlib.Path) -> list[Table]:
     """Builds every paper table from the tracked result files.
 
@@ -1625,7 +2334,7 @@ def build_tables(root: pathlib.Path) -> list[Table]:
         root: The repository root.
 
     Returns:
-        T1 to T12 (with their sub-tables) and the derived secondary labels.
+        T1 to T15 (with their sub-tables) and the derived secondary labels.
     """
     results = Results(root)
     return [
@@ -1642,6 +2351,9 @@ def build_tables(root: pathlib.Path) -> list[Table]:
         t10_phase5_step_b(results),
         t11_phase6_stage6a_audit(results),
         *t12_phase6_casp(results),
+        t13_phase7_audit(results),
+        t14_phase7_casp_arms(results),
+        *t15_phase7_diagnostics(results),
     ]
 
 

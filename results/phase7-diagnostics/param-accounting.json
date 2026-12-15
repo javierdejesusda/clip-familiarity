@@ -1,0 +1,26 @@
+{
+ "siglip2-gopt-384": {
+  "attn_pool": 28329984,
+  "base_total": 1871885426,
+  "density_head": 787713,
+  "merged_inference_total": 1871885426,
+  "text_base": 708225648,
+  "text_lora": 8695296,
+  "trainable_inference_backbone": 54720000,
+  "trainable_total": 55507713,
+  "vision_base": 1163659776,
+  "vision_lora": 17694720
+ },
+ "siglip2-so400m-384": {
+  "attn_pool": 15238352,
+  "base_total": 1136039602,
+  "density_head": 591105,
+  "merged_inference_total": 1136039602,
+  "text_base": 707782896,
+  "text_lora": 8695296,
+  "trainable_inference_backbone": 32628944,
+  "trainable_total": 33220049,
+  "vision_base": 428256704,
+  "vision_lora": 8695296
+ }
+}
