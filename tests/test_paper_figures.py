@@ -53,6 +53,7 @@ def test_figures_are_written_as_pdf_and_png(tmp_path: pathlib.Path) -> None:
         "f7_sota_frontier",
         "f8_casp_per_count",
         "f9_casp_dev_wise_ft",
+        "f10_phase7_casp_arms",
     }
     for stem in stems:
         png = out / f"{stem}.png"
@@ -110,3 +111,31 @@ def test_phase6_figures_have_expected_panels_and_labels() -> None:
     f9a_legend = [t.get_text() for t in f9.axes[0].get_legend().get_texts()]
     assert any("D_ret drop cap" in label for label in f9a_legend)
     assert "rho_wc" in f9.axes[0].get_ylabel()
+
+
+def test_f10_phase7_casp_arms_bars_and_reference_lines() -> None:
+    paper_data = _module("paper_data")
+    figures = _module("paper_figures")
+    results = paper_data.Results(ROOT)
+
+    f10 = figures.f10_phase7_casp_arms(results)
+    assert len(f10.axes) == 1
+    ax = f10.axes[0]
+    labels = [t.get_text() for t in ax.get_xticklabels()]
+    assert labels == [
+        "p7-abl-std-lora",
+        "p7-abl-no-spatial",
+        "p7-abl-no-composites",
+    ]
+    assert len(ax.containers) == 2
+    t2_heights = [patch.get_height() for patch in ax.containers[0]]
+    t4_heights = [patch.get_height() for patch in ax.containers[1]]
+    assert t2_heights[0] == pytest.approx(100.0 * 427 / 491, abs=1e-4)
+    assert t4_heights[0] == pytest.approx(100.0 * 162 / 450, abs=1e-4)
+    assert t2_heights[1] == pytest.approx(100.0 * 446 / 491, abs=1e-4)
+    assert t4_heights[1] == pytest.approx(100.0 * 156 / 450, abs=1e-4)
+    legend_texts = [t.get_text() for t in f10.legends[0].get_texts()]
+    assert any("casp-r1 T2 (89.2%)" in text for text in legend_texts)
+    assert any("casp-r1 T4 (33.8%)" in text for text in legend_texts)
+    assert any("siglip2-gopt-384 T2 (82.9%)" in text for text in legend_texts)
+    assert any("siglip2-gopt-384 T4 (26.2%)" in text for text in legend_texts)

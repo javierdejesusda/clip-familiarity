@@ -1,4 +1,4 @@
-"""Paper figures F1 to F5 and Phase 5/6 figures F7 to F9.
+"""Paper figures F1 to F5 and Phase 5/6/7 figures F7 to F10.
 
 F6 (context across phases) is left out until the owner asks for it
 (plan section 11, R9). Each figure is written as PDF and PNG.
@@ -808,6 +808,98 @@ def f9_casp_dev_wise_ft(results: Results) -> Figure:
     return figure
 
 
+def f10_phase7_casp_arms(results: Results) -> Figure:
+    """Draws F10: T2 and sealed T4 top-1 per tracked Phase 7 Stage 7B arm.
+
+    Args:
+        results: The tracked result reader.
+
+    Returns:
+        Grouped-bar figure comparing tracked Stage 7B arms against casp-r1
+        and frozen siglip2-gopt-384 horizontal reference lines.
+    """
+    arms = paper_tables.tracked_phase7_casp_arms(results)
+    conf = results.json("results/phase6-casp/casp-r1/confirmatory.json")
+    gopt = results.json("results/phase6-audit/siglip2-gopt-384.json")
+    casp_t2 = 100.0 * float(conf["t2"]["top1"])
+    casp_t4 = 100.0 * float(conf["t4"]["top1"])
+    gopt_t2 = 100.0 * float(gopt["t2"]["top1"])
+    gopt_t4 = 100.0 * float(gopt["t4"]["top1"])
+
+    t2_vals: list[float] = []
+    t4_vals: list[float] = []
+    for arm in arms:
+        scores = results.json(f"results/phase7-casp/{arm}/eval_merged.json")[
+            "scores"
+        ]
+        t2_vals.append(100.0 * float(scores["t2"]["top1"]))
+        t4_vals.append(100.0 * float(scores["t4"]["top1"]))
+
+    x = list(range(len(arms)))
+    width = 0.36
+    fig_w = max(6.8, 1.3 * len(arms) + 2.4)
+    figure = Figure(figsize=(fig_w, 3.8), layout="constrained")
+    ax = figure.subplots()
+    t2_bars = ax.bar(
+        [p - width / 2 for p in x],
+        t2_vals,
+        width,
+        color=AXIS,
+        label="T2 CountBench-491 top-1 (%)",
+    )
+    t4_bars = ax.bar(
+        [p + width / 2 for p in x],
+        t4_vals,
+        width,
+        color=PLURAL,
+        label="T4 sealed TallyQA-VG top-1 (%)",
+    )
+    ax.bar_label(t2_bars, fmt="%.1f", fontsize=6.5, padding=2)
+    ax.bar_label(t4_bars, fmt="%.1f", fontsize=6.5, padding=2)
+    ax.axhline(
+        casp_t2,
+        color=CASP,
+        linestyle="--",
+        linewidth=1.0,
+        label=f"casp-r1 T2 ({casp_t2:.1f}%)",
+    )
+    ax.axhline(
+        gopt_t2,
+        color=MUTED,
+        linestyle=":",
+        linewidth=1.0,
+        label=f"siglip2-gopt-384 T2 ({gopt_t2:.1f}%)",
+    )
+    ax.axhline(
+        casp_t4,
+        color=CASP,
+        linestyle="-.",
+        linewidth=1.0,
+        label=f"casp-r1 T4 ({casp_t4:.1f}%)",
+    )
+    ax.axhline(
+        gopt_t4,
+        color=INK,
+        linestyle=":",
+        linewidth=1.0,
+        label=f"siglip2-gopt-384 T4 ({gopt_t4:.1f}%)",
+    )
+    ax.set_xticks(x)
+    ax.set_xticklabels(arms, rotation=20, ha="right")
+    ax.set_ylabel("9-way top-1 accuracy (%)")
+    ax.set_ylim(0, 105)
+    ax.set_title(
+        "F10. Phase 7 Stage 7B arms: T2 and sealed T4 top-1", loc="left"
+    )
+    figure.legend(
+        *ax.get_legend_handles_labels(),
+        loc="outside lower center",
+        ncols=3,
+        fontsize=6.5,
+    )
+    return figure
+
+
 FIGURES: tuple[tuple[str, Callable[[Results], Figure]], ...] = (
     ("f1_phase_map", f1_phase_map),
     ("f2_phase4_primary", f2_phase4_primary),
@@ -817,6 +909,7 @@ FIGURES: tuple[tuple[str, Callable[[Results], Figure]], ...] = (
     ("f7_sota_frontier", f7_sota_frontier),
     ("f8_casp_per_count", f8_casp_per_count),
     ("f9_casp_dev_wise_ft", f9_casp_dev_wise_ft),
+    ("f10_phase7_casp_arms", f10_phase7_casp_arms),
 )
 
 

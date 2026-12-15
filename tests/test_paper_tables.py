@@ -55,12 +55,16 @@ def _cell(table: object, row: list[str], column: str) -> str:
 def test_tracked_results_lists_the_committed_files(data: ModuleType) -> None:
     tracked = data.tracked_results(ROOT)
 
-    assert len(tracked) == 175
+    assert len(tracked) == 202
     assert "results/phase4/decision.json" in tracked
     assert "results/phase5-step-a/decision.json" in tracked
     assert "results/phase5-step-b/decision.json" in tracked
     assert "results/phase6-audit/summary.json" in tracked
     assert "results/phase6-casp/casp-r1/confirmatory.json" in tracked
+    assert "results/phase7-audit/summary.json" in tracked
+    assert "results/phase7-audit/so400m-frozen-50k.json" in tracked
+    assert "results/phase7-diagnostics/merged-parity.json" in tracked
+    assert "results/phase7-casp/p7-abl-std-lora/eval_merged.json" in tracked
     assert all(path.startswith("results/") for path in tracked)
 
 
@@ -73,7 +77,7 @@ def test_loader_refuses_an_untracked_path(data: ModuleType) -> None:
         source.text("pyproject.toml")
 
 
-def test_build_tables_returns_t1_to_t12_and_the_labels(
+def test_build_tables_returns_t1_to_t15_and_the_labels(
     built: dict[str, object],
 ) -> None:
     assert set(built) == {
@@ -95,6 +99,12 @@ def test_build_tables_returns_t1_to_t12_and_the_labels(
         "t12_phase6_casp_confirmatory",
         "t12b_phase6_casp_per_count",
         "t12c_phase6_dev_wise_ft",
+        "t13_phase7_audit",
+        "t14_phase7_casp_arms",
+        "t15a_phase7_param_accounting",
+        "t15b_phase7_merged_parity_and_tied_alpha",
+        "t15c_phase7_matched_probes",
+        "t15d_phase7_fixed_axis_and_t4_overlap",
         "secondary_labels",
     }
 
@@ -289,6 +299,12 @@ def test_tables_are_written_as_markdown_and_csv_under_the_output(
         "t12_phase6_casp_confirmatory.md",
         "t12b_phase6_casp_per_count.md",
         "t12c_phase6_dev_wise_ft.md",
+        "t13_phase7_audit.md",
+        "t14_phase7_casp_arms.md",
+        "t15a_phase7_param_accounting.md",
+        "t15b_phase7_merged_parity_and_tied_alpha.md",
+        "t15c_phase7_matched_probes.md",
+        "t15d_phase7_fixed_axis_and_t4_overlap.md",
     } <= names
 
 
@@ -465,3 +481,295 @@ def test_exact_mcnemar_p_edge_cases() -> None:
         6.530630444913366e-05, rel=1e-9
     )
     assert tables._exact_mcnemar_p(600, 600) == 1.0
+
+
+def test_t13_phase7_audit_lists_six_candidates_and_notes(
+    built: dict[str, object],
+) -> None:
+    table = built["t13_phase7_audit"]
+    tulip = _row(table, "tulip-g16-384")
+    radio = _row(table, "c-radiov4-h-siglip2g")
+    tips = _row(table, "tipsv2-g14")
+
+    assert len(table.rows) == 6  # type: ignore[attr-defined]
+    assert [row[0] for row in table.rows] == [  # type: ignore[attr-defined]
+        "tulip-g16-384",
+        "c-radiov4-h-siglip2g",
+        "mobileclip2-s4",
+        "tulip-so400m-14-384",
+        "tipsv2-so400m14",
+        "tipsv2-g14",
+    ]
+    assert _cell(table, tulip, "corpus") == "SigLIP + generative aug + recon"
+    assert _cell(table, tulip, "license") == "mit"
+    assert _cell(table, tulip, "params_m") == "1703.5"
+    assert _cell(table, tulip, "parity_10k_pct") == "85.36"
+    assert _cell(table, tulip, "in1k_50k_pct") == "85.054"
+    assert _cell(table, tulip, "flickr_r1_pct") == "84.60"
+    assert _cell(table, tulip, "t2_correct") == "407/491"
+    assert _cell(table, tulip, "t2_top1_pct") == "82.89"
+    assert _cell(table, tulip, "t1_rho_wc") == "0.3227"
+    assert _cell(table, tulip, "t3_rho_wc") == "0.2244"
+    assert _cell(table, tulip, "t4_correct") == "124/450"
+    assert _cell(table, tulip, "t4_top1_pct") == "27.56"
+    assert _cell(table, radio, "in1k_50k_pct") == "-"
+    assert _cell(table, radio, "t2_correct") == "314/491"
+    assert _cell(table, radio, "t4_correct") == "119/450"
+    assert _cell(table, tips, "params_m") == "1525.1"
+    assert _cell(table, tips, "t2_correct") == "214/491"
+    assert _cell(table, tips, "t4_correct") == "99/450"
+    joined_notes = "\n".join(table.notes)  # type: ignore[attr-defined]
+    assert "any_beats_frozen_siglip2_gopt_t2 = no" in joined_notes
+    assert "any_beats_casp_t2 = no" in joined_notes
+    assert "any_beats_casp_t4 = no" in joined_notes
+    assert "407/491" in joined_notes
+    assert "438/491" in joined_notes
+    assert "152/450" in joined_notes
+    assert "84.196%" in joined_notes
+    assert "42,098/50,000" in joined_notes
+    assert "83.74%" in joined_notes
+    assert "4,187/5,000" in joined_notes
+    assert "25" in joined_notes
+    assert "siglip2-l16-256-webli" in joined_notes
+    assert "115/450" in joined_notes
+
+
+def test_t14_phase7_casp_arms_lists_reference_and_tracked_arms(
+    built: dict[str, object],
+) -> None:
+    table = built["t14_phase7_casp_arms"]
+    ref = _row(table, "casp-r1")
+    std_lora = _row(table, "p7-abl-std-lora")
+    no_sp = _row(table, "p7-abl-no-spatial")
+    no_comp = _row(table, "p7-abl-no-composites")
+
+    assert [row[0] for row in table.rows] == [  # type: ignore[attr-defined]
+        "casp-r1",
+        "p7-abl-std-lora",
+        "p7-abl-no-spatial",
+        "p7-abl-no-composites",
+    ]
+    assert _cell(table, ref, "mode") == "casp"
+    assert _cell(table, ref, "base") == "siglip2-gopt-384"
+    assert _cell(table, ref, "steps") == "1200"
+    assert _cell(table, ref, "ckpt_step") == "200"
+    assert _cell(table, ref, "alpha_vis") == "0.90"
+    assert _cell(table, ref, "alpha_text") == "1.00"
+    assert _cell(table, ref, "t2_correct") == "438/491"
+    assert _cell(table, ref, "t2_mcnemar_vs_casp_r1_p") == "ref"
+    assert _cell(table, ref, "t4_correct") == "152/450"
+    assert _cell(table, ref, "t4_mcnemar_vs_casp_r1_p") == "ref"
+    assert _cell(table, ref, "t1_rho_wc") == "0.4787"
+    assert _cell(table, ref, "t3_rho_wc") == "0.3562"
+    assert _cell(table, ref, "t3_5cat_rho_wc") == "0.2797"
+    assert _cell(table, ref, "in1k_pct") == "84.982"
+    assert _cell(table, ref, "in1k_set") == "50k"
+    assert _cell(table, ref, "flickr_r1_pct") == "83.98"
+
+    assert _cell(table, std_lora, "mode") == "std_lora"
+    assert _cell(table, std_lora, "steps") == "400"
+    assert _cell(table, std_lora, "ckpt_step") == "200"
+    assert _cell(table, std_lora, "alpha_vis") == "0.90"
+    assert _cell(table, std_lora, "alpha_text") == "0.90"
+    assert _cell(table, std_lora, "t2_correct") == "427/491"
+    assert _cell(table, std_lora, "t2_mcnemar_vs_casp_r1_p") == "0.0801"
+    assert _cell(table, std_lora, "t4_correct") == "162/450"
+    assert _cell(table, std_lora, "t4_mcnemar_vs_casp_r1_p") == "0.289"
+    assert _cell(table, std_lora, "t1_rho_wc") == "0.4871"
+    assert _cell(table, std_lora, "t3_rho_wc") == "0.3597"
+    assert _cell(table, std_lora, "t3_5cat_rho_wc") == "0.2833"
+    assert _cell(table, std_lora, "in1k_pct") == "85.27"
+    assert _cell(table, std_lora, "in1k_set") == "10k"
+    assert _cell(table, std_lora, "flickr_r1_pct") == "85.38"
+
+    assert _cell(table, no_sp, "t2_correct") == "446/491"
+    assert _cell(table, no_sp, "t4_correct") == "156/450"
+    assert _cell(table, no_sp, "alpha_vis") == "1.00"
+    assert _cell(table, no_sp, "alpha_text") == "0.75"
+    assert _cell(table, no_comp, "t2_correct") == "429/491"
+    assert _cell(table, no_comp, "t4_correct") == "148/450"
+
+    joined_notes = "\n".join(table.notes)  # type: ignore[attr-defined]
+    assert "p7-abl-std-lora" in joined_notes
+    assert "p7-abl-no-spatial" in joined_notes
+    assert "lambda_sp = 0.0" in joined_notes
+    assert "p7-abl-no-composites" in joined_notes
+    assert "composite = 0.0" in joined_notes
+
+
+def test_t15a_phase7_param_accounting_reports_both_bases(
+    built: dict[str, object],
+) -> None:
+    table = built["t15a_phase7_param_accounting"]
+    gopt = _row(table, "siglip2-gopt-384")
+    so400m = _row(table, "siglip2-so400m-384")
+
+    assert len(table.rows) == 2  # type: ignore[attr-defined]
+    assert _cell(table, gopt, "base_total") == "1,871,885,426"
+    assert _cell(table, gopt, "trainable_total") == "55,507,713"
+    assert _cell(table, gopt, "trainable_pct") == "2.97"
+    assert _cell(table, gopt, "attn_pool") == "28,329,984"
+    assert _cell(table, gopt, "vision_lora") == "17,694,720"
+    assert _cell(table, gopt, "text_lora") == "8,695,296"
+    assert _cell(table, gopt, "density_head") == "787,713"
+    assert _cell(table, gopt, "trainable_inference_backbone") == "54,720,000"
+    assert _cell(table, gopt, "merged_inference_total") == "1,871,885,426"
+    assert _cell(table, so400m, "base_total") == "1,136,039,602"
+    assert _cell(table, so400m, "trainable_total") == "33,220,049"
+    assert _cell(table, so400m, "attn_pool") == "15,238,352"
+    assert _cell(table, so400m, "density_head") == "591,105"
+
+
+def test_t15b_phase7_merged_parity_and_tied_alpha(
+    built: dict[str, object],
+) -> None:
+    table = built["t15b_phase7_merged_parity_and_tied_alpha"]
+    folded = _row(table, "merged_parity", "parametrizations folded")
+    pcount = _row(table, "merged_parity", "param count match")
+    diff = _row(
+        table, "merged_parity", "max abs embed diff (T2 img / T2 txt / T4 img)"
+    )
+    pred = _row(table, "merged_parity", "prediction parity (T2 / T4)")
+    img_lat = _row(table, "merged_parity", "image latency median (batch 32)")
+    txt_lat = _row(table, "merged_parity", "text latency median (batch 64)")
+    d_nat = _row(table, "tied_alpha", "Dev D_nat top-1 (%)")
+    t2 = _row(table, "tied_alpha", "T2 CountBench-491")
+    t4 = _row(table, "tied_alpha", "T4 sealed TallyQA-VG")
+
+    assert _cell(table, folded, "merged_or_decoupled") == "268"
+    assert _cell(table, pcount, "merged_or_decoupled") == "yes (1,871,885,426)"
+    assert _cell(table, diff, "merged_or_decoupled") == "0.0 / 0.0 / 0.0"
+    assert _cell(table, pred, "merged_or_decoupled") == "yes / yes"
+    assert "2674.67 ms" in _cell(table, img_lat, "merged_or_decoupled")
+    assert "0.9995" in _cell(table, img_lat, "merged_or_decoupled")
+    assert "2675.94 ms" in _cell(table, img_lat, "base_or_tied")
+    assert "214.55 ms" in _cell(table, txt_lat, "merged_or_decoupled")
+    assert "1.0004" in _cell(table, txt_lat, "merged_or_decoupled")
+    assert "44.00" in _cell(table, d_nat, "merged_or_decoupled")
+    assert "43.56" in _cell(table, d_nat, "base_or_tied")
+    assert "438/491" in _cell(table, t2, "merged_or_decoupled")
+    assert "440/491" in _cell(table, t2, "base_or_tied")
+    assert "152/450" in _cell(table, t4, "merged_or_decoupled")
+    assert "153/450" in _cell(table, t4, "base_or_tied")
+
+
+def test_t15c_phase7_matched_probes_reports_splits_and_null_h_nl(
+    built: dict[str, object],
+) -> None:
+    table = built["t15c_phase7_matched_probes"]
+    p5_lin = _row(table, "phase5_split_19k", "H_lin")
+    p5_mid = _row(table, "phase5_split_19k", "H_mid")
+    p5_nl = _row(table, "phase5_split_19k", "H_nl")
+    p6_lin = _row(table, "phase6_pool_111k", "H_lin")
+    p6_nl = _row(table, "phase6_pool_111k", "H_nl")
+
+    assert len(table.rows) == 6  # type: ignore[attr-defined]
+    assert _cell(table, p5_lin, "fit_cells") == "19,569"
+    assert _cell(table, p5_lin, "t1_rho_wc") == "0.3804"
+    assert _cell(table, p5_lin, "t3_rho_wc") == "0.2167"
+    assert _cell(table, p5_lin, "t3_5cat_rho_wc") == "0.1348"
+    assert _cell(table, p5_mid, "status") == "exploratory"
+    assert _cell(table, p5_mid, "t1_rho_wc") == "0.4192"
+    assert _cell(table, p5_nl, "t1_rho_wc") == "0.5777"
+    assert _cell(table, p5_nl, "t3_rho_wc") == "0.3263"
+    assert _cell(table, p5_nl, "t3_5cat_rho_wc") == "0.1868"
+    assert _cell(table, p6_lin, "fit_cells") == "111,266"
+    assert _cell(table, p6_lin, "t1_rho_wc") == "0.3570"
+    assert _cell(table, p6_nl, "t1_rho_wc") == "-"
+    assert _cell(table, p6_nl, "t3_rho_wc") == "-"
+    assert _cell(table, p6_nl, "t3_5cat_rho_wc") == "-"
+    joined_notes = "\n".join(table.notes)  # type: ignore[attr-defined]
+    assert "H_mid" in joined_notes
+    assert "exploratory" in joined_notes
+    assert "H_nl" in joined_notes
+    assert "null" in joined_notes
+
+
+def test_t15d_phase7_fixed_axis_and_t4_overlap(
+    built: dict[str, object],
+) -> None:
+    table = built["t15d_phase7_fixed_axis_and_t4_overlap"]
+    cf_rho = _row(table, "fixed_axis_bridge", "coco-fresh", "rho_wc(w)")
+    cf_a12 = _row(table, "fixed_axis_bridge", "coco-fresh", "A_12(w)")
+    pm_rho = _row(table, "fixed_axis_bridge", "pixmo-points", "rho_wc(w)")
+    pm_a12 = _row(table, "fixed_axis_bridge", "pixmo-points", "A_12(w)")
+    cb = _row(table, "t4_phase3_overlap", "countbench")
+    tqa = _row(table, "t4_phase3_overlap", "tallyqa-simple")
+    union = _row(table, "t4_phase3_overlap", "any_benchmark")
+
+    assert "0.3012" in _cell(table, cf_rho, "before_or_exact")
+    assert "0.4488" in _cell(table, cf_rho, "after_or_near")
+    assert "0.4987" in _cell(table, cf_a12, "before_or_exact")
+    assert "0.5511" in _cell(table, cf_a12, "after_or_near")
+    assert "0.1764" in _cell(table, pm_rho, "before_or_exact")
+    assert "0.2820" in _cell(table, pm_rho, "after_or_near")
+    assert _cell(table, pm_a12, "before_or_exact") == "-"
+    assert _cell(table, pm_a12, "after_or_near") == "-"
+    assert "0/450" in _cell(table, cb, "before_or_exact")
+    assert "298/450" in _cell(table, tqa, "before_or_exact")
+    assert "353/450" in _cell(table, tqa, "after_or_near")
+    assert "298/450" in _cell(table, union, "before_or_exact")
+    assert "353/450" in _cell(table, union, "after_or_near")
+
+
+def test_t14_discovers_future_arms_in_registry_order(
+    data: ModuleType, tables: ModuleType
+) -> None:
+    real = data.Results(ROOT)
+    template_ev = real.json(
+        "results/phase7-casp/p7-abl-no-spatial/eval_merged.json"
+    )
+    so400m_ev = json.loads(json.dumps(template_ev))
+    so400m_ev["arm"].update(
+        {
+            "run_name": "p7-casp-so400m-seed0",
+            "base_name": "siglip2-so400m-384",
+            "lambda_sp": 0.25,
+            "steps": 1200,
+        }
+    )
+    so400m_ev["meta"].update(
+        {"run_name": "p7-casp-so400m-seed0", "base_name": "siglip2-so400m-384"}
+    )
+    so400m_ev["scores"]["imagenet_50k"] = {"top1": 84.321}
+    so400m_ev["scores"]["paired_tests"] = {}
+
+    frozen_ev = json.loads(json.dumps(template_ev))
+    frozen_ev["arm"].update(
+        {
+            "run_name": "p7-abl-frozen-pool",
+            "lambda_sp": 0.25,
+            "unfreeze_attn_pool": False,
+        }
+    )
+    frozen_ev["meta"]["run_name"] = "p7-abl-frozen-pool"
+
+    extra = {
+        "results/phase7-casp/p7-casp-so400m-seed0/eval_merged.json": so400m_ev,
+        "results/phase7-casp/p7-abl-frozen-pool/eval_merged.json": frozen_ev,
+    }
+
+    class _StubResults:
+        tracked = real.tracked | frozenset(extra)
+
+        def json(self, relative: str) -> object:
+            if relative in extra:
+                return extra[relative]
+            return real.json(relative)
+
+    table = tables.t14_phase7_casp_arms(_StubResults())
+    assert [row[0] for row in table.rows] == [
+        "casp-r1",
+        "p7-abl-std-lora",
+        "p7-abl-no-spatial",
+        "p7-abl-no-composites",
+        "p7-abl-frozen-pool",
+        "p7-casp-so400m-seed0",
+    ]
+    so_row = _row(table, "p7-casp-so400m-seed0")
+    assert _cell(table, so_row, "in1k_pct") == "84.321"
+    assert _cell(table, so_row, "in1k_set") == "50k"
+    assert _cell(table, so_row, "t2_mcnemar_vs_casp_r1_p") == "-"
+    joined_notes = "\n".join(table.notes)
+    assert "unfreeze_attn_pool = false" in joined_notes
+    assert "p7-casp-so400m-seed0: full CASP config" in joined_notes
