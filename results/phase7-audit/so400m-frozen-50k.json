@@ -1,0 +1,35 @@
+{
+ "checkpoint_pin": "siglip2-so400m-384:1efd671ac3bf61ee6290edb3ad56e9f1cea28e8b9c7d9009af5dca7abae3d3f4",
+ "context_length": 64,
+ "encoder": "siglip2-so400m-384",
+ "flickr_1k": {
+  "n_captions": 5000,
+  "n_hits": 4187,
+  "n_images": 1000,
+  "r1": 83.74,
+  "revision": "c4a4cdc67b77fce148b45484a067957bf75ec4c3"
+ },
+ "imagenet_50k": {
+  "n_correct": 42098,
+  "n_images": 50000,
+  "revision": "49e2ee26f3810fb5a7536bbf732a7b07389a47b5",
+  "template_rule": "openai-80",
+  "top1": 84.196
+ },
+ "preprocess": "open-clip-torch 4.2.2; phase4_registry.decode_rgb; model preprocess",
+ "t2_phase5a_anchor": {
+  "correct": 378,
+  "items": 491,
+  "top1": 0.769857433808554
+ },
+ "t2_stage6a_audit": {
+  "correct": 377,
+  "items": 491,
+  "top1": 0.7678207739307535
+ },
+ "t4_stage6a": {
+  "correct": 108,
+  "items": 450,
+  "top1": 0.24
+ }
+}
