@@ -55,7 +55,7 @@ def _cell(table: object, row: list[str], column: str) -> str:
 def test_tracked_results_lists_the_committed_files(data: ModuleType) -> None:
     tracked = data.tracked_results(ROOT)
 
-    assert len(tracked) == 202
+    assert len(tracked) == 214
     assert "results/phase4/decision.json" in tracked
     assert "results/phase5-step-a/decision.json" in tracked
     assert "results/phase5-step-b/decision.json" in tracked
@@ -65,6 +65,7 @@ def test_tracked_results_lists_the_committed_files(data: ModuleType) -> None:
     assert "results/phase7-audit/so400m-frozen-50k.json" in tracked
     assert "results/phase7-diagnostics/merged-parity.json" in tracked
     assert "results/phase7-casp/p7-abl-std-lora/eval_merged.json" in tracked
+    assert "results/phase7-casp/p7-abl-no-distill/eval_merged.json" in tracked
     assert all(path.startswith("results/") for path in tracked)
 
 
@@ -542,12 +543,18 @@ def test_t14_phase7_casp_arms_lists_reference_and_tracked_arms(
     std_lora = _row(table, "p7-abl-std-lora")
     no_sp = _row(table, "p7-abl-no-spatial")
     no_comp = _row(table, "p7-abl-no-composites")
+    frozen = _row(table, "p7-abl-frozen-pool")
+    no_emd = _row(table, "p7-abl-no-emd")
+    no_distill = _row(table, "p7-abl-no-distill")
 
     assert [row[0] for row in table.rows] == [  # type: ignore[attr-defined]
         "casp-r1",
         "p7-abl-std-lora",
         "p7-abl-no-spatial",
         "p7-abl-no-composites",
+        "p7-abl-frozen-pool",
+        "p7-abl-no-emd",
+        "p7-abl-no-distill",
     ]
     assert _cell(table, ref, "mode") == "casp"
     assert _cell(table, ref, "base") == "siglip2-gopt-384"
@@ -589,12 +596,47 @@ def test_t14_phase7_casp_arms_lists_reference_and_tracked_arms(
     assert _cell(table, no_comp, "t2_correct") == "429/491"
     assert _cell(table, no_comp, "t4_correct") == "148/450"
 
+    assert _cell(table, frozen, "mode") == "casp"
+    assert _cell(table, frozen, "ckpt_step") == "400"
+    assert _cell(table, frozen, "alpha_vis") == "0.80"
+    assert _cell(table, frozen, "alpha_text") == "0.50"
+    assert _cell(table, frozen, "t2_correct") == "434/491"
+    assert _cell(table, frozen, "t2_mcnemar_vs_casp_r1_p") == "0.523"
+    assert _cell(table, frozen, "t4_correct") == "161/450"
+    assert _cell(table, frozen, "t4_mcnemar_vs_casp_r1_p") == "0.368"
+    assert _cell(table, frozen, "t1_rho_wc") == "0.5039"
+    assert _cell(table, frozen, "in1k_10k_pct") == "85.09"
+    assert _cell(table, frozen, "flickr_r1_pct") == "83.82"
+
+    assert _cell(table, no_emd, "ckpt_step") == "200"
+    assert _cell(table, no_emd, "t2_correct") == "437/491"
+    assert _cell(table, no_emd, "t2_mcnemar_vs_casp_r1_p") == "1"
+    assert _cell(table, no_emd, "t4_correct") == "152/450"
+    assert _cell(table, no_emd, "t4_mcnemar_vs_casp_r1_p") == "1"
+    assert _cell(table, no_emd, "t1_rho_wc") == "0.4515"
+    assert _cell(table, no_emd, "in1k_10k_pct") == "85.45"
+
+    assert _cell(table, no_distill, "alpha_vis") == "1.00"
+    assert _cell(table, no_distill, "alpha_text") == "0.75"
+    assert _cell(table, no_distill, "t2_correct") == "437/491"
+    assert _cell(table, no_distill, "t4_correct") == "168/450"
+    assert _cell(table, no_distill, "t4_mcnemar_vs_casp_r1_p") == "0.0259"
+    assert _cell(table, no_distill, "t3_5cat_rho_wc") == "0.2767"
+    assert _cell(table, no_distill, "in1k_10k_pct") == "84.31"
+    assert _cell(table, no_distill, "in1k_50k_pct") == "-"
+    assert _cell(table, no_distill, "flickr_r1_pct") == "83.44"
+
     joined_notes = "\n".join(table.notes)  # type: ignore[attr-defined]
     assert "p7-abl-std-lora" in joined_notes
     assert "p7-abl-no-spatial" in joined_notes
     assert "lambda_sp = 0.0" in joined_notes
     assert "p7-abl-no-composites" in joined_notes
     assert "composite = 0.0" in joined_notes
+    assert "p7-abl-frozen-pool: unfreeze_attn_pool = false" in joined_notes
+    assert "p7-abl-no-emd: lambda_ord = 0.0" in joined_notes
+    assert (
+        "p7-abl-no-distill: lambda_emb = 0.0, lambda_sim = 0.0" in joined_notes
+    )
 
 
 def test_t15a_phase7_param_accounting_reports_both_bases(
@@ -738,19 +780,8 @@ def test_t14_discovers_future_arms_in_registry_order(
     so400m_ev["scores"]["imagenet_50k"] = {"top1": 84.321}
     so400m_ev["scores"]["paired_tests"] = {}
 
-    frozen_ev = json.loads(json.dumps(template_ev))
-    frozen_ev["arm"].update(
-        {
-            "run_name": "p7-abl-frozen-pool",
-            "lambda_sp": 0.25,
-            "unfreeze_attn_pool": False,
-        }
-    )
-    frozen_ev["meta"]["run_name"] = "p7-abl-frozen-pool"
-
     extra = {
         "results/phase7-casp/p7-casp-so400m-seed0/eval_merged.json": so400m_ev,
-        "results/phase7-casp/p7-abl-frozen-pool/eval_merged.json": frozen_ev,
     }
 
     class _StubResults:
@@ -768,6 +799,8 @@ def test_t14_discovers_future_arms_in_registry_order(
         "p7-abl-no-spatial",
         "p7-abl-no-composites",
         "p7-abl-frozen-pool",
+        "p7-abl-no-emd",
+        "p7-abl-no-distill",
         "p7-casp-so400m-seed0",
     ]
     so_row = _row(table, "p7-casp-so400m-seed0")
