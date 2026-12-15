@@ -629,38 +629,48 @@ def _count_params(model: nn.Module) -> tuple[int, int, int]:
     return vision, text, total
 
 
+def _sha256_file(path: pathlib.Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
 def _download_tulip_checkpoint(
     entry: Phase7Candidate, cache_dir: pathlib.Path
 ) -> tuple[pathlib.Path, str]:
     if entry.checkpoint_url is None:
         raise ValueError(f"{entry.name} has no checkpoint_url")
-    if entry.checkpoint_sha256 is None:
+    if not entry.checkpoint_sha256:
         raise ValueError(f"{entry.name} has no checkpoint_sha256")
     cache_dir.mkdir(parents=True, exist_ok=True)
     target = cache_dir / f"{entry.name}.ckpt"
-    if not target.is_file():
-        tmp = target.with_name(target.name + ".partial")
+    if target.is_file():
+        candidate = target
+        actual = _sha256_file(target)
+    else:
+        candidate = target.with_name(target.name + ".partial")
+        digest = hashlib.sha256()
         req = urllib.request.Request(
             entry.checkpoint_url, headers={"User-Agent": "clipfam/0.1"}
         )
         with (
             urllib.request.urlopen(req, timeout=600) as resp,
-            open(tmp, "wb") as handle,
+            open(candidate, "wb") as handle,
         ):
             while chunk := resp.read(1 << 20):
                 handle.write(chunk)
-        tmp.replace(target)
-    digest = hashlib.sha256()
-    with open(target, "rb") as handle:
-        for block in iter(lambda: handle.read(1 << 20), b""):
-            digest.update(block)
-    actual = digest.hexdigest()
+                digest.update(chunk)
+        actual = digest.hexdigest()
     if actual != entry.checkpoint_sha256:
-        target.unlink()
+        candidate.unlink()
         raise ValueError(
             f"{entry.name} checkpoint sha256 mismatch: expected "
             f"{entry.checkpoint_sha256}, got {actual}"
         )
+    if candidate != target:
+        candidate.replace(target)
     return target, actual
 
 

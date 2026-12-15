@@ -383,3 +383,37 @@ def test_download_tulip_checkpoint_requires_a_pinned_digest(
 
     with pytest.raises(ValueError, match="no checkpoint_sha256"):
         reg7._download_tulip_checkpoint(unpinned, tmp_path)
+
+
+def test_download_tulip_checkpoint_refuses_an_empty_pin_before_downloading(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry = dataclasses.replace(_tulip_entry("0" * 64), checkpoint_sha256="")
+
+    def forbidden_urlopen(req: Any, timeout: float) -> io.BytesIO:
+        raise AssertionError("downloaded despite an empty pin")
+
+    monkeypatch.setattr(reg7.urllib.request, "urlopen", forbidden_urlopen)
+
+    with pytest.raises(ValueError, match="no checkpoint_sha256"):
+        reg7._download_tulip_checkpoint(entry, tmp_path)
+
+
+def test_download_tulip_checkpoint_caches_a_verified_fresh_download(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    payload = b"genuine tulip checkpoint"
+    entry = _tulip_entry(hashlib.sha256(payload).hexdigest())
+
+    def fake_urlopen(req: Any, timeout: float) -> io.BytesIO:
+        del req, timeout
+        return io.BytesIO(payload)
+
+    monkeypatch.setattr(reg7.urllib.request, "urlopen", fake_urlopen)
+
+    path, digest = reg7._download_tulip_checkpoint(entry, tmp_path)
+
+    assert digest == entry.checkpoint_sha256
+    assert path == tmp_path / f"{entry.name}.ckpt"
+    assert path.read_bytes() == payload
+    assert sorted(p.name for p in tmp_path.iterdir()) == [path.name]
