@@ -129,6 +129,8 @@ def test_f10_phase7_casp_arms_bars_and_reference_lines() -> None:
         "p7-abl-frozen-pool",
         "p7-abl-no-emd",
         "p7-abl-no-distill",
+        "p7-casp-gopt-seed1",
+        "p7-casp-gopt-seed2",
     ]
     assert len(ax.containers) == 2
     t2_heights = [patch.get_height() for patch in ax.containers[0]]
@@ -139,6 +141,10 @@ def test_f10_phase7_casp_arms_bars_and_reference_lines() -> None:
     assert t4_heights[1] == pytest.approx(100.0 * 156 / 450, abs=1e-4)
     assert t2_heights[5] == pytest.approx(100.0 * 437 / 491, abs=1e-4)
     assert t4_heights[5] == pytest.approx(100.0 * 168 / 450, abs=1e-4)
+    assert t2_heights[6] == pytest.approx(100.0 * 435 / 491, abs=1e-4)
+    assert t4_heights[6] == pytest.approx(100.0 * 150 / 450, abs=1e-4)
+    assert t2_heights[7] == pytest.approx(100.0 * 444 / 491, abs=1e-4)
+    assert t4_heights[7] == pytest.approx(100.0 * 157 / 450, abs=1e-4)
     legend_texts = [t.get_text() for t in f10.legends[0].get_texts()]
     assert any("casp-r1 T2 (89.2%)" in text for text in legend_texts)
     assert any("casp-r1 T4 (33.8%)" in text for text in legend_texts)
