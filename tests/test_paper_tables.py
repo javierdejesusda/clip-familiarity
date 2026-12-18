@@ -55,7 +55,7 @@ def _cell(table: object, row: list[str], column: str) -> str:
 def test_tracked_results_lists_the_committed_files(data: ModuleType) -> None:
     tracked = data.tracked_results(ROOT)
 
-    assert len(tracked) == 214
+    assert len(tracked) == 222
     assert "results/phase4/decision.json" in tracked
     assert "results/phase5-step-a/decision.json" in tracked
     assert "results/phase5-step-b/decision.json" in tracked
@@ -66,6 +66,8 @@ def test_tracked_results_lists_the_committed_files(data: ModuleType) -> None:
     assert "results/phase7-diagnostics/merged-parity.json" in tracked
     assert "results/phase7-casp/p7-abl-std-lora/eval_merged.json" in tracked
     assert "results/phase7-casp/p7-abl-no-distill/eval_merged.json" in tracked
+    assert "results/phase7-casp/p7-casp-gopt-seed1/eval_merged.json" in tracked
+    assert "results/phase7-casp/p7-casp-gopt-seed2/eval_merged.json" in tracked
     assert all(path.startswith("results/") for path in tracked)
 
 
@@ -546,6 +548,8 @@ def test_t14_phase7_casp_arms_lists_reference_and_tracked_arms(
     frozen = _row(table, "p7-abl-frozen-pool")
     no_emd = _row(table, "p7-abl-no-emd")
     no_distill = _row(table, "p7-abl-no-distill")
+    seed1 = _row(table, "p7-casp-gopt-seed1")
+    seed2 = _row(table, "p7-casp-gopt-seed2")
 
     assert [row[0] for row in table.rows] == [  # type: ignore[attr-defined]
         "casp-r1",
@@ -555,6 +559,8 @@ def test_t14_phase7_casp_arms_lists_reference_and_tracked_arms(
         "p7-abl-frozen-pool",
         "p7-abl-no-emd",
         "p7-abl-no-distill",
+        "p7-casp-gopt-seed1",
+        "p7-casp-gopt-seed2",
     ]
     assert _cell(table, ref, "mode") == "casp"
     assert _cell(table, ref, "base") == "siglip2-gopt-384"
@@ -626,6 +632,40 @@ def test_t14_phase7_casp_arms_lists_reference_and_tracked_arms(
     assert _cell(table, no_distill, "in1k_50k_pct") == "-"
     assert _cell(table, no_distill, "flickr_r1_pct") == "83.44"
 
+    assert _cell(table, seed1, "mode") == "casp"
+    assert _cell(table, seed1, "base") == "siglip2-gopt-384"
+    assert _cell(table, seed1, "steps") == "400"
+    assert _cell(table, seed1, "ckpt_step") == "400"
+    assert _cell(table, seed1, "alpha_vis") == "0.50"
+    assert _cell(table, seed1, "alpha_text") == "0.75"
+    assert _cell(table, seed1, "t2_correct") == "435/491"
+    assert _cell(table, seed1, "t2_mcnemar_vs_casp_r1_p") == "0.72"
+    assert _cell(table, seed1, "t4_correct") == "150/450"
+    assert _cell(table, seed1, "t4_mcnemar_vs_casp_r1_p") == "0.912"
+    assert _cell(table, seed1, "t1_rho_wc") == "0.4791"
+    assert _cell(table, seed1, "t3_rho_wc") == "0.3445"
+    assert _cell(table, seed1, "t3_5cat_rho_wc") == "0.2822"
+    assert _cell(table, seed1, "in1k_10k_pct") == "85.57"
+    assert _cell(table, seed1, "in1k_50k_pct") == "85.074"
+    assert _cell(table, seed1, "flickr_r1_pct") == "84.06"
+
+    assert _cell(table, seed2, "mode") == "casp"
+    assert _cell(table, seed2, "base") == "siglip2-gopt-384"
+    assert _cell(table, seed2, "steps") == "400"
+    assert _cell(table, seed2, "ckpt_step") == "400"
+    assert _cell(table, seed2, "alpha_vis") == "1.00"
+    assert _cell(table, seed2, "alpha_text") == "1.00"
+    assert _cell(table, seed2, "t2_correct") == "444/491"
+    assert _cell(table, seed2, "t2_mcnemar_vs_casp_r1_p") == "0.377"
+    assert _cell(table, seed2, "t4_correct") == "157/450"
+    assert _cell(table, seed2, "t4_mcnemar_vs_casp_r1_p") == "0.665"
+    assert _cell(table, seed2, "t1_rho_wc") == "0.5377"
+    assert _cell(table, seed2, "t3_rho_wc") == "0.3799"
+    assert _cell(table, seed2, "t3_5cat_rho_wc") == "0.2920"
+    assert _cell(table, seed2, "in1k_10k_pct") == "85.42"
+    assert _cell(table, seed2, "in1k_50k_pct") == "84.936"
+    assert _cell(table, seed2, "flickr_r1_pct") == "84.10"
+
     joined_notes = "\n".join(table.notes)  # type: ignore[attr-defined]
     assert "p7-abl-std-lora" in joined_notes
     assert "p7-abl-no-spatial" in joined_notes
@@ -636,6 +676,14 @@ def test_t14_phase7_casp_arms_lists_reference_and_tracked_arms(
     assert "p7-abl-no-emd: lambda_ord = 0.0" in joined_notes
     assert (
         "p7-abl-no-distill: lambda_emb = 0.0, lambda_sim = 0.0" in joined_notes
+    )
+    assert (
+        "p7-casp-gopt-seed1: full CASP config "
+        "(base = siglip2-gopt-384, steps = 400, seed = 1)." in joined_notes
+    )
+    assert (
+        "p7-casp-gopt-seed2: full CASP config "
+        "(base = siglip2-gopt-384, steps = 400, seed = 2)." in joined_notes
     )
 
 
@@ -801,6 +849,8 @@ def test_t14_discovers_future_arms_in_registry_order(
         "p7-abl-frozen-pool",
         "p7-abl-no-emd",
         "p7-abl-no-distill",
+        "p7-casp-gopt-seed1",
+        "p7-casp-gopt-seed2",
         "p7-casp-so400m-seed0",
     ]
     so_row = _row(table, "p7-casp-so400m-seed0")
