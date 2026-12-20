@@ -114,22 +114,66 @@ def image_byte_hashes(
     return [hashlib.sha256(reader(img_id)).hexdigest() for img_id in ids]
 
 
+REQUIRED_RETENTION_GUARD_KEYS: tuple[str, ...] = (
+    "base_in50k_top1",
+    "arm_in50k_top1",
+    "in50k_drop",
+    "max_in50k_drop",
+    "passes_in50k_guard",
+    "base_flickr_r1",
+    "arm_flickr_r1",
+    "flickr_drop",
+    "max_flickr_drop",
+    "passes_flickr_guard",
+    "passes_both_guards",
+)
+
+
+def has_phase5a_t2_anchor(
+    base_name: str | None,
+    p5_step_a_dir: pathlib.Path = pathlib.Path("results/phase5-step-a"),
+) -> bool:
+    """Returns True when a Phase 5A record with T2 predictions exists.
+
+    Args:
+        base_name: Frozen base encoder name, or None.
+        p5_step_a_dir: Phase 5 Step A results directory.
+
+    Returns:
+        True iff `<p5_step_a_dir>/<base_name>.json` exists with
+        `t2.predictions`.
+    """
+    if base_name is None:
+        return False
+    p5_anchor_path = p5_step_a_dir / f"{base_name}.json"
+    if not p5_anchor_path.is_file():
+        return False
+    p5_doc = _read_json(p5_anchor_path)
+    t2 = p5_doc.get("t2")
+    return isinstance(t2, Mapping) and "predictions" in t2
+
+
 def eval_arm_cache_valid(
     cached: Mapping[str, Any],
     *,
     inf_sha256: str,
     require_in50k: bool,
+    require_phase5a_t2_mcnemar: bool = False,
 ) -> bool:
     """Checks whether a cached Stage 7B `eval_merged.json` can be reused.
 
     Args:
         cached: Parsed `eval_merged.json` dictionary.
         inf_sha256: SHA-256 hex digest of the current `selected_inference.pt`.
-        require_in50k: Whether full 50k ImageNet-1k evaluation is required.
+        require_in50k: Whether full 50k ImageNet-1k evaluation and complete
+            retention guard verdicts are required.
+        require_phase5a_t2_mcnemar: Whether `t2_mcnemar_vs_base_phase5a` must
+            be present in `scores.paired_tests`.
 
     Returns:
-        True iff checkpoint digest, required 50k score, and enriched endpoint
-        statistics all match.
+        True iff checkpoint digest, enriched endpoint statistics, and any
+        required 50k retention guard and Phase 5A anchor paired-test fields
+        are present.
     """
     meta = cached.get("meta")
     scores = cached.get("scores")
@@ -139,7 +183,31 @@ def eval_arm_cache_valid(
         return False
     if "t1_stats" not in scores:
         return False
-    return not (require_in50k and scores.get("imagenet_50k") is None)
+    rg = cached.get("retention_guards")
+    if rg is not None and (
+        not isinstance(rg, Mapping)
+        or not all(k in rg for k in REQUIRED_RETENTION_GUARD_KEYS)
+    ):
+        return False
+    if require_in50k and (scores.get("imagenet_50k") is None or rg is None):
+        return False
+    paired = scores.get("paired_tests")
+    p5a = (
+        paired.get("t2_mcnemar_vs_base_phase5a")
+        if isinstance(paired, Mapping)
+        else None
+    )
+    if p5a is not None:
+        if not isinstance(p5a, Mapping):
+            return False
+        p_val = p5a.get("p_value")
+        if (
+            not isinstance(p_val, (int, float))
+            or isinstance(p_val, bool)
+            or not math.isfinite(p_val)
+        ):
+            return False
+    return not (require_phase5a_t2_mcnemar and p5a is None)
 
 
 def compute_retention_guard_verdicts(
@@ -236,6 +304,84 @@ def compute_paired_mcnemar(
     return dec_b.mcnemar(
         arm_ok, ref_ok, other=other_name, level=level
     ).as_dict()
+
+
+def compute_base_paired_tests(
+    *,
+    base_name: str | None,
+    t2_preds: Sequence[int],
+    t4_preds: Sequence[int],
+    t2_truth: Sequence[int],
+    t4_truth: Sequence[int],
+    p6_audit_dir: pathlib.Path,
+    p5_step_a_dir: pathlib.Path = pathlib.Path("results/phase5-step-a"),
+    casp_r1_confirmatory_path: pathlib.Path = pathlib.Path(
+        "results/phase6-casp/casp-r1/confirmatory.json"
+    ),
+) -> dict[str, Any]:
+    """Computes paired McNemar tests against the frozen base and `casp-r1`.
+
+    When a Phase 5 Step A record exists for `base_name` (such as
+    `siglip2-so400m-384`, whose Stage 6A re-run recorded 377/491 on T2 vs
+    378/491 in the canonical Phase 5A anchor), records both
+    `t2_mcnemar_vs_base` (Stage 6A) and `t2_mcnemar_vs_base_phase5a`.
+
+    Args:
+        base_name: Frozen base encoder name, or None to skip paired tests.
+        t2_preds: Predicted counts on CountBench-491 (T2).
+        t4_preds: Predicted counts on sealed TallyQA-VG (T4).
+        t2_truth: Ground-truth T2 counts.
+        t4_truth: Ground-truth T4 counts.
+        p6_audit_dir: Stage 6A audit directory.
+        p5_step_a_dir: Phase 5 Step A directory for canonical T2 anchors.
+        casp_r1_confirmatory_path: Path to Phase 6 `casp-r1` confirmatory JSON.
+
+    Returns:
+        Dictionary of paired exact McNemar test records.
+    """
+    paired_tests: dict[str, Any] = {}
+    if base_name is None:
+        return paired_tests
+    base_audit_path = p6_audit_dir / f"{base_name}.json"
+    if base_audit_path.is_file():
+        base_doc = _read_json(base_audit_path)
+        paired_tests["t2_mcnemar_vs_base"] = compute_paired_mcnemar(
+            t2_preds,
+            base_doc["t2"]["predictions"],
+            t2_truth,
+            other_name=base_name,
+        )
+        paired_tests["t4_mcnemar_vs_base"] = compute_paired_mcnemar(
+            t4_preds,
+            base_doc["t4"]["predictions"],
+            t4_truth,
+            other_name=base_name,
+        )
+    p5_anchor_path = p5_step_a_dir / f"{base_name}.json"
+    if p5_anchor_path.is_file():
+        p5_doc = _read_json(p5_anchor_path)
+        if "t2" in p5_doc and "predictions" in p5_doc["t2"]:
+            paired_tests["t2_mcnemar_vs_base_phase5a"] = compute_paired_mcnemar(
+                t2_preds,
+                p5_doc["t2"]["predictions"],
+                t2_truth,
+                other_name=f"{base_name}:phase5a",
+            )
+    if base_name == "siglip2-gopt-384" and casp_r1_confirmatory_path.is_file():
+        casp_doc = _read_json(casp_r1_confirmatory_path)
+        paired_tests["t2_mcnemar_vs_casp_r1"] = compute_paired_mcnemar(
+            t2_preds,
+            casp_doc["t2"]["predictions"],
+            t2_truth,
+            other_name="casp-r1",
+        )
+        paired_tests["t4_mcnemar_vs_casp_r1"] = compute_paired_mcnemar(
+            t4_preds,
+            casp_doc["t4"]["predictions"],
+            t4_truth,
+            other_name="casp-r1",
+        )
+    return paired_tests
 
 
 def phase5a_t4_backfill_targets() -> tuple[str, ...]:
@@ -689,6 +835,7 @@ def _score_endpoints_fast(
     manifests_dir: pathlib.Path,
     run_full_in50k: bool = False,
     base_name: str | None = None,
+    p5_step_a_dir: pathlib.Path = pathlib.Path("results/phase5-step-a"),
     casp_r1_confirmatory_path: pathlib.Path = pathlib.Path(
         "results/phase6-casp/casp-r1/confirmatory.json"
     ),
@@ -776,42 +923,18 @@ def _score_endpoints_fast(
         include_mrr=False,
     )
 
-    paired_tests: dict[str, Any] = {}
     t2_truth = [int(c) for c in cb_data.counts]
     t4_truth = [int(it.count) for it in t4_manifest.items]
-    if base_name is not None:
-        base_audit_path = p6_audit_dir / f"{base_name}.json"
-        if base_audit_path.is_file():
-            base_doc = _read_json(base_audit_path)
-            paired_tests["t2_mcnemar_vs_base"] = compute_paired_mcnemar(
-                t2_rec["predictions"],
-                base_doc["t2"]["predictions"],
-                t2_truth,
-                other_name=base_name,
-            )
-            paired_tests["t4_mcnemar_vs_base"] = compute_paired_mcnemar(
-                t4_rec["predictions"],
-                base_doc["t4"]["predictions"],
-                t4_truth,
-                other_name=base_name,
-            )
-        if (
-            base_name == "siglip2-gopt-384"
-            and casp_r1_confirmatory_path.is_file()
-        ):
-            casp_doc = _read_json(casp_r1_confirmatory_path)
-            paired_tests["t2_mcnemar_vs_casp_r1"] = compute_paired_mcnemar(
-                t2_rec["predictions"],
-                casp_doc["t2"]["predictions"],
-                t2_truth,
-                other_name="casp-r1",
-            )
-            paired_tests["t4_mcnemar_vs_casp_r1"] = compute_paired_mcnemar(
-                t4_rec["predictions"],
-                casp_doc["t4"]["predictions"],
-                t4_truth,
-                other_name="casp-r1",
-            )
+    paired_tests = compute_base_paired_tests(
+        base_name=base_name,
+        t2_preds=t2_rec["predictions"],
+        t4_preds=t4_rec["predictions"],
+        t2_truth=t2_truth,
+        t4_truth=t4_truth,
+        p6_audit_dir=p6_audit_dir,
+        p5_step_a_dir=p5_step_a_dir,
+        casp_r1_confirmatory_path=casp_r1_confirmatory_path,
+    )
 
     imagenet = phase5_run.ImageNetSubsets(phase5_imagenet_dir)
     in10k = guards.imagenet_top1(
@@ -1751,6 +1874,7 @@ def run_eval_arm(
     out_root: pathlib.Path = CASP7_DIR,
     p6_audit_dir: pathlib.Path = audit6.AUDIT_DIR,
     p7_audit_dir: pathlib.Path = AUDIT7_DIR,
+    p5_step_a_dir: pathlib.Path = pathlib.Path("results/phase5-step-a"),
     t4_images_dir: pathlib.Path = audit6.T4_IMAGES_DIR,
     phase4_data_dir: pathlib.Path = pathlib.Path("data/phase4"),
     phase5_imagenet_dir: pathlib.Path = pathlib.Path("data/phase5/imagenet"),
@@ -1767,6 +1891,7 @@ def run_eval_arm(
         out_root: Root directory storing Stage 7B arm checkpoints and JSONs.
         p6_audit_dir: Stage 6A audit directory for T4 manifest and base refs.
         p7_audit_dir: Phase 7A audit directory for SO400M 50k baseline.
+        p5_step_a_dir: Phase 5 Step A directory for canonical T2 anchors.
         t4_images_dir: Directory containing sealed T4 image binaries.
         phase4_data_dir: Phase 4 image cache directory.
         phase5_imagenet_dir: Phase 5 ImageNet-1k 10k subset directory.
@@ -1784,11 +1909,15 @@ def run_eval_arm(
     eval_path = run_dir / "eval_merged.json"
     inf_path = run_dir / "selected_inference.pt"
     do_50k = arm.full_imagenet_50k if full_in50k is None else full_in50k
+    require_p5a = has_phase5a_t2_anchor(arm.base_name, p5_step_a_dir)
     inf_sha = _file_sha256(inf_path)
     if eval_path.is_file():
         cached = _read_json(eval_path)
         if eval_arm_cache_valid(
-            cached, inf_sha256=inf_sha, require_in50k=do_50k
+            cached,
+            inf_sha256=inf_sha,
+            require_in50k=do_50k,
+            require_phase5a_t2_mcnemar=require_p5a,
         ):
             _LOG.info("Keeping existing Stage 7B eval %s", eval_path)
             return cached
@@ -1808,6 +1937,7 @@ def run_eval_arm(
         manifests_dir=manifests_dir,
         run_full_in50k=do_50k,
         base_name=arm.base_name,
+        p5_step_a_dir=p5_step_a_dir,
     )
 
     retention_guards: dict[str, Any] | None = None

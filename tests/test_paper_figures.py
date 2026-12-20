@@ -1,11 +1,16 @@
 """Tests for the paper figures and the single build entry point."""
 
 import importlib
+import json
 import os
 import pathlib
 import sys
 from types import ModuleType
 
+import matplotlib
+from matplotlib.backends.backend_agg import FigureCanvasAgg
+from matplotlib.collections import PathCollection
+from matplotlib.text import Text
 import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -95,16 +100,40 @@ def test_phase6_figures_have_expected_panels_and_labels() -> None:
     figures = _module("paper_figures")
     results = paper_data.Results(ROOT)
 
+    f5 = figures.f5_benchmark_construction(results)
+    fresh_axes = [
+        ax for ax in f5.axes if ax.get_title(loc="left").startswith("Freshness")
+    ]
+    assert len(fresh_axes) == 1
+    fresh_title = fresh_axes[0].get_title(loc="left")
+    assert "14,341 manifest vs 19,434 reference images" in fresh_title
+    assert "of 19,434 reference images checked" not in fresh_title
+
     f7 = figures.f7_sota_frontier(results)
     assert len(f7.axes) == 2
+    f7a_legend = [t.get_text() for t in f7.axes[0].get_legend().get_texts()]
+    assert any("Phase 7A frozen (6)" in label for label in f7a_legend)
+    assert any("CASP seeds" in label for label in f7a_legend)
     f7b_legend = [t.get_text() for t in f7.axes[1].get_legend().get_texts()]
     assert any("Paiss dominance" in label for label in f7b_legend)
+    f7b_texts = [t.get_text() for t in f7.axes[1].texts]
+    assert any("seed1" in text for text in f7b_texts)
+    assert any("seed2" in text for text in f7b_texts)
 
     f8 = figures.f8_casp_per_count(results)
     assert len(f8.axes) == 2
+    f8a_xticks = [t.get_text() for t in f8.axes[0].get_xticklabels()]
+    assert any(
+        "5 held-out cats" in label and "(secondary)" in label
+        for label in f8a_xticks
+    )
+    assert all("unseen" not in label.lower() for label in f8a_xticks)
     f8b_legend = [t.get_text() for t in f8.axes[1].get_legend().get_texts()]
     assert any("89.2%" in label for label in f8b_legend)
     assert any("33.8%" in label for label in f8b_legend)
+    assert any(
+        "fg-clip2-so400m (28.7%, expl.)" in label for label in f8b_legend
+    )
 
     f9 = figures.f9_casp_dev_wise_ft(results)
     assert len(f9.axes) == 4  # panel A, panel A twinx, panel B, colorbar
@@ -119,10 +148,10 @@ def test_f10_phase7_casp_arms_bars_and_reference_lines() -> None:
     results = paper_data.Results(ROOT)
 
     f10 = figures.f10_phase7_casp_arms(results)
-    assert len(f10.axes) == 1
-    ax = f10.axes[0]
-    labels = [t.get_text() for t in ax.get_xticklabels()]
-    assert labels == [
+    assert len(f10.axes) == 2
+    assert f10.get_figwidth() <= 9.5
+    ax_t2, ax_t4 = f10.axes
+    expected_labels = [
         "p7-abl-std-lora",
         "p7-abl-no-spatial",
         "p7-abl-no-composites",
@@ -132,9 +161,12 @@ def test_f10_phase7_casp_arms_bars_and_reference_lines() -> None:
         "p7-casp-gopt-seed1",
         "p7-casp-gopt-seed2",
     ]
-    assert len(ax.containers) == 2
-    t2_heights = [patch.get_height() for patch in ax.containers[0]]
-    t4_heights = [patch.get_height() for patch in ax.containers[1]]
+    assert [t.get_text() for t in ax_t2.get_xticklabels()] == expected_labels
+    assert [t.get_text() for t in ax_t4.get_xticklabels()] == expected_labels
+    assert len(ax_t2.containers) == 1
+    assert len(ax_t4.containers) == 1
+    t2_heights = [patch.get_height() for patch in ax_t2.containers[0]]
+    t4_heights = [patch.get_height() for patch in ax_t4.containers[0]]
     assert t2_heights[0] == pytest.approx(100.0 * 427 / 491, abs=1e-4)
     assert t4_heights[0] == pytest.approx(100.0 * 162 / 450, abs=1e-4)
     assert t2_heights[1] == pytest.approx(100.0 * 446 / 491, abs=1e-4)
@@ -145,8 +177,188 @@ def test_f10_phase7_casp_arms_bars_and_reference_lines() -> None:
     assert t4_heights[6] == pytest.approx(100.0 * 150 / 450, abs=1e-4)
     assert t2_heights[7] == pytest.approx(100.0 * 444 / 491, abs=1e-4)
     assert t4_heights[7] == pytest.approx(100.0 * 157 / 450, abs=1e-4)
-    legend_texts = [t.get_text() for t in f10.legends[0].get_texts()]
-    assert any("casp-r1 T2 (89.2%)" in text for text in legend_texts)
-    assert any("casp-r1 T4 (33.8%)" in text for text in legend_texts)
-    assert any("siglip2-gopt-384 T2 (82.9%)" in text for text in legend_texts)
-    assert any("siglip2-gopt-384 T4 (26.2%)" in text for text in legend_texts)
+    t2_legend = [t.get_text() for t in ax_t2.get_legend().get_texts()]
+    t4_legend = [t.get_text() for t in ax_t4.get_legend().get_texts()]
+    assert any("casp-r1 T2 (89.2%)" in text for text in t2_legend)
+    assert any("siglip2-gopt-384 T2 (82.9%)" in text for text in t2_legend)
+    assert any("siglip2-so400m-384 T2 (77.0%)" in text for text in t2_legend)
+    assert any("casp-r1 T4 (33.8%)" in text for text in t4_legend)
+    assert any("siglip2-gopt-384 T4 (26.2%)" in text for text in t4_legend)
+    assert any("siglip2-so400m-384 T4 (24.0%)" in text for text in t4_legend)
+
+
+def test_f7_and_f10_include_future_so400m_arm() -> None:
+    paper_data = _module("paper_data")
+    figures = _module("paper_figures")
+    real = paper_data.Results(ROOT)
+    template_ev = real.json(
+        "results/phase7-casp/p7-casp-gopt-seed1/eval_merged.json"
+    )
+    so400m_ev = json.loads(json.dumps(template_ev))
+    so400m_ev["arm"].update(
+        {
+            "run_name": "p7-casp-so400m-seed0",
+            "base_name": "siglip2-so400m-384",
+            "steps": 1200,
+            "seed": 0,
+        }
+    )
+    so400m_ev["meta"].update(
+        {
+            "run_name": "p7-casp-so400m-seed0",
+            "base_name": "siglip2-so400m-384",
+        }
+    )
+    so400m_ev["scores"]["t2"]["correct"] = 420
+    so400m_ev["scores"]["t2"]["top1"] = 420 / 491
+    so400m_ev["scores"]["t4"]["correct"] = 140
+    so400m_ev["scores"]["t4"]["top1"] = 140 / 450
+    so400m_ev["retention_guards"] = {
+        "base_in50k_top1": 84.196,
+        "arm_in50k_top1": 84.100,
+        "in50k_drop": 0.096,
+        "max_in50k_drop": 1.0,
+        "passes_in50k_guard": True,
+        "base_flickr_r1": 83.74,
+        "arm_flickr_r1": 83.60,
+        "flickr_drop": 0.14,
+        "max_flickr_drop": 2.0,
+        "passes_flickr_guard": True,
+        "passes_both_guards": True,
+    }
+    extra = {
+        "results/phase7-casp/p7-casp-so400m-seed0/eval_merged.json": so400m_ev,
+    }
+
+    class _StubResults:
+        tracked = real.tracked | frozenset(extra)
+
+        def json(self, relative: str) -> object:
+            if relative in extra:
+                return extra[relative]
+            return real.json(relative)
+
+    stub = _StubResults()
+    with matplotlib.rc_context(figures.STYLE):
+        f7 = figures.f7_sota_frontier(stub)
+        f7.set_dpi(200)
+        FigureCanvasAgg(f7)
+        f7.canvas.draw()
+        r7 = f7.canvas.get_renderer()
+        f7a_legend = [t.get_text() for t in f7.axes[0].get_legend().get_texts()]
+        assert any("CASP so400m" in label for label in f7a_legend)
+        ax_b = f7.axes[1]
+        f7b_texts = [t.get_text() for t in ax_b.texts]
+        assert any("so400m" in text for text in f7b_texts)
+        cap_x = float(ax_b.transData.transform((1.0, 80.0))[0])
+        so_lbl = next(
+            txt for txt in ax_b.texts if txt.get_text() == "CASP so400m"
+        )
+        so_bbox = so_lbl.get_window_extent(r7)
+        assert so_bbox.x1 < cap_x or so_bbox.x0 > cap_x
+        for other_name in ("CASP casp-r1", "C**_frozen", "so400m base"):
+            other_lbl = next(
+                txt for txt in ax_b.texts if other_name in txt.get_text()
+            )
+            assert not so_bbox.overlaps(other_lbl.get_window_extent(r7))
+
+    f10 = figures.f10_phase7_casp_arms(stub)
+    assert len(f10.axes) == 2
+    assert f10.get_figwidth() <= 9.5
+    labels = [t.get_text() for t in f10.axes[0].get_xticklabels()]
+    assert labels[-1] == "p7-casp-so400m-seed0"
+    t2_heights = [patch.get_height() for patch in f10.axes[0].containers[0]]
+    t4_heights = [patch.get_height() for patch in f10.axes[1].containers[0]]
+    assert t2_heights[-1] == pytest.approx(100.0 * 420 / 491, abs=1e-4)
+    assert t4_heights[-1] == pytest.approx(100.0 * 140 / 450, abs=1e-4)
+
+
+def test_f7_seed_legend_uses_actual_seed_identifiers() -> None:
+    paper_data = _module("paper_data")
+    figures = _module("paper_figures")
+    real = paper_data.Results(ROOT)
+
+    seed1_path = "results/phase7-casp/p7-casp-gopt-seed1/eval_merged.json"
+
+    class _OnlySeed2Results:
+        tracked = real.tracked - {seed1_path}
+
+        def json(self, relative: str) -> object:
+            return real.json(relative)
+
+    f7_single = figures.f7_sota_frontier(_OnlySeed2Results())
+    single_legend = [
+        t.get_text() for t in f7_single.axes[0].get_legend().get_texts()
+    ]
+    assert any("CASP seed 2 (90.4%)" in label for label in single_legend)
+    assert not any("CASP seeds 1-1" in label for label in single_legend)
+    assert (
+        figures._seed_legend_label([1, 3], [88.6, 90.4])
+        == "CASP seeds 1,3 (88.6-90.4%)"
+    )
+    assert (
+        figures._seed_legend_label([1, 2], [88.6, 90.4])
+        == "CASP seeds 1-2 (88.6-90.4%)"
+    )
+
+
+def test_f5_f7_f10_layout_has_no_clipped_titles_or_legend_collisions() -> None:
+    paper_data = _module("paper_data")
+    figures = _module("paper_figures")
+    results = paper_data.Results(ROOT)
+
+    with matplotlib.rc_context(figures.STYLE):
+        f5 = figures.f5_benchmark_construction(results)
+        f5.set_dpi(200)
+        FigureCanvasAgg(f5)
+        f5.canvas.draw()
+        r5 = f5.canvas.get_renderer()
+        fresh_ax = next(
+            ax
+            for ax in f5.axes
+            if ax.get_title(loc="left").startswith("Freshness")
+        )
+        fresh_text = fresh_ax.get_title(loc="left")
+        title_artist = next(
+            child
+            for child in fresh_ax.get_children()
+            if isinstance(child, Text) and child.get_text() == fresh_text
+        )
+        assert title_artist.get_window_extent(r5).x1 <= f5.bbox.x1
+
+        f7 = figures.f7_sota_frontier(results)
+        f7.set_dpi(200)
+        FigureCanvasAgg(f7)
+        f7.canvas.draw()
+        r7 = f7.canvas.get_renderer()
+        ax_a = f7.axes[0]
+        leg_a = ax_a.get_legend().get_window_extent(r7)
+        for coll in ax_a.collections:
+            if not isinstance(coll, PathCollection):
+                continue
+            disp = ax_a.transData.transform(coll.get_offsets())
+            for dx, dy in disp:
+                assert not leg_a.contains(float(dx), float(dy))
+        ax_b = f7.axes[1]
+        paiss_dom_y = float(
+            ax_b.transData.transform((0.0, 100.0 * 411 / 491))[1]
+        )
+        c_star_lbl = next(
+            txt for txt in ax_b.texts if "C**_frozen" in txt.get_text()
+        )
+        assert c_star_lbl.get_window_extent(r7).y1 < paiss_dom_y
+
+        f10 = figures.f10_phase7_casp_arms(results)
+        f10.set_dpi(200)
+        FigureCanvasAgg(f10)
+        f10.canvas.draw()
+        r10 = f10.canvas.get_renderer()
+        for ax in f10.axes:
+            leg_bbox = ax.get_legend().get_window_extent(r10)
+            assert leg_bbox.x1 <= f10.bbox.x1
+            for patch in ax.containers[0]:
+                assert not patch.get_window_extent(r10).overlaps(leg_bbox)
+            assert ax.texts
+            for txt in ax.texts:
+                assert txt.get_path_effects()
+                assert not txt.get_window_extent(r10).overlaps(leg_bbox)

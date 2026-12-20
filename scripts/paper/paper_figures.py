@@ -12,6 +12,7 @@ import pathlib
 from typing import Any
 
 import matplotlib
+from matplotlib import patheffects
 from matplotlib import ticker
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
@@ -319,7 +320,7 @@ def f5_benchmark_construction(results: Results) -> Figure:
     ax.set_xticklabels(sets, rotation=20)
     ax.set_ylabel("manifest items")
     ax.legend()
-    ax.set_title("Ranking and boundary items", loc="left")
+    ax.set_title("Ranking and boundary items", loc="left", fontsize=7)
     ax = flat[5]
     drops = freshness["drops"]
     names = sorted(drops)
@@ -330,12 +331,36 @@ def f5_benchmark_construction(results: Results) -> Figure:
     ax.set_xlabel("dropped candidates")
     images = freshness["images"]
     ax.set_title(
-        f"Freshness drops\n({images['checked']:,} of "
-        f"{images['inventory']:,} reference images checked)",
+        f"Freshness drops\n({images['checked']:,} manifest vs "
+        f"{images['inventory']:,} reference images)",
         loc="left",
+        fontsize=7,
     )
     figure.suptitle(f"F5. Benchmark construction ({freshness['statement']})")
     return figure
+
+
+def _seed_legend_label(seeds: Sequence[int], t2s: Sequence[float]) -> str:
+    ordered = sorted(set(seeds))
+    if len(ordered) == 1:
+        return f"CASP seed {ordered[0]} ({t2s[0]:.1f}%)"
+    if ordered == list(range(ordered[0], ordered[-1] + 1)):
+        span = f"{ordered[0]}-{ordered[-1]}"
+    else:
+        span = ",".join(str(s) for s in ordered)
+    return f"CASP seeds {span} ({min(t2s):.1f}-{max(t2s):.1f}%)"
+
+
+def _is_full_casp_arm(arm_cfg: Mapping[str, Any]) -> bool:
+    return (
+        str(arm_cfg["mode"]) == "casp"
+        and bool(arm_cfg["unfreeze_attn_pool"])
+        and float(arm_cfg["lambda_sp"]) > 0.0
+        and float(arm_cfg["lambda_ord"]) > 0.0
+        and float(arm_cfg["lambda_emb"]) > 0.0
+        and float(arm_cfg["lambda_sim"]) > 0.0
+        and float(arm_cfg["source_weights"].get("composite", 0.0)) > 0.0
+    )
 
 
 def f7_sota_frontier(results: Results) -> Figure:
@@ -345,13 +370,16 @@ def f7_sota_frontier(results: Results) -> Figure:
         results: The tracked result reader.
 
     Returns:
-        Two-panel figure comparing 29 frozen encoders, prior counting
-        fine-tunes, Phase 5 Step B Tier C arms, and Phase 6 CASP.
+        Two-panel figure comparing 35 frozen encoders (Phases 5A, 6A, and 7A),
+        prior counting fine-tunes, Phase 5 Step B Tier C arms, Phase 6 CASP,
+        and tracked Phase 7B full-CASP replications.
     """
     p5a = results.json("results/phase5-step-a/decision.json")
     p5b = results.json("results/phase5-step-b/decision.json")
     b0 = results.json("results/phase5-step-b/b0.json")
     p6a = results.json("results/phase6-audit/summary.json")
+    p7a = results.json("results/phase7-audit/summary.json")
+    param_acc = results.json("results/phase7-diagnostics/param-accounting.json")
     conf = results.json("results/phase6-casp/casp-r1/confirmatory.json")
     t2_n = float(conf["t2"]["items"])
     paiss = conf["t2"]["paiss"]
@@ -359,7 +387,34 @@ def f7_sota_frontier(results: Results) -> Figure:
     paiss_dom = 100.0 * paiss["dominance_bound"] / t2_n
     arms_by_name = {str(a["name"]): a for a in p5b["arms"]}
 
-    figure = Figure(figsize=(8.6, 3.6), layout="constrained")
+    p7_frozen_params: list[float] = []
+    p7_frozen_t2: list[float] = []
+    for row in p7a["rows"]:
+        enc = str(row["encoder"])
+        detail = results.json(f"results/phase7-audit/{enc}.json")
+        p7_frozen_params.append(float(detail["params"]["total"]) / 1e6)
+        p7_frozen_t2.append(100.0 * int(row["t2_correct"]) / t2_n)
+
+    gopt_seeds: list[tuple[str, int, float, float | None]] = []
+    other_reps: list[tuple[str, str, float, float | None]] = []
+    for arm_name in paper_tables.tracked_phase7_casp_arms(results):
+        ev = results.json(f"results/phase7-casp/{arm_name}/eval_merged.json")
+        if not _is_full_casp_arm(ev["arm"]):
+            continue
+        t2_pct = 100.0 * float(ev["scores"]["t2"]["top1"])
+        rg = ev.get("retention_guards")
+        in50k_drop = (
+            float(rg["in50k_drop"]) if isinstance(rg, Mapping) else None
+        )
+        base_name = str(ev["meta"]["base_name"])
+        if base_name == str(conf["base_name"]):
+            gopt_seeds.append(
+                (arm_name, int(ev["arm"]["seed"]), t2_pct, in50k_drop)
+            )
+        else:
+            other_reps.append((arm_name, base_name, t2_pct, in50k_drop))
+
+    figure = Figure(figsize=(8.6, 3.8), layout="constrained")
     axes = figure.subplots(1, 2)
 
     ax = axes[0]
@@ -392,6 +447,15 @@ def f7_sota_frontier(results: Results) -> Figure:
         s=36,
         label=f"Phase 6A frozen ({len(p6_new)})",
     )
+    ax.scatter(
+        p7_frozen_params,
+        p7_frozen_t2,
+        color="#6b46c1",
+        marker="D",
+        s=30,
+        alpha=0.9,
+        label=f"Phase 7A frozen ({len(p7_frozen_params)})",
+    )
     b0_params = next(
         r["total_params"]
         for r in p5_frozen
@@ -415,9 +479,37 @@ def f7_sota_frontier(results: Results) -> Figure:
         color=CASP,
         marker="*",
         s=110,
-        zorder=5,
+        zorder=6,
         label=f"CASP {conf['arm_name']} ({casp_t2:.1f}%)",
     )
+    if gopt_seeds:
+        seed_ids = [seed_id for _, seed_id, _, _ in gopt_seeds]
+        seed_t2s = [t2_pct for _, _, t2_pct, _ in gopt_seeds]
+        ax.scatter(
+            [gopt_params / 1e6 for _ in gopt_seeds],
+            seed_t2s,
+            color=CASP,
+            marker="P",
+            s=48,
+            edgecolors=INK,
+            linewidths=0.5,
+            zorder=5,
+            label=_seed_legend_label(seed_ids, seed_t2s),
+        )
+    for _, base_name, t2_pct, _ in other_reps:
+        base_m = float(param_acc[base_name]["base_total"]) / 1e6
+        short = "so400m" if "so400m" in base_name else base_name
+        ax.scatter(
+            [base_m],
+            [t2_pct],
+            color=CASP,
+            marker="D",
+            s=52,
+            edgecolors=INK,
+            linewidths=0.6,
+            zorder=5,
+            label=f"CASP {short} ({t2_pct:.1f}%)",
+        )
     ax.axhline(
         paiss_pub,
         color=MUTED,
@@ -438,15 +530,27 @@ def f7_sota_frontier(results: Results) -> Figure:
     ax.xaxis.set_minor_formatter(ticker.NullFormatter())
     ax.set_xlabel("total parameters (M, log scale)")
     ax.set_ylabel("CountBench-491 (T2) top-1 (%)")
-    ax.set_ylim(25, 96)
-    ax.set_title("A. Single-embedding SOTA frontier", loc="left")
-    ax.legend(fontsize=6.5, loc="lower right")
+    ax.set_ylim(25, 97)
+    ax.set_title("A. Single-embedding SOTA frontier (35 frozen)", loc="left")
+    ax.legend(
+        fontsize=5.4,
+        loc="upper left",
+        labelspacing=0.26,
+        handletextpad=0.35,
+        borderpad=0.3,
+        frameon=True,
+        facecolor="white",
+        framealpha=0.92,
+        edgecolor="none",
+    )
 
     ax = axes[1]
     b0_t2 = 100.0 * int(b0["t2"]["correct"]) / t2_n
     c_star_t2 = 100.0 * int(p6a["c_star_frozen"]["t2_correct"]) / t2_n
     in1k_cap = float(conf["guards"]["imagenet_max_drop"])
-    pareto_points = [
+    pareto_points: list[
+        tuple[float, float, str, str, str, tuple[int, int], str]
+    ] = [
         (
             0.0,
             b0_t2,
@@ -489,19 +593,62 @@ def f7_sota_frontier(results: Results) -> Figure:
             f"CASP {conf['arm_name']}",
             CASP,
             "*",
-            (-7, -3),
+            (-8, 1),
             "right",
         ),
     ]
+    for arm_name, _, t2_pct, in50k_drop in gopt_seeds:
+        if in50k_drop is None:
+            continue
+        short_lbl = arm_name.rsplit("-", 1)[-1]
+        if t2_pct >= casp_t2:
+            offset, ha = (7, 3), "left"
+        else:
+            offset, ha = (7, -6), "left"
+        pareto_points.append(
+            (in50k_drop, t2_pct, short_lbl, CASP, "P", offset, ha)
+        )
+    if other_reps:
+        so_ref = results.json("results/phase7-audit/so400m-frozen-50k.json")
+        so_base_t2 = 100.0 * float(so_ref["t2_phase5a_anchor"]["top1"])
+        pareto_points.append(
+            (0.0, so_base_t2, "so400m base", AXIS, "v", (-6, -4), "right")
+        )
+        for arm_name, base_name, t2_pct, in50k_drop in other_reps:
+            if in50k_drop is None:
+                continue
+            short = "so400m" if "so400m" in base_name else arm_name
+            pareto_points.append(
+                (
+                    in50k_drop,
+                    t2_pct,
+                    f"CASP {short}",
+                    CASP,
+                    "D",
+                    (-8, -3),
+                    "right",
+                )
+            )
     for drop, acc, label, color, marker, offset, ha in pareto_points:
-        size = 110 if marker == "*" else 40
-        ax.scatter([drop], [acc], color=color, marker=marker, s=size, zorder=4)
+        size = 110 if marker == "*" else (50 if marker in {"P", "D"} else 40)
+        edge = INK if marker in {"P", "D"} else None
+        lw = 0.5 if marker in {"P", "D"} else None
+        ax.scatter(
+            [drop],
+            [acc],
+            color=color,
+            marker=marker,
+            s=size,
+            edgecolors=edge,
+            linewidths=lw,
+            zorder=5 if marker in {"*", "P", "D"} else 4,
+        )
         ax.annotate(
             label,
             (drop, acc),
             xytext=offset,
             textcoords="offset points",
-            fontsize=6.8,
+            fontsize=6.6,
             color=color,
             ha=ha,
         )
@@ -527,7 +674,8 @@ def f7_sota_frontier(results: Results) -> Figure:
     ax.legend(fontsize=6.3, loc="lower left")
 
     figure.suptitle(
-        "F7. Phase 5 and Phase 6 single-embedding dual-encoder SOTA"
+        "F7. Single-embedding dual-encoder SOTA frontier "
+        "(35 frozen encoders and CASP)"
     )
     return figure
 
@@ -551,7 +699,11 @@ def f8_casp_per_count(results: Results) -> Figure:
     axes = figure.subplots(1, 2)
 
     ax = axes[0]
-    benchmarks = ("T1\ncoco-fresh", "T3\npixmo-points", "T3\n5 unseen cats")
+    benchmarks = (
+        "T1\ncoco-fresh",
+        "T3\npixmo-points",
+        "T3\n5 held-out cats\n(secondary)",
+    )
     base_vals = [
         float(conf["t1"]["base_rho_wc"]),
         float(conf["t3"]["base_rho_wc"]),
@@ -637,7 +789,7 @@ def f8_casp_per_count(results: Results) -> Figure:
         linestyle=":",
         marker="s",
         linewidth=1.1,
-        label=f"T4 fg-clip2-so400m ({100.0 * fg['t4']['top1']:.1f}%)",
+        label=f"T4 fg-clip2-so400m ({100.0 * fg['t4']['top1']:.1f}%, expl.)",
     )
     ax.plot(
         counts,
@@ -663,7 +815,9 @@ def f8_casp_per_count(results: Results) -> Figure:
         edgecolor="none",
     )
 
-    figure.suptitle("F8. Phase 6 confirmatory gains across benchmarks and N")
+    figure.suptitle(
+        "F8. Phase 6 confirmatory and secondary gains across benchmarks and N"
+    )
     return figure
 
 
@@ -809,94 +963,150 @@ def f9_casp_dev_wise_ft(results: Results) -> Figure:
 
 
 def f10_phase7_casp_arms(results: Results) -> Figure:
-    """Draws F10: T2 and sealed T4 top-1 per tracked Phase 7 Stage 7B arm.
+    """Draws F10: two-panel T2 and sealed T4 top-1 per tracked Stage 7B arm.
 
     Args:
         results: The tracked result reader.
 
     Returns:
-        Grouped-bar figure comparing tracked Stage 7B arms against casp-r1
-        and frozen siglip2-gopt-384 horizontal reference lines.
+        Compact two-panel bar figure comparing tracked Stage 7B arms against
+        `casp-r1`, frozen `siglip2-gopt-384`, and frozen `siglip2-so400m-384`
+        horizontal reference lines.
     """
     arms = paper_tables.tracked_phase7_casp_arms(results)
     conf = results.json("results/phase6-casp/casp-r1/confirmatory.json")
     gopt = results.json("results/phase6-audit/siglip2-gopt-384.json")
+    so400m = results.json("results/phase7-audit/so400m-frozen-50k.json")
     casp_t2 = 100.0 * float(conf["t2"]["top1"])
     casp_t4 = 100.0 * float(conf["t4"]["top1"])
     gopt_t2 = 100.0 * float(gopt["t2"]["top1"])
     gopt_t4 = 100.0 * float(gopt["t4"]["top1"])
+    so_t2 = 100.0 * float(so400m["t2_phase5a_anchor"]["top1"])
+    so_t4 = 100.0 * float(so400m["t4_stage6a"]["top1"])
 
     t2_vals: list[float] = []
     t4_vals: list[float] = []
+    bar_colors: list[str] = []
     for arm in arms:
-        scores = results.json(f"results/phase7-casp/{arm}/eval_merged.json")[
-            "scores"
-        ]
+        ev = results.json(f"results/phase7-casp/{arm}/eval_merged.json")
+        scores = ev["scores"]
         t2_vals.append(100.0 * float(scores["t2"]["top1"]))
         t4_vals.append(100.0 * float(scores["t4"]["top1"]))
+        if str(ev["meta"]["base_name"]) == "siglip2-so400m-384":
+            bar_colors.append(PLURAL)
+        elif _is_full_casp_arm(ev["arm"]):
+            bar_colors.append(CASP)
+        else:
+            bar_colors.append(AXIS)
 
     x = list(range(len(arms)))
-    width = 0.36
-    fig_w = max(6.8, 1.3 * len(arms) + 2.4)
-    figure = Figure(figsize=(fig_w, 3.8), layout="constrained")
-    ax = figure.subplots()
-    t2_bars = ax.bar(
-        [p - width / 2 for p in x],
-        t2_vals,
-        width,
-        color=AXIS,
-        label="T2 CountBench-491 top-1 (%)",
+    width = 0.62
+    figure = Figure(figsize=(8.8, 3.9), layout="constrained")
+    ax_t2, ax_t4 = figure.subplots(1, 2)
+
+    label_halo = [patheffects.withStroke(linewidth=2.6, foreground="white")]
+
+    t2_bars = ax_t2.bar(x, t2_vals, width, color=bar_colors, zorder=2)
+    t2_labels = ax_t2.bar_label(
+        t2_bars, fmt="%.1f", fontsize=5.8, padding=2, zorder=6
     )
-    t4_bars = ax.bar(
-        [p + width / 2 for p in x],
-        t4_vals,
-        width,
-        color=PLURAL,
-        label="T4 sealed TallyQA-VG top-1 (%)",
-    )
-    ax.bar_label(t2_bars, fmt="%.1f", fontsize=6.5, padding=2)
-    ax.bar_label(t4_bars, fmt="%.1f", fontsize=6.5, padding=2)
-    ax.axhline(
+    for txt in t2_labels:
+        txt.set_path_effects(label_halo)
+    ax_t2.axhline(
         casp_t2,
         color=CASP,
         linestyle="--",
         linewidth=1.0,
+        zorder=3,
         label=f"casp-r1 T2 ({casp_t2:.1f}%)",
     )
-    ax.axhline(
+    ax_t2.axhline(
         gopt_t2,
         color=MUTED,
         linestyle=":",
         linewidth=1.0,
+        zorder=3,
         label=f"siglip2-gopt-384 T2 ({gopt_t2:.1f}%)",
     )
-    ax.axhline(
-        casp_t4,
-        color=CASP,
+    ax_t2.axhline(
+        so_t2,
+        color=PLURAL,
         linestyle="-.",
         linewidth=1.0,
+        zorder=3,
+        label=f"siglip2-so400m-384 T2 ({so_t2:.1f}%)",
+    )
+    ax_t2.set_xticks(x)
+    ax_t2.set_xticklabels(arms, rotation=32, ha="right", fontsize=6.4)
+    ax_t2.set_ylabel("9-way top-1 accuracy (%)")
+    ax_t2.set_ylim(
+        min(70.0, min(t2_vals, default=so_t2) - 4.0),
+        max(98.5, max(t2_vals, default=casp_t2) + 7.5),
+    )
+    ax_t2.set_title("A. CountBench-491 (T2)", loc="left")
+    ax_t2.legend(
+        fontsize=5.4,
+        loc="upper left",
+        ncols=2,
+        columnspacing=0.8,
+        handlelength=1.8,
+        frameon=True,
+        facecolor="white",
+        framealpha=0.92,
+        edgecolor="none",
+    )
+
+    t4_bars = ax_t4.bar(x, t4_vals, width, color=bar_colors, zorder=2)
+    t4_labels = ax_t4.bar_label(
+        t4_bars, fmt="%.1f", fontsize=5.8, padding=2, zorder=6
+    )
+    for txt in t4_labels:
+        txt.set_path_effects(label_halo)
+    ax_t4.axhline(
+        casp_t4,
+        color=CASP,
+        linestyle="--",
+        linewidth=1.0,
+        zorder=3,
         label=f"casp-r1 T4 ({casp_t4:.1f}%)",
     )
-    ax.axhline(
+    ax_t4.axhline(
         gopt_t4,
-        color=INK,
+        color=MUTED,
         linestyle=":",
         linewidth=1.0,
+        zorder=3,
         label=f"siglip2-gopt-384 T4 ({gopt_t4:.1f}%)",
     )
-    ax.set_xticks(x)
-    ax.set_xticklabels(arms, rotation=20, ha="right")
-    ax.set_ylabel("9-way top-1 accuracy (%)")
-    ax.set_ylim(0, 105)
-    ax.set_title(
-        "F10. Phase 7 Stage 7B arms: T2 and sealed T4 top-1", loc="left"
+    ax_t4.axhline(
+        so_t4,
+        color=PLURAL,
+        linestyle="-.",
+        linewidth=1.0,
+        zorder=3,
+        label=f"siglip2-so400m-384 T4 ({so_t4:.1f}%)",
     )
-    figure.legend(
-        *ax.get_legend_handles_labels(),
-        loc="outside lower center",
-        ncols=3,
-        fontsize=6.5,
+    ax_t4.set_xticks(x)
+    ax_t4.set_xticklabels(arms, rotation=32, ha="right", fontsize=6.4)
+    ax_t4.set_ylabel("9-way top-1 accuracy (%)")
+    ax_t4.set_ylim(
+        min(18.0, min(t4_vals, default=so_t4) - 4.0),
+        max(45.5, max(t4_vals, default=casp_t4) + 8.0),
     )
+    ax_t4.set_title("B. Sealed TallyQA-VG (T4)", loc="left")
+    ax_t4.legend(
+        fontsize=5.4,
+        loc="upper left",
+        ncols=2,
+        columnspacing=0.8,
+        handlelength=1.8,
+        frameon=True,
+        facecolor="white",
+        framealpha=0.92,
+        edgecolor="none",
+    )
+
+    figure.suptitle("F10. Phase 7 Stage 7B arms: T2 and sealed T4 top-1")
     return figure
 
 

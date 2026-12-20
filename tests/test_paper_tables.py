@@ -396,7 +396,7 @@ def test_t12_phase6_casp_confirmatory_reports_all_endpoints(
     paiss = _row(table, "T2 CountBench-491 (vs Paiss dominance)")
     t1 = _row(table, "T1 coco-fresh (rho_wc)")
     t3 = _row(table, "T3 pixmo-points (rho_wc)")
-    t3_tr = _row(table, "T3 unseen 5-cat transfer (rho_wc)")
+    t3_tr = _row(table, "T3 held-out 5-cat transfer (rho_wc)")
     t4_base = _row(table, "T4 sealed TallyQA-VG (vs C**_frozen / base)")
     t4_fg = _row(table, "T4 sealed TallyQA-VG (vs top frozen fg-clip2-so400m)")
     in1k = _row(table, "Guard: ImageNet-1k val (50k top-1)")
@@ -569,8 +569,10 @@ def test_t14_phase7_casp_arms_lists_reference_and_tracked_arms(
     assert _cell(table, ref, "alpha_vis") == "0.90"
     assert _cell(table, ref, "alpha_text") == "1.00"
     assert _cell(table, ref, "t2_correct") == "438/491"
+    assert _cell(table, ref, "t2_mcnemar_vs_base_p") == "6.53e-05"
     assert _cell(table, ref, "t2_mcnemar_vs_casp_r1_p") == "ref"
     assert _cell(table, ref, "t4_correct") == "152/450"
+    assert _cell(table, ref, "t4_mcnemar_vs_base_p") == "0.00169"
     assert _cell(table, ref, "t4_mcnemar_vs_casp_r1_p") == "ref"
     assert _cell(table, ref, "t1_rho_wc") == "0.4787"
     assert _cell(table, ref, "t3_rho_wc") == "0.3562"
@@ -585,8 +587,10 @@ def test_t14_phase7_casp_arms_lists_reference_and_tracked_arms(
     assert _cell(table, std_lora, "alpha_vis") == "0.90"
     assert _cell(table, std_lora, "alpha_text") == "0.90"
     assert _cell(table, std_lora, "t2_correct") == "427/491"
+    assert _cell(table, std_lora, "t2_mcnemar_vs_base_p") == "0.0225"
     assert _cell(table, std_lora, "t2_mcnemar_vs_casp_r1_p") == "0.0801"
     assert _cell(table, std_lora, "t4_correct") == "162/450"
+    assert _cell(table, std_lora, "t4_mcnemar_vs_base_p") == "8.41e-05"
     assert _cell(table, std_lora, "t4_mcnemar_vs_casp_r1_p") == "0.289"
     assert _cell(table, std_lora, "t1_rho_wc") == "0.4871"
     assert _cell(table, std_lora, "t3_rho_wc") == "0.3597"
@@ -639,8 +643,10 @@ def test_t14_phase7_casp_arms_lists_reference_and_tracked_arms(
     assert _cell(table, seed1, "alpha_vis") == "0.50"
     assert _cell(table, seed1, "alpha_text") == "0.75"
     assert _cell(table, seed1, "t2_correct") == "435/491"
+    assert _cell(table, seed1, "t2_mcnemar_vs_base_p") == "1.51e-05"
     assert _cell(table, seed1, "t2_mcnemar_vs_casp_r1_p") == "0.72"
     assert _cell(table, seed1, "t4_correct") == "150/450"
+    assert _cell(table, seed1, "t4_mcnemar_vs_base_p") == "0.00268"
     assert _cell(table, seed1, "t4_mcnemar_vs_casp_r1_p") == "0.912"
     assert _cell(table, seed1, "t1_rho_wc") == "0.4791"
     assert _cell(table, seed1, "t3_rho_wc") == "0.3445"
@@ -656,8 +662,10 @@ def test_t14_phase7_casp_arms_lists_reference_and_tracked_arms(
     assert _cell(table, seed2, "alpha_vis") == "1.00"
     assert _cell(table, seed2, "alpha_text") == "1.00"
     assert _cell(table, seed2, "t2_correct") == "444/491"
+    assert _cell(table, seed2, "t2_mcnemar_vs_base_p") == "1.97e-06"
     assert _cell(table, seed2, "t2_mcnemar_vs_casp_r1_p") == "0.377"
     assert _cell(table, seed2, "t4_correct") == "157/450"
+    assert _cell(table, seed2, "t4_mcnemar_vs_base_p") == "0.000832"
     assert _cell(table, seed2, "t4_mcnemar_vs_casp_r1_p") == "0.665"
     assert _cell(table, seed2, "t1_rho_wc") == "0.5377"
     assert _cell(table, seed2, "t3_rho_wc") == "0.3799"
@@ -685,6 +693,14 @@ def test_t14_phase7_casp_arms_lists_reference_and_tracked_arms(
         "p7-casp-gopt-seed2: full CASP config "
         "(base = siglip2-gopt-384, steps = 400, seed = 2)." in joined_notes
     )
+    assert "p7-casp-gopt-seed1 retention guards vs siglip2-gopt-384" in (
+        joined_notes
+    )
+    assert "IN-1k 50k drop = -0.098 pts" in joined_notes
+    assert "p7-casp-gopt-seed2 retention guards vs siglip2-gopt-384" in (
+        joined_notes
+    )
+    assert "IN-1k 50k drop = 0.040 pts" in joined_notes
 
 
 def test_t15a_phase7_param_accounting_reports_both_bases(
@@ -725,6 +741,10 @@ def test_t15b_phase7_merged_parity_and_tied_alpha(
     d_nat = _row(table, "tied_alpha", "Dev D_nat top-1 (%)")
     t2 = _row(table, "tied_alpha", "T2 CountBench-491")
     t4 = _row(table, "tied_alpha", "T4 sealed TallyQA-VG")
+    t3_5cat = _row(table, "tied_alpha", "T3 held-out 5-cat rho_wc")
+
+    assert _cell(table, t3_5cat, "merged_or_decoupled") == "0.2797"
+    assert not any("unseen" in " ".join(row).lower() for row in table.rows)  # type: ignore[attr-defined]
 
     assert _cell(table, folded, "merged_or_decoupled") == "268"
     assert _cell(table, pcount, "merged_or_decoupled") == "yes (1,871,885,426)"
@@ -826,7 +846,36 @@ def test_t14_discovers_future_arms_in_registry_order(
         {"run_name": "p7-casp-so400m-seed0", "base_name": "siglip2-so400m-384"}
     )
     so400m_ev["scores"]["imagenet_50k"] = {"top1": 84.321}
-    so400m_ev["scores"]["paired_tests"] = {}
+    so400m_ev["scores"]["paired_tests"] = {
+        "t2_mcnemar_vs_base": {
+            "other": "siglip2-so400m-384",
+            "other_correct": 377,
+            "p_value": 1.23e-07,
+        },
+        "t2_mcnemar_vs_base_phase5a": {
+            "other": "siglip2-so400m-384:phase5a",
+            "other_correct": 378,
+            "p_value": 2.34e-07,
+        },
+        "t4_mcnemar_vs_base": {
+            "other": "siglip2-so400m-384",
+            "other_correct": 108,
+            "p_value": 0.00456,
+        },
+    }
+    so400m_ev["retention_guards"] = {
+        "base_in50k_top1": 84.196,
+        "arm_in50k_top1": 84.321,
+        "in50k_drop": -0.125,
+        "max_in50k_drop": 1.0,
+        "passes_in50k_guard": True,
+        "base_flickr_r1": 83.74,
+        "arm_flickr_r1": 83.60,
+        "flickr_drop": 0.14,
+        "max_flickr_drop": 2.0,
+        "passes_flickr_guard": True,
+        "passes_both_guards": True,
+    }
 
     extra = {
         "results/phase7-casp/p7-casp-so400m-seed0/eval_merged.json": so400m_ev,
@@ -856,7 +905,41 @@ def test_t14_discovers_future_arms_in_registry_order(
     so_row = _row(table, "p7-casp-so400m-seed0")
     assert _cell(table, so_row, "in1k_50k_pct") == "84.321"
     assert _cell(table, so_row, "in1k_10k_pct") != "-"
+    assert _cell(table, so_row, "t2_mcnemar_vs_base_p") == "1.23e-07"
+    assert _cell(table, so_row, "t4_mcnemar_vs_base_p") == "0.00456"
     assert _cell(table, so_row, "t2_mcnemar_vs_casp_r1_p") == "-"
+    assert _cell(table, so_row, "t4_mcnemar_vs_casp_r1_p") == "-"
     joined_notes = "\n".join(table.notes)
     assert "unfreeze_attn_pool = false" in joined_notes
     assert "p7-casp-so400m-seed0: full CASP config" in joined_notes
+    assert "p7-casp-so400m-seed0 retention guards vs siglip2-so400m-384" in (
+        joined_notes
+    )
+    assert "IN-1k 50k drop = -0.125 pts" in joined_notes
+    assert "377/491" in joined_notes
+    assert "378/491" in joined_notes
+    assert "2.34e-07" in joined_notes
+
+
+def test_t14_handles_confirmatory_with_mcnemar_vs_base_only(
+    data: ModuleType, tables: ModuleType
+) -> None:
+    real = data.Results(ROOT)
+    conf = json.loads(
+        json.dumps(real.json("results/phase6-casp/casp-r1/confirmatory.json"))
+    )
+    conf["t2"]["mcnemar_vs_base"] = conf["t2"].pop("mcnemar_vs_c_star")
+    conf["t4"]["mcnemar_vs_base"] = conf["t4"].pop("mcnemar_vs_c_star")
+
+    class _StubResults:
+        tracked = real.tracked
+
+        def json(self, relative: str) -> object:
+            if relative == "results/phase6-casp/casp-r1/confirmatory.json":
+                return conf
+            return real.json(relative)
+
+    table = tables.t14_phase7_casp_arms(_StubResults())
+    ref = _row(table, "casp-r1")
+    assert _cell(table, ref, "t2_mcnemar_vs_base_p") == "6.53e-05"
+    assert _cell(table, ref, "t4_mcnemar_vs_base_p") == "0.00169"
