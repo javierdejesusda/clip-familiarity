@@ -114,23 +114,66 @@ def image_byte_hashes(
     return [hashlib.sha256(reader(img_id)).hexdigest() for img_id in ids]
 
 
+REQUIRED_RETENTION_GUARD_KEYS: tuple[str, ...] = (
+    "base_in50k_top1",
+    "arm_in50k_top1",
+    "in50k_drop",
+    "max_in50k_drop",
+    "passes_in50k_guard",
+    "base_flickr_r1",
+    "arm_flickr_r1",
+    "flickr_drop",
+    "max_flickr_drop",
+    "passes_flickr_guard",
+    "passes_both_guards",
+)
+
+
+def has_phase5a_t2_anchor(
+    base_name: str | None,
+    p5_step_a_dir: pathlib.Path = pathlib.Path("results/phase5-step-a"),
+) -> bool:
+    """Returns True when a Phase 5A record with T2 predictions exists.
+
+    Args:
+        base_name: Frozen base encoder name, or None.
+        p5_step_a_dir: Phase 5 Step A results directory.
+
+    Returns:
+        True iff `<p5_step_a_dir>/<base_name>.json` exists with
+        `t2.predictions`.
+    """
+    if base_name is None:
+        return False
+    p5_anchor_path = p5_step_a_dir / f"{base_name}.json"
+    if not p5_anchor_path.is_file():
+        return False
+    p5_doc = _read_json(p5_anchor_path)
+    t2 = p5_doc.get("t2")
+    return isinstance(t2, Mapping) and "predictions" in t2
+
+
 def eval_arm_cache_valid(
     cached: Mapping[str, Any],
     *,
     inf_sha256: str,
     require_in50k: bool,
+    require_phase5a_t2_mcnemar: bool = False,
 ) -> bool:
     """Checks whether a cached Stage 7B `eval_merged.json` can be reused.
 
     Args:
         cached: Parsed `eval_merged.json` dictionary.
         inf_sha256: SHA-256 hex digest of the current `selected_inference.pt`.
-        require_in50k: Whether full 50k ImageNet-1k evaluation and retention
-            guard verdicts are required.
+        require_in50k: Whether full 50k ImageNet-1k evaluation and complete
+            retention guard verdicts are required.
+        require_phase5a_t2_mcnemar: Whether `t2_mcnemar_vs_base_phase5a` must
+            be present in `scores.paired_tests`.
 
     Returns:
-        True iff checkpoint digest, enriched endpoint statistics, and (when
-        required) full 50k ImageNet-1k plus retention guard verdicts match.
+        True iff checkpoint digest, enriched endpoint statistics, and any
+        required 50k retention guard and Phase 5A anchor paired-test fields
+        are present.
     """
     meta = cached.get("meta")
     scores = cached.get("scores")
@@ -143,7 +186,16 @@ def eval_arm_cache_valid(
     if require_in50k:
         if scores.get("imagenet_50k") is None:
             return False
-        if not isinstance(cached.get("retention_guards"), Mapping):
+        rg = cached.get("retention_guards")
+        if not isinstance(rg, Mapping) or not all(
+            k in rg for k in REQUIRED_RETENTION_GUARD_KEYS
+        ):
+            return False
+    if require_phase5a_t2_mcnemar:
+        paired = scores.get("paired_tests")
+        if not isinstance(paired, Mapping) or not isinstance(
+            paired.get("t2_mcnemar_vs_base_phase5a"), Mapping
+        ):
             return False
     return True
 
@@ -773,6 +825,7 @@ def _score_endpoints_fast(
     manifests_dir: pathlib.Path,
     run_full_in50k: bool = False,
     base_name: str | None = None,
+    p5_step_a_dir: pathlib.Path = pathlib.Path("results/phase5-step-a"),
     casp_r1_confirmatory_path: pathlib.Path = pathlib.Path(
         "results/phase6-casp/casp-r1/confirmatory.json"
     ),
@@ -869,6 +922,7 @@ def _score_endpoints_fast(
         t2_truth=t2_truth,
         t4_truth=t4_truth,
         p6_audit_dir=p6_audit_dir,
+        p5_step_a_dir=p5_step_a_dir,
         casp_r1_confirmatory_path=casp_r1_confirmatory_path,
     )
 
@@ -1810,6 +1864,7 @@ def run_eval_arm(
     out_root: pathlib.Path = CASP7_DIR,
     p6_audit_dir: pathlib.Path = audit6.AUDIT_DIR,
     p7_audit_dir: pathlib.Path = AUDIT7_DIR,
+    p5_step_a_dir: pathlib.Path = pathlib.Path("results/phase5-step-a"),
     t4_images_dir: pathlib.Path = audit6.T4_IMAGES_DIR,
     phase4_data_dir: pathlib.Path = pathlib.Path("data/phase4"),
     phase5_imagenet_dir: pathlib.Path = pathlib.Path("data/phase5/imagenet"),
@@ -1826,6 +1881,7 @@ def run_eval_arm(
         out_root: Root directory storing Stage 7B arm checkpoints and JSONs.
         p6_audit_dir: Stage 6A audit directory for T4 manifest and base refs.
         p7_audit_dir: Phase 7A audit directory for SO400M 50k baseline.
+        p5_step_a_dir: Phase 5 Step A directory for canonical T2 anchors.
         t4_images_dir: Directory containing sealed T4 image binaries.
         phase4_data_dir: Phase 4 image cache directory.
         phase5_imagenet_dir: Phase 5 ImageNet-1k 10k subset directory.
@@ -1843,11 +1899,15 @@ def run_eval_arm(
     eval_path = run_dir / "eval_merged.json"
     inf_path = run_dir / "selected_inference.pt"
     do_50k = arm.full_imagenet_50k if full_in50k is None else full_in50k
+    require_p5a = has_phase5a_t2_anchor(arm.base_name, p5_step_a_dir)
     inf_sha = _file_sha256(inf_path)
     if eval_path.is_file():
         cached = _read_json(eval_path)
         if eval_arm_cache_valid(
-            cached, inf_sha256=inf_sha, require_in50k=do_50k
+            cached,
+            inf_sha256=inf_sha,
+            require_in50k=do_50k,
+            require_phase5a_t2_mcnemar=require_p5a,
         ):
             _LOG.info("Keeping existing Stage 7B eval %s", eval_path)
             return cached
@@ -1867,6 +1927,7 @@ def run_eval_arm(
         manifests_dir=manifests_dir,
         run_full_in50k=do_50k,
         base_name=arm.base_name,
+        p5_step_a_dir=p5_step_a_dir,
     )
 
     retention_guards: dict[str, Any] | None = None

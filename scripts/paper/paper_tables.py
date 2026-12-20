@@ -1816,11 +1816,15 @@ def t14_phase7_casp_arms(results: Results) -> Table:
     )
     ref_in10k = tied_alpha["decoupled_0.9_1.0"]["endpoints"]["imagenet_10k"]
     sel_wf = wise_ft["selected"]
-    ref_t2_vs_base = conf["t2"].get(
-        "mcnemar_vs_base", conf["t2"]["mcnemar_vs_c_star"]
+    ref_t2_vs_base = (
+        conf["t2"]["mcnemar_vs_base"]
+        if "mcnemar_vs_base" in conf["t2"]
+        else conf["t2"]["mcnemar_vs_c_star"]
     )
-    ref_t4_vs_base = conf["t4"].get(
-        "mcnemar_vs_base", conf["t4"]["mcnemar_vs_c_star"]
+    ref_t4_vs_base = (
+        conf["t4"]["mcnemar_vs_base"]
+        if "mcnemar_vs_base" in conf["t4"]
+        else conf["t4"]["mcnemar_vs_c_star"]
     )
     rows: list[tuple[str, ...]] = [
         (

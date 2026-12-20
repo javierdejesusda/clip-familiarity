@@ -919,3 +919,27 @@ def test_t14_discovers_future_arms_in_registry_order(
     assert "377/491" in joined_notes
     assert "378/491" in joined_notes
     assert "2.34e-07" in joined_notes
+
+
+def test_t14_handles_confirmatory_with_mcnemar_vs_base_only(
+    data: ModuleType, tables: ModuleType
+) -> None:
+    real = data.Results(ROOT)
+    conf = json.loads(
+        json.dumps(real.json("results/phase6-casp/casp-r1/confirmatory.json"))
+    )
+    conf["t2"]["mcnemar_vs_base"] = conf["t2"].pop("mcnemar_vs_c_star")
+    conf["t4"]["mcnemar_vs_base"] = conf["t4"].pop("mcnemar_vs_c_star")
+
+    class _StubResults:
+        tracked = real.tracked
+
+        def json(self, relative: str) -> object:
+            if relative == "results/phase6-casp/casp-r1/confirmatory.json":
+                return conf
+            return real.json(relative)
+
+    table = tables.t14_phase7_casp_arms(_StubResults())
+    ref = _row(table, "casp-r1")
+    assert _cell(table, ref, "t2_mcnemar_vs_base_p") == "6.53e-05"
+    assert _cell(table, ref, "t4_mcnemar_vs_base_p") == "0.00169"

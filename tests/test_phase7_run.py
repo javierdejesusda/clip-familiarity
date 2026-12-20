@@ -1,5 +1,6 @@
 """Tests for Phase 7 CLI runner and sealed-T4 isolation guarantees."""
 
+import inspect
 import json
 import pathlib
 
@@ -209,6 +210,13 @@ def test_eval_arm_cache_valid_requires_retention_guards_with_in50k() -> None:
             "t1_stats": {"rho_wc": {"value": 0.4}},
         },
     }
+    full_guards = run7.compute_retention_guard_verdicts(
+        base_in50k_top1=84.50,
+        base_flickr_r1=84.08,
+        arm_in50k_top1=84.45,
+        arm_flickr_r1=84.02,
+    )
+    partial_guards = {k: v for k, v in full_guards.items() if k != "in50k_drop"}
     assert not run7.eval_arm_cache_valid(
         {**base_cached, "retention_guards": None},
         inf_sha256="abc123",
@@ -219,10 +227,78 @@ def test_eval_arm_cache_valid_requires_retention_guards_with_in50k() -> None:
         inf_sha256="abc123",
         require_in50k=True,
     )
-    assert run7.eval_arm_cache_valid(
+    assert not run7.eval_arm_cache_valid(
         {**base_cached, "retention_guards": {"passes_both_guards": True}},
         inf_sha256="abc123",
         require_in50k=True,
+    )
+    assert not run7.eval_arm_cache_valid(
+        {**base_cached, "retention_guards": partial_guards},
+        inf_sha256="abc123",
+        require_in50k=True,
+    )
+    assert run7.eval_arm_cache_valid(
+        {**base_cached, "retention_guards": full_guards},
+        inf_sha256="abc123",
+        require_in50k=True,
+    )
+
+
+def test_eval_arm_cache_valid_requires_phase5a_anchor_when_requested(
+    tmp_path: pathlib.Path,
+) -> None:
+    base_cached = {
+        "meta": {"inf_ckpt_sha256": "abc123"},
+        "scores": {
+            "imagenet_50k": None,
+            "t1_stats": {"rho_wc": {"value": 0.4}},
+            "paired_tests": {
+                "t2_mcnemar_vs_base": {"p_value": 1e-4},
+            },
+        },
+        "retention_guards": None,
+    }
+    assert run7.eval_arm_cache_valid(
+        base_cached,
+        inf_sha256="abc123",
+        require_in50k=False,
+        require_phase5a_t2_mcnemar=False,
+    )
+    assert not run7.eval_arm_cache_valid(
+        base_cached,
+        inf_sha256="abc123",
+        require_in50k=False,
+        require_phase5a_t2_mcnemar=True,
+    )
+    with_p5a = {
+        **base_cached,
+        "scores": {
+            **base_cached["scores"],
+            "paired_tests": {
+                "t2_mcnemar_vs_base": {"p_value": 1e-4},
+                "t2_mcnemar_vs_base_phase5a": {"p_value": 2e-4},
+            },
+        },
+    }
+    assert run7.eval_arm_cache_valid(
+        with_p5a,
+        inf_sha256="abc123",
+        require_in50k=False,
+        require_phase5a_t2_mcnemar=True,
+    )
+
+    p5_dir = tmp_path / "phase5-step-a"
+    p5_dir.mkdir()
+    assert not run7.has_phase5a_t2_anchor("siglip2-so400m-384", p5_dir)
+    (p5_dir / "siglip2-so400m-384.json").write_text(
+        json.dumps({"t2": {"predictions": [2, 3]}}),
+        encoding="utf-8",
+    )
+    assert run7.has_phase5a_t2_anchor("siglip2-so400m-384", p5_dir)
+    assert "p5_step_a_dir" in inspect.signature(run7.run_eval_arm).parameters
+    assert (
+        "p5_step_a_dir"
+        in inspect.signature(run7._score_endpoints_fast).parameters
     )
 
 

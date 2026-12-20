@@ -1,11 +1,16 @@
 """Tests for the paper figures and the single build entry point."""
 
 import importlib
+import json
 import os
 import pathlib
 import sys
 from types import ModuleType
 
+import matplotlib
+from matplotlib.backends.backend_agg import FigureCanvasAgg
+from matplotlib.collections import PathCollection
+from matplotlib.text import Text
 import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -183,8 +188,6 @@ def test_f10_phase7_casp_arms_bars_and_reference_lines() -> None:
 
 
 def test_f7_and_f10_include_future_so400m_arm() -> None:
-    import json
-
     paper_data = _module("paper_data")
     figures = _module("paper_figures")
     real = paper_data.Results(ROOT)
@@ -236,11 +239,28 @@ def test_f7_and_f10_include_future_so400m_arm() -> None:
             return real.json(relative)
 
     stub = _StubResults()
-    f7 = figures.f7_sota_frontier(stub)
-    f7a_legend = [t.get_text() for t in f7.axes[0].get_legend().get_texts()]
-    assert any("CASP so400m" in label for label in f7a_legend)
-    f7b_texts = [t.get_text() for t in f7.axes[1].texts]
-    assert any("so400m" in text for text in f7b_texts)
+    with matplotlib.rc_context(figures.STYLE):
+        f7 = figures.f7_sota_frontier(stub)
+        f7.set_dpi(200)
+        FigureCanvasAgg(f7)
+        f7.canvas.draw()
+        r7 = f7.canvas.get_renderer()
+        f7a_legend = [t.get_text() for t in f7.axes[0].get_legend().get_texts()]
+        assert any("CASP so400m" in label for label in f7a_legend)
+        ax_b = f7.axes[1]
+        f7b_texts = [t.get_text() for t in ax_b.texts]
+        assert any("so400m" in text for text in f7b_texts)
+        cap_x = float(ax_b.transData.transform((1.0, 80.0))[0])
+        so_lbl = next(
+            txt for txt in ax_b.texts if txt.get_text() == "CASP so400m"
+        )
+        so_bbox = so_lbl.get_window_extent(r7)
+        assert so_bbox.x1 < cap_x or so_bbox.x0 > cap_x
+        for other_name in ("CASP casp-r1", "C**_frozen", "so400m base"):
+            other_lbl = next(
+                txt for txt in ax_b.texts if other_name in txt.get_text()
+            )
+            assert not so_bbox.overlaps(other_lbl.get_window_extent(r7))
 
     f10 = figures.f10_phase7_casp_arms(stub)
     assert len(f10.axes) == 2
@@ -253,12 +273,36 @@ def test_f7_and_f10_include_future_so400m_arm() -> None:
     assert t4_heights[-1] == pytest.approx(100.0 * 140 / 450, abs=1e-4)
 
 
-def test_f5_f7_f10_layout_has_no_clipped_titles_or_legend_collisions() -> None:
-    import matplotlib
-    from matplotlib.backends.backend_agg import FigureCanvasAgg
-    from matplotlib.collections import PathCollection
-    from matplotlib.text import Text
+def test_f7_seed_legend_uses_actual_seed_identifiers() -> None:
+    paper_data = _module("paper_data")
+    figures = _module("paper_figures")
+    real = paper_data.Results(ROOT)
 
+    seed1_path = "results/phase7-casp/p7-casp-gopt-seed1/eval_merged.json"
+
+    class _OnlySeed2Results:
+        tracked = real.tracked - {seed1_path}
+
+        def json(self, relative: str) -> object:
+            return real.json(relative)
+
+    f7_single = figures.f7_sota_frontier(_OnlySeed2Results())
+    single_legend = [
+        t.get_text() for t in f7_single.axes[0].get_legend().get_texts()
+    ]
+    assert any("CASP seed 2 (90.4%)" in label for label in single_legend)
+    assert not any("CASP seeds 1-1" in label for label in single_legend)
+    assert (
+        figures._seed_legend_label([1, 3], [88.6, 90.4])
+        == "CASP seeds 1,3 (88.6-90.4%)"
+    )
+    assert (
+        figures._seed_legend_label([1, 2], [88.6, 90.4])
+        == "CASP seeds 1-2 (88.6-90.4%)"
+    )
+
+
+def test_f5_f7_f10_layout_has_no_clipped_titles_or_legend_collisions() -> None:
     paper_data = _module("paper_data")
     figures = _module("paper_figures")
     results = paper_data.Results(ROOT)

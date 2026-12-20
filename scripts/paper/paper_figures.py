@@ -340,6 +340,17 @@ def f5_benchmark_construction(results: Results) -> Figure:
     return figure
 
 
+def _seed_legend_label(seeds: Sequence[int], t2s: Sequence[float]) -> str:
+    ordered = sorted(set(seeds))
+    if len(ordered) == 1:
+        return f"CASP seed {ordered[0]} ({t2s[0]:.1f}%)"
+    if ordered == list(range(ordered[0], ordered[-1] + 1)):
+        span = f"{ordered[0]}-{ordered[-1]}"
+    else:
+        span = ",".join(str(s) for s in ordered)
+    return f"CASP seeds {span} ({min(t2s):.1f}-{max(t2s):.1f}%)"
+
+
 def _is_full_casp_arm(arm_cfg: Mapping[str, Any]) -> bool:
     return (
         str(arm_cfg["mode"]) == "casp"
@@ -384,7 +395,7 @@ def f7_sota_frontier(results: Results) -> Figure:
         p7_frozen_params.append(float(detail["params"]["total"]) / 1e6)
         p7_frozen_t2.append(100.0 * int(row["t2_correct"]) / t2_n)
 
-    gopt_seeds: list[tuple[str, float, float | None]] = []
+    gopt_seeds: list[tuple[str, int, float, float | None]] = []
     other_reps: list[tuple[str, str, float, float | None]] = []
     for arm_name in paper_tables.tracked_phase7_casp_arms(results):
         ev = results.json(f"results/phase7-casp/{arm_name}/eval_merged.json")
@@ -397,7 +408,9 @@ def f7_sota_frontier(results: Results) -> Figure:
         )
         base_name = str(ev["meta"]["base_name"])
         if base_name == str(conf["base_name"]):
-            gopt_seeds.append((arm_name, t2_pct, in50k_drop))
+            gopt_seeds.append(
+                (arm_name, int(ev["arm"]["seed"]), t2_pct, in50k_drop)
+            )
         else:
             other_reps.append((arm_name, base_name, t2_pct, in50k_drop))
 
@@ -470,7 +483,8 @@ def f7_sota_frontier(results: Results) -> Figure:
         label=f"CASP {conf['arm_name']} ({casp_t2:.1f}%)",
     )
     if gopt_seeds:
-        seed_t2s = [t2_pct for _, t2_pct, _ in gopt_seeds]
+        seed_ids = [seed_id for _, seed_id, _, _ in gopt_seeds]
+        seed_t2s = [t2_pct for _, _, t2_pct, _ in gopt_seeds]
         ax.scatter(
             [gopt_params / 1e6 for _ in gopt_seeds],
             seed_t2s,
@@ -480,10 +494,7 @@ def f7_sota_frontier(results: Results) -> Figure:
             edgecolors=INK,
             linewidths=0.5,
             zorder=5,
-            label=(
-                f"CASP seeds 1-{len(gopt_seeds)} "
-                f"({min(seed_t2s):.1f}-{max(seed_t2s):.1f}%)"
-            ),
+            label=_seed_legend_label(seed_ids, seed_t2s),
         )
     for _, base_name, t2_pct, _ in other_reps:
         base_m = float(param_acc[base_name]["base_total"]) / 1e6
@@ -586,7 +597,7 @@ def f7_sota_frontier(results: Results) -> Figure:
             "right",
         ),
     ]
-    for arm_name, t2_pct, in50k_drop in gopt_seeds:
+    for arm_name, _, t2_pct, in50k_drop in gopt_seeds:
         if in50k_drop is None:
             continue
         short_lbl = arm_name.rsplit("-", 1)[-1]
@@ -614,8 +625,8 @@ def f7_sota_frontier(results: Results) -> Figure:
                     f"CASP {short}",
                     CASP,
                     "D",
-                    (7, -3),
-                    "left",
+                    (-8, -3),
+                    "right",
                 )
             )
     for drop, acc, label, color, marker, offset, ha in pareto_points:
