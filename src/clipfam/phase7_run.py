@@ -183,21 +183,31 @@ def eval_arm_cache_valid(
         return False
     if "t1_stats" not in scores:
         return False
-    if require_in50k:
-        if scores.get("imagenet_50k") is None:
+    rg = cached.get("retention_guards")
+    if rg is not None and (
+        not isinstance(rg, Mapping)
+        or not all(k in rg for k in REQUIRED_RETENTION_GUARD_KEYS)
+    ):
+        return False
+    if require_in50k and (scores.get("imagenet_50k") is None or rg is None):
+        return False
+    paired = scores.get("paired_tests")
+    p5a = (
+        paired.get("t2_mcnemar_vs_base_phase5a")
+        if isinstance(paired, Mapping)
+        else None
+    )
+    if p5a is not None:
+        if not isinstance(p5a, Mapping):
             return False
-        rg = cached.get("retention_guards")
-        if not isinstance(rg, Mapping) or not all(
-            k in rg for k in REQUIRED_RETENTION_GUARD_KEYS
+        p_val = p5a.get("p_value")
+        if (
+            not isinstance(p_val, (int, float))
+            or isinstance(p_val, bool)
+            or not math.isfinite(p_val)
         ):
             return False
-    if require_phase5a_t2_mcnemar:
-        paired = scores.get("paired_tests")
-        if not isinstance(paired, Mapping) or not isinstance(
-            paired.get("t2_mcnemar_vs_base_phase5a"), Mapping
-        ):
-            return False
-    return True
+    return not (require_phase5a_t2_mcnemar and p5a is None)
 
 
 def compute_retention_guard_verdicts(

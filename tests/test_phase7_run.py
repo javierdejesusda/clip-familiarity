@@ -237,6 +237,16 @@ def test_eval_arm_cache_valid_requires_retention_guards_with_in50k() -> None:
         inf_sha256="abc123",
         require_in50k=True,
     )
+    assert not run7.eval_arm_cache_valid(
+        {**base_cached, "retention_guards": partial_guards},
+        inf_sha256="abc123",
+        require_in50k=False,
+    )
+    assert not run7.eval_arm_cache_valid(
+        {**base_cached, "retention_guards": "invalid"},
+        inf_sha256="abc123",
+        require_in50k=False,
+    )
     assert run7.eval_arm_cache_valid(
         {**base_cached, "retention_guards": full_guards},
         inf_sha256="abc123",
@@ -266,6 +276,38 @@ def test_eval_arm_cache_valid_requires_phase5a_anchor_when_requested(
     )
     assert not run7.eval_arm_cache_valid(
         base_cached,
+        inf_sha256="abc123",
+        require_in50k=False,
+        require_phase5a_t2_mcnemar=True,
+    )
+    empty_p5a = {
+        **base_cached,
+        "scores": {
+            **base_cached["scores"],
+            "paired_tests": {
+                "t2_mcnemar_vs_base": {"p_value": 1e-4},
+                "t2_mcnemar_vs_base_phase5a": {},
+            },
+        },
+    }
+    assert not run7.eval_arm_cache_valid(
+        empty_p5a,
+        inf_sha256="abc123",
+        require_in50k=False,
+        require_phase5a_t2_mcnemar=True,
+    )
+    bool_p5a = {
+        **base_cached,
+        "scores": {
+            **base_cached["scores"],
+            "paired_tests": {
+                "t2_mcnemar_vs_base": {"p_value": 1e-4},
+                "t2_mcnemar_vs_base_phase5a": {"p_value": True},
+            },
+        },
+    }
+    assert not run7.eval_arm_cache_valid(
+        bool_p5a,
         inf_sha256="abc123",
         require_in50k=False,
         require_phase5a_t2_mcnemar=True,
