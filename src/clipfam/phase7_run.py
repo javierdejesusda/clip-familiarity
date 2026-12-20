@@ -125,11 +125,12 @@ def eval_arm_cache_valid(
     Args:
         cached: Parsed `eval_merged.json` dictionary.
         inf_sha256: SHA-256 hex digest of the current `selected_inference.pt`.
-        require_in50k: Whether full 50k ImageNet-1k evaluation is required.
+        require_in50k: Whether full 50k ImageNet-1k evaluation and retention
+            guard verdicts are required.
 
     Returns:
-        True iff checkpoint digest, required 50k score, and enriched endpoint
-        statistics all match.
+        True iff checkpoint digest, enriched endpoint statistics, and (when
+        required) full 50k ImageNet-1k plus retention guard verdicts match.
     """
     meta = cached.get("meta")
     scores = cached.get("scores")
@@ -139,7 +140,12 @@ def eval_arm_cache_valid(
         return False
     if "t1_stats" not in scores:
         return False
-    return not (require_in50k and scores.get("imagenet_50k") is None)
+    if require_in50k:
+        if scores.get("imagenet_50k") is None:
+            return False
+        if not isinstance(cached.get("retention_guards"), Mapping):
+            return False
+    return True
 
 
 def compute_retention_guard_verdicts(
@@ -236,6 +242,84 @@ def compute_paired_mcnemar(
     return dec_b.mcnemar(
         arm_ok, ref_ok, other=other_name, level=level
     ).as_dict()
+
+
+def compute_base_paired_tests(
+    *,
+    base_name: str | None,
+    t2_preds: Sequence[int],
+    t4_preds: Sequence[int],
+    t2_truth: Sequence[int],
+    t4_truth: Sequence[int],
+    p6_audit_dir: pathlib.Path,
+    p5_step_a_dir: pathlib.Path = pathlib.Path("results/phase5-step-a"),
+    casp_r1_confirmatory_path: pathlib.Path = pathlib.Path(
+        "results/phase6-casp/casp-r1/confirmatory.json"
+    ),
+) -> dict[str, Any]:
+    """Computes paired McNemar tests against the frozen base and `casp-r1`.
+
+    When a Phase 5 Step A record exists for `base_name` (such as
+    `siglip2-so400m-384`, whose Stage 6A re-run recorded 377/491 on T2 vs
+    378/491 in the canonical Phase 5A anchor), records both
+    `t2_mcnemar_vs_base` (Stage 6A) and `t2_mcnemar_vs_base_phase5a`.
+
+    Args:
+        base_name: Frozen base encoder name, or None to skip paired tests.
+        t2_preds: Predicted counts on CountBench-491 (T2).
+        t4_preds: Predicted counts on sealed TallyQA-VG (T4).
+        t2_truth: Ground-truth T2 counts.
+        t4_truth: Ground-truth T4 counts.
+        p6_audit_dir: Stage 6A audit directory.
+        p5_step_a_dir: Phase 5 Step A directory for canonical T2 anchors.
+        casp_r1_confirmatory_path: Path to Phase 6 `casp-r1` confirmatory JSON.
+
+    Returns:
+        Dictionary of paired exact McNemar test records.
+    """
+    paired_tests: dict[str, Any] = {}
+    if base_name is None:
+        return paired_tests
+    base_audit_path = p6_audit_dir / f"{base_name}.json"
+    if base_audit_path.is_file():
+        base_doc = _read_json(base_audit_path)
+        paired_tests["t2_mcnemar_vs_base"] = compute_paired_mcnemar(
+            t2_preds,
+            base_doc["t2"]["predictions"],
+            t2_truth,
+            other_name=base_name,
+        )
+        paired_tests["t4_mcnemar_vs_base"] = compute_paired_mcnemar(
+            t4_preds,
+            base_doc["t4"]["predictions"],
+            t4_truth,
+            other_name=base_name,
+        )
+    p5_anchor_path = p5_step_a_dir / f"{base_name}.json"
+    if p5_anchor_path.is_file():
+        p5_doc = _read_json(p5_anchor_path)
+        if "t2" in p5_doc and "predictions" in p5_doc["t2"]:
+            paired_tests["t2_mcnemar_vs_base_phase5a"] = compute_paired_mcnemar(
+                t2_preds,
+                p5_doc["t2"]["predictions"],
+                t2_truth,
+                other_name=f"{base_name}:phase5a",
+            )
+    if base_name == "siglip2-gopt-384" and casp_r1_confirmatory_path.is_file():
+        casp_doc = _read_json(casp_r1_confirmatory_path)
+        paired_tests["t2_mcnemar_vs_casp_r1"] = compute_paired_mcnemar(
+            t2_preds,
+            casp_doc["t2"]["predictions"],
+            t2_truth,
+            other_name="casp-r1",
+        )
+        paired_tests["t4_mcnemar_vs_casp_r1"] = compute_paired_mcnemar(
+            t4_preds,
+            casp_doc["t4"]["predictions"],
+            t4_truth,
+            other_name="casp-r1",
+        )
+    return paired_tests
 
 
 def phase5a_t4_backfill_targets() -> tuple[str, ...]:
@@ -776,42 +860,17 @@ def _score_endpoints_fast(
         include_mrr=False,
     )
 
-    paired_tests: dict[str, Any] = {}
     t2_truth = [int(c) for c in cb_data.counts]
     t4_truth = [int(it.count) for it in t4_manifest.items]
-    if base_name is not None:
-        base_audit_path = p6_audit_dir / f"{base_name}.json"
-        if base_audit_path.is_file():
-            base_doc = _read_json(base_audit_path)
-            paired_tests["t2_mcnemar_vs_base"] = compute_paired_mcnemar(
-                t2_rec["predictions"],
-                base_doc["t2"]["predictions"],
-                t2_truth,
-                other_name=base_name,
-            )
-            paired_tests["t4_mcnemar_vs_base"] = compute_paired_mcnemar(
-                t4_rec["predictions"],
-                base_doc["t4"]["predictions"],
-                t4_truth,
-                other_name=base_name,
-            )
-        if (
-            base_name == "siglip2-gopt-384"
-            and casp_r1_confirmatory_path.is_file()
-        ):
-            casp_doc = _read_json(casp_r1_confirmatory_path)
-            paired_tests["t2_mcnemar_vs_casp_r1"] = compute_paired_mcnemar(
-                t2_rec["predictions"],
-                casp_doc["t2"]["predictions"],
-                t2_truth,
-                other_name="casp-r1",
-            )
-            paired_tests["t4_mcnemar_vs_casp_r1"] = compute_paired_mcnemar(
-                t4_rec["predictions"],
-                casp_doc["t4"]["predictions"],
-                t4_truth,
-                other_name="casp-r1",
-            )
+    paired_tests = compute_base_paired_tests(
+        base_name=base_name,
+        t2_preds=t2_rec["predictions"],
+        t4_preds=t4_rec["predictions"],
+        t2_truth=t2_truth,
+        t4_truth=t4_truth,
+        p6_audit_dir=p6_audit_dir,
+        casp_r1_confirmatory_path=casp_r1_confirmatory_path,
+    )
 
     imagenet = phase5_run.ImageNetSubsets(phase5_imagenet_dir)
     in10k = guards.imagenet_top1(

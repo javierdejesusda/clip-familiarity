@@ -1349,7 +1349,7 @@ def _t12_confirmatory(
             _yes(verdict["t3_beats_base_and_probe"]),
         ),
         (
-            "T3 unseen 5-cat transfer (rho_wc)",
+            "T3 held-out 5-cat transfer (rho_wc)",
             _f4(float(t3_tr["base_rho_wc"])),
             f"probe {_f4(float(t3_tr['base_probe_rho_wc']))}",
             _f4(float(t3_tr["arm_rho_wc"])),
@@ -1816,6 +1816,12 @@ def t14_phase7_casp_arms(results: Results) -> Table:
     )
     ref_in10k = tied_alpha["decoupled_0.9_1.0"]["endpoints"]["imagenet_10k"]
     sel_wf = wise_ft["selected"]
+    ref_t2_vs_base = conf["t2"].get(
+        "mcnemar_vs_base", conf["t2"]["mcnemar_vs_c_star"]
+    )
+    ref_t4_vs_base = conf["t4"].get(
+        "mcnemar_vs_base", conf["t4"]["mcnemar_vs_c_star"]
+    )
     rows: list[tuple[str, ...]] = [
         (
             str(conf["arm_name"]),
@@ -1826,8 +1832,10 @@ def t14_phase7_casp_arms(results: Results) -> Table:
             _f2(float(sel_wf["alpha_vis"])),
             _f2(float(sel_wf["alpha_text"])),
             f"{conf['t2']['correct']}/{conf['t2']['items']}",
+            _p(float(ref_t2_vs_base["p_value"])),
             "ref",
             f"{conf['t4']['correct']}/{conf['t4']['items']}",
+            _p(float(ref_t4_vs_base["p_value"])),
             "ref",
             _f4(float(conf["t1"]["arm_rho_wc"])),
             _f4(float(conf["t3"]["arm_rho_wc"])),
@@ -1858,7 +1866,9 @@ def t14_phase7_casp_arms(results: Results) -> Table:
         meta = ev["meta"]
         scores = ev["scores"]
         paired = scores.get("paired_tests", {})
+        mc_t2_base = paired.get("t2_mcnemar_vs_base")
         mc_t2 = paired.get("t2_mcnemar_vs_casp_r1")
+        mc_t4_base = paired.get("t4_mcnemar_vs_base")
         mc_t4 = paired.get("t4_mcnemar_vs_casp_r1")
         in50k = scores.get("imagenet_50k")
         in1k_50k_pct = "-" if in50k is None else _f3(float(in50k["top1"]))
@@ -1872,8 +1882,18 @@ def t14_phase7_casp_arms(results: Results) -> Table:
                 _f2(float(meta["alpha_vis"])),
                 _f2(float(meta["alpha_text"])),
                 f"{scores['t2']['correct']}/{scores['t2']['items']}",
+                (
+                    _p(float(mc_t2_base["p_value"]))
+                    if mc_t2_base is not None
+                    else "-"
+                ),
                 _p(float(mc_t2["p_value"])) if mc_t2 is not None else "-",
                 f"{scores['t4']['correct']}/{scores['t4']['items']}",
+                (
+                    _p(float(mc_t4_base["p_value"]))
+                    if mc_t4_base is not None
+                    else "-"
+                ),
                 _p(float(mc_t4["p_value"])) if mc_t4 is not None else "-",
                 _f4(float(scores["t1_rho_wc"])),
                 _f4(float(scores["t3_rho_wc"])),
@@ -1884,6 +1904,40 @@ def t14_phase7_casp_arms(results: Results) -> Table:
             )
         )
         notes.append(_phase7_arm_note(arm_name, cfg))
+        rg = ev.get("retention_guards")
+        if isinstance(rg, Mapping):
+            notes.append(
+                f"{arm_name} retention guards vs {meta['base_name']}: "
+                f"IN-1k 50k drop = {_f3(float(rg['in50k_drop']))} pts "
+                f"({_f3(float(rg['arm_in50k_top1']))}% vs "
+                f"{_f3(float(rg['base_in50k_top1']))}%, cap <= "
+                f"{_f3(float(rg['max_in50k_drop']))} pts, pass = "
+                f"{_yes(rg['passes_in50k_guard'])}); "
+                f"Flickr30k 1k R@1 drop = {_f2(float(rg['flickr_drop']))} pts "
+                f"({_f2(float(rg['arm_flickr_r1']))}% vs "
+                f"{_f2(float(rg['base_flickr_r1']))}%, cap <= "
+                f"{_f2(float(rg['max_flickr_drop']))} pts, pass = "
+                f"{_yes(rg['passes_flickr_guard'])}); "
+                f"both = {_yes(rg['passes_both_guards'])}."
+            )
+        if str(meta["base_name"]) == "siglip2-so400m-384":
+            so_ref = results.json("results/phase7-audit/so400m-frozen-50k.json")
+            so_t2_6 = so_ref["t2_stage6a_audit"]
+            so_t2_5 = so_ref["t2_phase5a_anchor"]
+            mc_t2_p5a = paired.get("t2_mcnemar_vs_base_phase5a")
+            p5a_suffix = (
+                f"; McNemar vs Phase 5A anchor p = "
+                f"{_p(float(mc_t2_p5a['p_value']))}"
+                if mc_t2_p5a is not None
+                else ""
+            )
+            notes.append(
+                f"{arm_name} T2 anchor note: t2_mcnemar_vs_base_p compares "
+                f"against Stage 6A siglip2-so400m-384 "
+                f"({so_t2_6['correct']}/{so_t2_6['items']}); canonical "
+                f"Phase 5A anchor is {so_t2_5['correct']}/{so_t2_5['items']}"
+                f"{p5a_suffix}."
+            )
     return Table(
         "t14_phase7_casp_arms",
         "T14. Phase 7 Stage 7B: CASP ablations and replications vs casp-r1",
@@ -1896,8 +1950,10 @@ def t14_phase7_casp_arms(results: Results) -> Table:
             "alpha_vis",
             "alpha_text",
             "t2_correct",
+            "t2_mcnemar_vs_base_p",
             "t2_mcnemar_vs_casp_r1_p",
             "t4_correct",
+            "t4_mcnemar_vs_base_p",
             "t4_mcnemar_vs_casp_r1_p",
             "t1_rho_wc",
             "t3_rho_wc",
@@ -2097,7 +2153,7 @@ def _t15b_merged_parity_and_tied_alpha(
         ),
         (
             "tied_alpha",
-            "T3 unseen 5-cat rho_wc",
+            "T3 held-out 5-cat rho_wc",
             _f4(float(dec_ep["t3_5cat_rho_wc"])),
             _f4(float(tied_ep["t3_5cat_rho_wc"])),
         ),
