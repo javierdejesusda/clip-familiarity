@@ -359,7 +359,8 @@ def test_t10_phase5_step_b_reports_b0_and_tier_c_arms(
     assert _cell(table, b4b, "flickr_drop_pts") == "7.72"
     assert _cell(table, b4b, "guards_hold") == "no"
     joined_notes = "\n".join(table.notes)  # type: ignore[attr-defined]
-    assert "0.025" in joined_notes
+    assert "Family level = 0.050" in joined_notes
+    assert "per-arm level = 0.025 (Bonferroni over 2 arms)" in joined_notes
 
 
 def test_t11_phase6_stage6a_audit_and_transparent_anchor_footnote(

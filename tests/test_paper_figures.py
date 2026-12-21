@@ -111,6 +111,9 @@ def test_phase6_figures_have_expected_panels_and_labels() -> None:
 
     f7 = figures.f7_sota_frontier(results)
     assert len(f7.axes) == 2
+    f7a_title = f7.axes[0].get_title(loc="left")
+    assert f7a_title == "A. Single-embedding frontier (35 frozen)"
+    assert "SOTA" not in f7.get_suptitle()
     f7a_legend = [t.get_text() for t in f7.axes[0].get_legend().get_texts()]
     assert any("Phase 7A frozen (6)" in label for label in f7a_legend)
     assert any("CASP seeds" in label for label in f7a_legend)

@@ -364,7 +364,7 @@ def _is_full_casp_arm(arm_cfg: Mapping[str, Any]) -> bool:
 
 
 def f7_sota_frontier(results: Results) -> Figure:
-    """Draws F7: single-embedding SOTA frontier and retention Pareto.
+    """Draws F7: single-embedding frontier and retention Pareto.
 
     Args:
         results: The tracked result reader.
@@ -531,7 +531,7 @@ def f7_sota_frontier(results: Results) -> Figure:
     ax.set_xlabel("total parameters (M, log scale)")
     ax.set_ylabel("CountBench-491 (T2) top-1 (%)")
     ax.set_ylim(25, 97)
-    ax.set_title("A. Single-embedding SOTA frontier (35 frozen)", loc="left")
+    ax.set_title("A. Single-embedding frontier (35 frozen)", loc="left")
     ax.legend(
         fontsize=5.4,
         loc="upper left",
@@ -674,7 +674,7 @@ def f7_sota_frontier(results: Results) -> Figure:
     ax.legend(fontsize=6.3, loc="lower left")
 
     figure.suptitle(
-        "F7. Single-embedding dual-encoder SOTA frontier "
+        "F7. Single-embedding dual-encoder frontier "
         "(35 frozen encoders and CASP)"
     )
     return figure
