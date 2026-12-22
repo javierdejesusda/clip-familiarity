@@ -121,8 +121,8 @@ def test_candidates_cover_all_six_2025_2026_models() -> None:
         "c-radiov4-h-siglip2g",
         "mobileclip2-s4",
     ]
-    assert set(reg7.BY_NAME) == set(names)
-    for entry in reg7.CANDIDATES:
+    assert set(reg7.BY_NAME) == {*names, "qwen3-vl-embedding-2b"}
+    for entry in reg7.BY_NAME.values():
         assert entry.loader in reg7.LOADERS
         assert entry.context_length > 0
         assert entry.image_size > 0
@@ -417,3 +417,103 @@ def test_download_tulip_checkpoint_caches_a_verified_fresh_download(
     assert path == tmp_path / f"{entry.name}.ckpt"
     assert path.read_bytes() == payload
     assert sorted(p.name for p in tmp_path.iterdir()) == [path.name]
+
+
+class _Batch(dict[str, torch.Tensor]):
+    def to(self, device: torch.device) -> "_Batch":
+        del device
+        return self
+
+
+class _QwenProcessor:
+    """Renders prompts as text and pads one id per word on the right."""
+
+    def apply_chat_template(
+        self, conversations: Any, *, add_generation_prompt: bool, tokenize: bool
+    ) -> list[str]:
+        assert add_generation_prompt
+        assert not tokenize
+        prompts = []
+        for system, user in conversations:
+            (content,) = user["content"]
+            body = "<image>" if content["type"] == "image" else content["text"]
+            prompts.append(f"{system['content'][0]['text']} {body} <assistant>")
+        return prompts
+
+    def tokenizer(self, prompts: list[str]) -> dict[str, list[list[int]]]:
+        return {"input_ids": [[1] * len(p.split()) for p in prompts]}
+
+    def __call__(
+        self, *, text: list[str], images: Any, **kwargs: Any
+    ) -> _Batch:
+        assert kwargs["padding"]
+        self.text, self.images = text, images
+        lengths = [len(prompt.split()) for prompt in text]
+        mask = torch.zeros((len(text), max(lengths)), dtype=torch.long)
+        for row, length in enumerate(lengths):
+            mask[row, :length] = 1
+        return _Batch(input_ids=mask, attention_mask=mask)
+
+
+class _QwenModel(nn.Module):
+    """Returns the token position as the hidden state."""
+
+    def forward(
+        self, input_ids: torch.Tensor, attention_mask: torch.Tensor, **_: Any
+    ) -> SimpleNamespace:
+        del attention_mask
+        positions = torch.arange(input_ids.shape[1], dtype=torch.bfloat16)
+        hidden = positions[None, :, None].expand(len(input_ids), -1, 2)
+        return SimpleNamespace(last_hidden_state=hidden)
+
+
+def test_qwen_encoder_pools_the_last_token_of_the_default_prompt() -> None:
+    processor = _QwenProcessor()
+    encoder = reg7.QwenEmbeddingEncoder(
+        model=_QwenModel(),
+        processor=processor,
+        device=torch.device("cpu"),
+        context_length=64,
+        text_batch=2,
+    )
+    texts = ["two Dogs", "three black cats here", "four"]
+
+    text_x = encoder.embed_texts(texts)
+
+    prompt = "Represent the user's input."
+    words = len(prompt.split()) + 1
+    assert text_x[:, 0].tolist() == [words + 1.0, words + 3.0, words + 0.0]
+    assert processor.text == [f"{prompt} four <assistant>"]
+    assert processor.images is None
+    assert encoder.token_counts(texts).tolist() == [
+        words + 2,
+        words + 4,
+        words + 1,
+    ]
+
+
+def test_qwen_encoder_sends_each_image_as_its_own_rgb_turn() -> None:
+    processor = _QwenProcessor()
+    encoder = reg7.QwenEmbeddingEncoder(
+        model=_QwenModel(),
+        processor=processor,
+        device=torch.device("cpu"),
+        context_length=64,
+        image_batch=2,
+    )
+
+    image_x = encoder.embed_images(Image.new("L", (8, 8 + i)) for i in range(3))
+
+    assert image_x.shape == (3, 2)
+    assert image_x.dtype == np.float32
+    assert [image.mode for image in processor.images] == ["RGB"]
+    assert processor.images[0].size == (8, 10)
+    assert "<image>" in processor.text[0]
+
+
+def test_stage7c_candidate_leaves_the_stage7a_audit_set_unchanged() -> None:
+    (entry,) = reg7.STAGE7C_CANDIDATES
+
+    assert entry.loader == reg7.QWEN3_VL_EMBEDDING
+    assert entry not in reg7.CANDIDATES
+    assert reg7.BY_NAME[entry.name] is entry

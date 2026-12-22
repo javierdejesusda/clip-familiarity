@@ -6,6 +6,10 @@ Phase 5A / Stage 6A 29-model audit:
   - UC Berkeley TULIP (`TULIP-G-16-384`, `TULIP-so400m-14-384`, SL2)
   - NVIDIA C-RADIOv4-H with `siglip2-g` text adaptor (`nvidia/C-RADIOv4-H`)
   - Apple MobileCLIP2-S4 (`timm/MobileCLIP2-S4-OpenCLIP`)
+
+Stage 7C adds one embedding model built on a vision-language model, Qwen
+`Qwen3-VL-Embedding-2B`, in its own tuple, so the six Stage 7A records and
+their summary stay as they are.
 """
 
 from collections.abc import Iterable
@@ -38,8 +42,15 @@ HF_TIPSV2 = "hf_tipsv2"
 TULIP_OPEN_CLIP = "tulip_open_clip"
 NVIDIA_RADIO = "nvidia_radio"
 OPEN_CLIP = "open_clip"
-LOADERS = (HF_TIPSV2, TULIP_OPEN_CLIP, NVIDIA_RADIO, OPEN_CLIP)
-"""Supported Phase 7A loader backends."""
+QWEN3_VL_EMBEDDING = "qwen3_vl_embedding"
+LOADERS = (
+    HF_TIPSV2,
+    TULIP_OPEN_CLIP,
+    NVIDIA_RADIO,
+    OPEN_CLIP,
+    QWEN3_VL_EMBEDDING,
+)
+"""Supported Phase 7 loader backends."""
 
 _TIPSV2_PAPER = "https://arxiv.org/abs/2604.12012"
 _TULIP_PAPER = "https://arxiv.org/abs/2503.15485"
@@ -49,6 +60,10 @@ _TULIP_TOKENIZER_REPO = "ZinengTang/tulip-tokenizer"
 _TULIP_TOKENIZER_REVISION = "a1336160d896feb141fd2d658367fa2a743ec59f"
 _RADIO_HUB_REPO = "NVlabs/RADIO:4ffaf15d0ff48197c194e306772bdb5fb92db230"
 _TEXT_BATCH = 256
+QWEN_INSTRUCTION = "Represent the user's input."
+"""Default instruction of the model card, used for images and captions."""
+QWEN_IMAGE_BATCH = 16
+"""Images per pass; one image can take 1,280 tokens."""
 _LOG = logging.getLogger(__name__)
 
 TULIP_PREPROCESS_KWARGS: MappingProxyType[str, Any] = MappingProxyType(
@@ -82,7 +97,8 @@ class Phase7Candidate:
         corpus: Pretraining corpus or teacher summary.
         license_id: License identifier covering the weights.
         context_length: Maximum text token context length.
-        image_size: Square input image side in pixels.
+        image_size: Square input image side in pixels; for a loader that keeps
+            the native size, the side of the largest area.
         lowercase: Whether prompts are lowercased before tokenizing.
         imagenet_top1: Published ImageNet-1k zero-shot top-1, or None.
         imagenet_source: Source URL of `imagenet_top1`, or None.
@@ -228,8 +244,25 @@ CANDIDATES: tuple[Phase7Candidate, ...] = (
 )
 """Six unbenchmarked 2025-2026 single-embedding dual encoders for Stage 7A."""
 
+STAGE7C_CANDIDATES: tuple[Phase7Candidate, ...] = (
+    Phase7Candidate(
+        name="qwen3-vl-embedding-2b",
+        protocol_id="Qwen/Qwen3-VL-Embedding-2B",
+        repo_id="Qwen/Qwen3-VL-Embedding-2B",
+        revision="9f2f7e710d6d81056aa5c0a4f04764fec6bb7bda",
+        loader=QWEN3_VL_EMBEDDING,
+        corpus="Qwen3-VL-2B + multimodal retrieval pairs",
+        license_id="apache-2.0",
+        context_length=8192,
+        image_size=1144,
+        lowercase=False,
+        notes="Qwen3-VL-Embedding-2B (Jan 2026), one tower for both inputs.",
+    ),
+)
+"""The embedding model scored in Stage 7C."""
+
 BY_NAME: MappingProxyType[str, Phase7Candidate] = MappingProxyType(
-    {entry.name: entry for entry in CANDIDATES}
+    {entry.name: entry for entry in (*CANDIDATES, *STAGE7C_CANDIDATES)}
 )
 
 
@@ -609,6 +642,159 @@ class RadioSiglip2Encoder:
         return 100.0
 
 
+class QwenEmbeddingEncoder:
+    """Wraps `Qwen3-VL-Embedding` as a `phase4_pipeline.Encoder`.
+
+    Follows the model card's defaults: every input is one user turn under the
+    default instruction with the generation prompt, images keep their native
+    size within the limits of the pinned processor, and the embedding is the
+    last hidden state of the last token.
+    """
+
+    def __init__(
+        self,
+        *,
+        model: nn.Module,
+        processor: Any,
+        device: torch.device,
+        context_length: int,
+        image_batch: int = QWEN_IMAGE_BATCH,
+        text_batch: int = _TEXT_BATCH,
+    ) -> None:
+        """Initializes the wrapper.
+
+        Args:
+            model: The headless Qwen3-VL model.
+            processor: Its processor, which must pad on the right.
+            device: Device of the model.
+            context_length: Longest input in tokens.
+            image_batch: Images per pass.
+            text_batch: Texts per pass.
+        """
+        self._model = model
+        self._processor = processor
+        self._device = device
+        self._context_length = context_length
+        self._image_batch = image_batch
+        self._text_batch = text_batch
+
+    def _prompts(self, contents: Sequence[dict[str, Any]]) -> list[str]:
+        prompts: list[str] = self._processor.apply_chat_template(
+            [
+                [
+                    {
+                        "role": "system",
+                        "content": [{"type": "text", "text": QWEN_INSTRUCTION}],
+                    },
+                    {"role": "user", "content": [content]},
+                ]
+                for content in contents
+            ],
+            add_generation_prompt=True,
+            tokenize=False,
+        )
+        return prompts
+
+    def _embed(
+        self,
+        contents: Sequence[dict[str, Any]],
+        images: list[Image.Image] | None,
+    ) -> npt.NDArray[np.float32]:
+        inputs = self._processor(
+            text=self._prompts(contents),
+            images=images,
+            padding=True,
+            truncation=True,
+            max_length=self._context_length,
+            return_tensors="pt",
+        ).to(self._device)
+        with torch.no_grad():
+            hidden = self._model(**inputs, use_cache=False).last_hidden_state
+        last = inputs["attention_mask"].sum(dim=1) - 1
+        rows = torch.arange(len(contents), device=hidden.device)
+        pooled: npt.NDArray[np.float32] = (
+            hidden[rows, last].float().cpu().numpy()
+        )
+        return pooled
+
+    def embed_images(self, images: Iterable[Image.Image]) -> npt.NDArray[Any]:
+        """Embeds RGB images, each as one user turn without text."""
+        return np.concatenate(
+            [
+                self._embed(
+                    [{"type": "image"}] * len(batch),
+                    [image.convert("RGB") for image in batch],
+                )
+                for batch in itertools.batched(images, self._image_batch)
+            ]
+        )
+
+    def embed_texts(self, texts: Sequence[str]) -> npt.NDArray[Any]:
+        """Embeds texts verbatim, each as one user turn."""
+        return np.concatenate(
+            [
+                self._embed(
+                    [{"type": "text", "text": text} for text in batch], None
+                )
+                for batch in itertools.batched(texts, self._text_batch)
+            ]
+        )
+
+    def token_counts(self, texts: Sequence[str]) -> npt.NDArray[np.int64]:
+        """Counts the tokens of each text with its prompt, untruncated."""
+        prompts = self._prompts([{"type": "text", "text": t} for t in texts])
+        ids = self._processor.tokenizer(prompts)["input_ids"]
+        return np.array([len(row) for row in ids], dtype=np.int64)
+
+    def logit_scale(self) -> float:
+        """Returns 100, as for C-RADIOv4: the release states no scale."""
+        return 100.0
+
+
+def _load_qwen_embedding(
+    entry: Phase7Candidate, device: torch.device, batch_size: int
+) -> phase5_run.LoadedEncoder:
+    """Loads a pinned `Qwen3-VL-Embedding` checkpoint in its released dtype."""
+    from transformers import AutoModel
+    from transformers import AutoProcessor
+
+    model, info = AutoModel.from_pretrained(
+        entry.repo_id,
+        revision=entry.revision,
+        dtype=torch.bfloat16,
+        output_loading_info=True,
+    )
+    if info["missing_keys"] or info["mismatched_keys"]:
+        raise ValueError(f"{entry.name} does not match its checkpoint: {info}")
+    load_processor: Any = AutoProcessor.from_pretrained
+    processor = load_processor(
+        entry.repo_id, revision=entry.revision, padding_side="right"
+    )
+    model.eval().to(device)
+    towers = QwenEmbeddingEncoder(
+        model=model,
+        processor=processor,
+        device=device,
+        context_length=entry.context_length,
+        image_batch=min(batch_size, QWEN_IMAGE_BATCH),
+    )
+    vision, text = (
+        sum(p.numel() for p in part.parameters())
+        for part in (model.visual, model.language_model)
+    )
+    return phase5_run.LoadedEncoder(
+        towers=towers,
+        checkpoint_pin=f"{entry.repo_id}@{entry.revision}",
+        preprocess=(
+            "qwen3-vl-embedding:native-size:instruction=default:"
+            f"transformers={importlib.metadata.version('transformers')}"
+        ),
+        token_counts=towers.token_counts,
+        params=(vision, text, vision + text),
+        handle=None,
+    )
+
+
 def _count_params(model: nn.Module) -> tuple[int, int, int]:
     total = sum(p.numel() for p in model.parameters())
     vision = 0
@@ -695,10 +881,10 @@ def load_candidate(
     batch_size: int = 32,
     tulip_cache_dir: pathlib.Path = pathlib.Path("cache/phase7/tulip"),
 ) -> phase5_run.LoadedEncoder:
-    """Loads any Phase 7A 2025-2026 candidate as a `LoadedEncoder`.
+    """Loads any Phase 7 candidate as a `LoadedEncoder`.
 
     Args:
-        entry: Pinned candidate from `CANDIDATES`.
+        entry: Pinned candidate from `BY_NAME`.
         device: Torch device string.
         batch_size: Image batch size.
         tulip_cache_dir: Local cache directory for Wasabi TULIP checkpoints.
@@ -715,6 +901,8 @@ def load_candidate(
         )
 
     torch_device = torch.device(device)
+    if entry.loader == QWEN3_VL_EMBEDDING:
+        return _load_qwen_embedding(entry, torch_device, batch_size)
     tf_ver = importlib.metadata.version("transformers")
 
     if entry.loader == HF_TIPSV2:

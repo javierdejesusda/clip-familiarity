@@ -19,9 +19,9 @@ stages:
     `cache/phase6/dhash-t4.json` and `reference_inventory.json`
     (never reads `t4-manifest.json`; `JD-S14`).
   - `diag-params`: Exact component-level parameter accounting (`JD-C06`).
-  - `train-arm`: Trains one pre-registered Stage 7B arm (`--arm <name>`).
-  - `eval-arm`: Evaluates a trained Stage 7B arm with physically merged weights
-    on T1, T2, T3, T3-5cat, sealed T4, Flickr30k 1k, and ImageNet-1k (`JD-C01`).
+  - `train-arm`: Trains one Stage 7B or 7C arm (`--arm <name>`).
+  - `eval-arm`: Evaluates a trained arm with physically merged weights on T1,
+    T2, T3, T3-5cat, sealed T4, Flickr30k 1k, and ImageNet-1k (`JD-C01`).
 """
 
 import argparse
@@ -38,6 +38,7 @@ import math
 import pathlib
 import shutil
 from typing import Any
+from typing import Protocol
 from typing import cast
 
 import numpy as np
@@ -54,6 +55,7 @@ from clipfam import phase5_data
 from clipfam import phase5_guards as guards
 from clipfam import phase5_parity as parity
 from clipfam import phase5_registry as p5_reg
+from clipfam import phase5_replay
 from clipfam import phase5_run
 from clipfam import phase5_s2
 from clipfam import phase5_step_b_run as p5_b
@@ -497,7 +499,11 @@ def run_audit_2026(
     batch_size: int = 32,
     run_full_in50k: bool = False,
 ) -> dict[str, Any]:
-    """Evaluates the 6 unbenchmarked 2025-2026 encoders on T1-T4 + guards."""
+    """Evaluates the 6 unbenchmarked 2025-2026 encoders on T1-T4 + guards.
+
+    `candidates` may also name the Stage 7C model. Its record holds no
+    per-item output on the sealed set T4, and the summary leaves it out.
+    """
     t4_manifest = t4.load_t4_manifest(p6_audit_dir / audit6.T4_MANIFEST_FILE)
     cb_shard = phase5_data.DEFAULT_SOURCES.fetch(phase5_data.COUNTBENCH_FILE)
     cb_data = phase5_run.countbench_rows((cb_shard,))
@@ -628,7 +634,9 @@ def run_audit_2026(
             "flickr_1k": flickr_rec,
             "imagenet_50k": in50k_rec,
             "t2": t2_rec,
-            "t4": t4_rec,
+            "t4": (
+                t4_rec if entry in reg7.CANDIDATES else _aggregates_only(t4_rec)
+            ),
             "t1": t1_rec,
             "t3": t3_rec,
         }
@@ -1635,6 +1643,87 @@ def run_diag_params(
     return out
 
 
+class ReplayPool(Protocol):
+    """The part of the replay pool that training reads."""
+
+    def __len__(self) -> int:
+        """Returns the number of replay pairs."""
+
+    def pairs(self, start: int, n: int) -> list[phase5_replay.Sample]:
+        """Returns `n` pairs from position `start`, wrapping at the end."""
+
+
+@dataclasses.dataclass(frozen=True, eq=False)
+class ReplayStream:
+    """The replay pairs of one arm with their frozen-teacher embeddings.
+
+    The standard-LoRA loss does not read the teacher, so its arms run without
+    the teacher cache and get zero rows of width 1.
+
+    Attributes:
+        arm: The arm, for its replay order.
+        pool: The replay pool.
+        teacher: Image and text teacher embeddings in pool order, or None.
+    """
+
+    arm: casp7.Phase7ArmSpec
+    pool: ReplayPool
+    teacher: tuple[torch.Tensor, torch.Tensor] | None
+
+    @classmethod
+    def open(
+        cls,
+        arm: casp7.Phase7ArmSpec,
+        pool: ReplayPool,
+        teacher_path: pathlib.Path,
+        *,
+        checkpoint_pin: str,
+    ) -> "ReplayStream":
+        """Opens the stream, with the teacher cache when the arm needs it.
+
+        Args:
+            arm: The arm.
+            pool: The replay pool.
+            teacher_path: The teacher cache of the arm's base.
+            checkpoint_pin: Identifier of the frozen base weights.
+
+        Returns:
+            The stream.
+
+        Raises:
+            IntegrityError: The arm needs the teacher cache and it is missing
+                or was built for other weights or pairs.
+        """
+        if arm.mode == casp7.MODE_STD_LORA:
+            return cls(arm, pool, None)
+        teacher = p6_train.load_teacher_replay_cache(
+            teacher_path,
+            pool.pairs(0, len(pool)),
+            checkpoint_pin=checkpoint_pin,
+        )
+        return cls(arm, pool, teacher)
+
+    def batch(
+        self, step: int
+    ) -> tuple[list[phase5_replay.Sample], torch.Tensor, torch.Tensor]:
+        """Returns the pairs of a step with their teacher rows.
+
+        Args:
+            step: 0-based training step.
+
+        Returns:
+            The samples and their image and text teacher embeddings.
+        """
+        n = self.arm.replay_batch
+        start = casp7.replay_start(self.arm, step, len(self.pool))
+        samples = self.pool.pairs(start, n)
+        if self.teacher is None:
+            return samples, torch.zeros(n, 1), torch.zeros(n, 1)
+        rows = [(start + i) % len(self.pool) for i in range(n)]
+        f0, g0 = self.teacher
+        return samples, f0[rows], g0[rows]
+
+
 def run_train_arm(
     arm_name: str,
     *,
@@ -1647,7 +1736,7 @@ def run_train_arm(
     device: str = "cuda",
     eval_batch_size: int = 64,
 ) -> dict[str, Any]:
-    """Trains one pre-registered Stage 7B arm using Phase 6B prepared data."""
+    """Trains one Stage 7B or 7C arm using Phase 6B prepared data."""
     arm = casp7.ARMS_BY_NAME[arm_name]
     out_dir = out_root / arm.run_name
     if (out_dir / "selected_inference.pt").is_file() and (
@@ -1677,17 +1766,15 @@ def run_train_arm(
         width=width, seed=arm.seed
     ).to(torch_device)
 
-    pool = p5_b.ReplayPool(data_dir / "replay")
-    all_replay = pool.pairs(0, len(pool))
     teacher_dir = cache_dir / "teacher" / arm.base_name
     base_dev_rec = _read_json(teacher_dir / "base_dev.json")
     base_d_ret = float(base_dev_rec["dev_suite"]["d_ret_r1"])
-    f0_all, g0_all = p6_train.load_teacher_replay_cache(
+    replay = ReplayStream.open(
+        arm,
+        p5_b.ReplayPool(data_dir / "replay"),
         teacher_dir / "replay_embeds.pt",
-        all_replay,
         checkpoint_pin=loaded.checkpoint_pin,
     )
-    del all_replay
 
     read_coco = phase5_run.coco_reader(phase5_data_dir)
     grounded_raw = _read_json(data_dir / "coco_grounded.json")["cells"]
@@ -1821,8 +1908,6 @@ def run_train_arm(
             precomputed_images=pre,
         )
 
-    n_replay = len(pool)
-
     def batch_for_step(step: int) -> casp.CaspBatch:
         slots = slot_schedule[step]
         step_rng = np.random.default_rng(arm.seed * 1_000_003 + step)
@@ -1831,9 +1916,7 @@ def run_train_arm(
             for sl in slots
             if sl.source == "natural"
         }
-        r_start = (step * arm.replay_batch) % n_replay
-        r_indices = [(r_start + i) % n_replay for i in range(arm.replay_batch)]
-        r_samples = pool.pairs(r_start, arm.replay_batch)
+        r_samples, r_f0, r_g0 = replay.batch(step)
         return p6_train.build_casp_batch(
             slots=slots,
             grounded_by_key=grounded_by_key,
@@ -1841,8 +1924,8 @@ def run_train_arm(
             crops_by_category=crops_by_cat,
             read_coco=read_coco,
             replay_samples=r_samples,
-            teacher_f0=f0_all[r_indices],
-            teacher_g0=g0_all[r_indices],
+            teacher_f0=r_f0,
+            teacher_g0=r_g0,
             preprocess=handle_model.preprocess,
             tokenize=locked_tok,
             grid=grid,
@@ -1868,6 +1951,29 @@ def run_train_arm(
     return result
 
 
+def _aggregates_only(record: Mapping[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in record.items() if k != "predictions"}
+
+
+def recorded_scores(
+    arm: casp7.Phase7ArmSpec, scores: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Returns the scores an arm's record keeps.
+
+    Args:
+        arm: The arm. Stage 7C records hold no per-item output on the sealed
+            set T4; Stage 7B records keep theirs, as published.
+        scores: The scores of `_score_endpoints_fast`.
+
+    Returns:
+        A copy of the scores, without the T4 predictions for Stage 7C.
+    """
+    kept = dict(scores)
+    if arm in casp7.STAGE7C_ARMS:
+        kept["t4"] = _aggregates_only(scores["t4"])
+    return kept
+
+
 def run_eval_arm(
     arm_name: str,
     *,
@@ -1884,11 +1990,11 @@ def run_eval_arm(
     batch_size: int = 64,
     full_in50k: bool | None = None,
 ) -> dict[str, Any]:
-    """Evaluates one trained Stage 7B arm with physically merged weights.
+    """Evaluates one trained arm with physically merged weights.
 
     Args:
-        arm_name: Pre-registered Stage 7B arm identifier.
-        out_root: Root directory storing Stage 7B arm checkpoints and JSONs.
+        arm_name: Name of a Stage 7B or 7C arm.
+        out_root: Root directory storing the arm checkpoints and JSONs.
         p6_audit_dir: Stage 6A audit directory for T4 manifest and base refs.
         p7_audit_dir: Phase 7A audit directory for SO400M 50k baseline.
         p5_step_a_dir: Phase 5 Step A directory for canonical T2 anchors.
@@ -1971,7 +2077,7 @@ def run_eval_arm(
     record = {
         "arm": arm.as_dict(),
         "meta": meta,
-        "scores": scores,
+        "scores": recorded_scores(arm, scores),
         "retention_guards": retention_guards,
     }
     _write_json(eval_path, record)
