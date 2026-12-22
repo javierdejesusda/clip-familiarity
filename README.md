@@ -131,9 +131,10 @@ What the numbers support:
   training seeds get 435 and 444 on T2 and 150 and 157 on T4, and both keep
   both guards. On a second backbone, `siglip2-so400m-384`, CASP gets 412 of
   491 on T2 against 377 (p 1.0e-4) and 169 of 450 on T4 against 108 (p
-  5.7e-8). Both guards hold there too, with larger drops: ImageNet-1k top-1
-  is 83.83 against 84.20, and Flickr30k R@1 is 82.96 against 83.74. That is
-  one seed. Six ablations each remove one component or, for the standard
+  5.7e-8). The base scores come from its Phase 6 re-run; phase 5 step A
+  recorded 378 on T2 for the same encoder. Both guards hold there too, with
+  larger drops: ImageNet-1k top-1 is 83.83 against 84.20, and Flickr30k R@1
+  is 82.96 against 83.74. That is one seed. Six ablations each remove one component or, for the standard
   LoRA arm, several. None differs from `casp-r1` on T2 (p 0.080 or higher),
   so no single component is shown to be necessary. On T4 only the arm
   without distillation differs, and it scores higher (168, p 0.026,
