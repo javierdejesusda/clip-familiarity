@@ -619,15 +619,26 @@ def f7_sota_frontier(results: Results) -> Figure:
                 continue
             short = "so400m" if "so400m" in base_name else arm_name
             pareto_points.append(
-                (
-                    in50k_drop,
-                    t2_pct,
-                    f"CASP {short}",
-                    CASP,
-                    "D",
-                    (-8, -3),
-                    "right",
-                )
+                (in50k_drop, t2_pct, "", CASP, "D", (0, 0), "left")
+            )
+            # The gap left of the cap line is too narrow for this label, so it
+            # sits past the line with a leader back to its marker.
+            label_x, label_y = in1k_cap + 0.2, t2_pct + 1.2
+            ax.plot(
+                [in50k_drop, label_x - 0.06],
+                [t2_pct, label_y + 0.5],
+                color=CASP,
+                linewidth=0.6,
+                zorder=3,
+            )
+            ax.text(
+                label_x,
+                label_y,
+                f"CASP {short}",
+                fontsize=6.6,
+                color=CASP,
+                ha="left",
+                va="bottom",
             )
     for drop, acc, label, color, marker, offset, ha in pareto_points:
         size = 110 if marker == "*" else (50 if marker in {"P", "D"} else 40)
