@@ -6,7 +6,11 @@ import numpy as np
 import numpy.typing as npt
 import pytest
 
+from clipfam import captions
+from clipfam import phase5_sampler
+from clipfam import phase6_data
 from clipfam.analysis import phase4_stats as ps
+from clipfam.analysis import phase5_metrics as pm
 from clipfam.analysis import phase7c_controls as ctl
 from clipfam.analysis import phase7c_decision as rules
 
@@ -71,7 +75,9 @@ def test_item_cosines_pick_each_items_image_and_captions() -> None:
     for item, (image, word) in enumerate([(1, "a"), (0, "b"), (0, "a")]):
         for column, n in enumerate(range(2, 11)):
             text = swap.texts.index(f"{n} {word}")
-            assert cosines[item, column] == image_x[image] @ text_x[text]
+            assert cosines[item, column] == pytest.approx(
+                image_x[image] @ text_x[text]
+            )
 
 
 def test_correct_count_reads_columns_as_counts_two_to_ten() -> None:
@@ -218,3 +224,48 @@ def test_paired_gain_of_a_model_over_itself_is_exactly_zero() -> None:
     assert rules.decide_templates({"t": (gain["low"], gain["high"])})[
         "verdict"
     ] == ("template_dependent")
+
+
+def _wording(template: str) -> str:
+    return template.replace("{noun}", "{plural}").strip(" .").lower()
+
+
+def test_unseen_templates_are_in_no_training_or_readout_wording() -> None:
+    seen = {
+        _wording(template)
+        for template in (
+            *phase6_data.NATURAL_TEMPLATES,
+            *phase5_sampler.TEMPLATES,
+            *captions.COUNT_TEMPLATES,
+            pm.READOUT_TEMPLATE,
+        )
+    }
+
+    unseen = {_wording(t) for t in ctl.UNSEEN_TEMPLATES.values()}
+
+    assert len(unseen) == 5
+    assert not unseen & seen
+    assert next(iter(ctl.UNSEEN_TEMPLATES)) == ctl.PRIMARY_TEMPLATE
+
+
+def test_template_grids_spell_numbers_except_in_the_digit_wording() -> None:
+    grids = ctl.template_grids(["dogs", "red cars"])
+
+    assert set(grids) == {ctl.READOUT, *ctl.UNSEEN_TEMPLATES, ctl.DIGITS}
+    assert grids[ctl.READOUT][0] == pm.readout_captions("dogs")
+    assert grids[ctl.DIGITS][1][8] == "a photo of 10 red cars."
+    assert grids[ctl.PRIMARY_TEMPLATE][1][0] == "the photo shows two red cars."
+    for rows in grids.values():
+        assert [len(set(row)) for row in rows] == [9, 9]
+
+
+def test_log2_expectation_equals_the_registered_readout() -> None:
+    rng = np.random.default_rng(1)
+    image_x = rng.normal(size=(6, 8))
+    text_x = rng.normal(size=(6, 9, 8))
+    image_x /= np.linalg.norm(image_x, axis=-1, keepdims=True)
+    text_x /= np.linalg.norm(text_x, axis=-1, keepdims=True)
+
+    scores = ctl.log2_expectation(np.einsum("id,ikd->ik", image_x, text_x), 40)
+
+    np.testing.assert_allclose(scores, pm.readout_s(image_x, text_x, 40))

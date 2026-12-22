@@ -10,6 +10,7 @@ may see the sealed set T4.
 from collections.abc import Mapping
 from collections.abc import Sequence
 import dataclasses
+from types import MappingProxyType
 from typing import Any
 
 import numpy as np
@@ -17,10 +18,28 @@ import numpy.typing as npt
 from scipy import optimize
 from scipy import special
 
+from clipfam import captions
 from clipfam.analysis import phase4_stats as ps
+from clipfam.analysis import phase5_metrics as pm
 from clipfam.analysis import phase7c_decision as rules
 
 COUNTS = np.arange(2, 11)
+UNSEEN_TEMPLATES: Mapping[str, str] = MappingProxyType(
+    {
+        "shows": "the photo shows {n} {plural}.",
+        "image_of": "this is an image of {n} {plural}.",
+        "i_count": "i count {n} {plural} here.",
+        "number_is": "the number of {plural} in the image is {n}.",
+        "exactly": "exactly {n} {plural}, no more and no less.",
+    }
+)
+"""Caption wordings that no training batch uses."""
+PRIMARY_TEMPLATE = "shows"
+"""The wording of the primary PixMo-Count result, fixed before any run."""
+READOUT = "readout"
+"""The registered readout wording, which is also a training wording."""
+DIGITS = "digits"
+"""The readout wording with digits; training captions spell the number."""
 SHUFFLES = 1_000
 SHUFFLE_SEED = (7, 3)
 _GRADIENT_TOLERANCE = 1e-6
@@ -45,6 +64,35 @@ class SwapSet:
     index: IntArray
     truth: IntArray
     image_row: IntArray
+
+
+def template_grids(phrases: Sequence[str]) -> dict[str, list[tuple[str, ...]]]:
+    """Builds the nine captions of each noun phrase under every wording.
+
+    Args:
+        phrases: Plural noun phrase of each item.
+
+    Returns:
+        For `READOUT`, each unseen template and `DIGITS`: one row of nine
+        captions per item, for the counts 2 to 10 in order.
+    """
+    wordings = {
+        READOUT: (pm.READOUT_TEMPLATE, "word"),
+        **{name: (text, "word") for name, text in UNSEEN_TEMPLATES.items()},
+        DIGITS: (pm.READOUT_TEMPLATE, "digit"),
+    }
+    return {
+        name: [
+            tuple(
+                template.format(
+                    n=captions.numeral(int(n), style), plural=phrase
+                )
+                for n in COUNTS
+            )
+            for phrase in phrases
+        ]
+        for name, (template, style) in wordings.items()
+    }
 
 
 def swap_set(
@@ -100,6 +148,21 @@ def item_cosines(swap: SwapSet, similarity: npt.ArrayLike) -> FloatArray:
     table = np.asarray(similarity, dtype=np.float64)
     picked: FloatArray = table[swap.image_row[:, None], swap.index]
     return picked
+
+
+def log2_expectation(cosines: npt.ArrayLike, logit_scale: float) -> FloatArray:
+    """Returns readout s, the expected log2 N, from cosines.
+
+    Args:
+        cosines: Cosine of each item to its nine captions.
+        logit_scale: The model's exponentiated logit scale.
+
+    Returns:
+        One score per item, as `phase5_metrics.readout_s` gives.
+    """
+    logits = float(logit_scale) * np.asarray(cosines, dtype=np.float64)
+    scores: FloatArray = special.softmax(logits, axis=1) @ np.log2(COUNTS)
+    return scores
 
 
 def predictions(scores: npt.ArrayLike) -> IntArray:
