@@ -22,7 +22,7 @@ approximate number axis: does a direction built only from captions such as
 | Phase 4 | Does the frozen caption direction order counts of two or more on two fresh, count-balanced benchmarks across the same 18 checkpoints, and where does "one" fall? | kill (transfer `not_replicated`, one versus many `partial`) | `results/phase4/` |
 | Phase 5 step A | Across 26 public dual encoders, does any reach the published CountBench figure, which base should step B adapt, and does a frozen token readout beat the linear ones by enough to justify the token arms? | kill rule not fired; base `siglip2-b16-webli`; S2 not passed | `results/phase5-step-a/`, `results/phase5-s2/` |
 | Phase 5 step B | Does LoRA training of the base on counting cells, vision only (B4a) or vision and text (B4b), beat the frozen base on CountBench and rank counts better while keeping ImageNet-1k and Flickr30k performance? | Tier C (no arm passes: H1 and both guards fail for both arms) | `results/phase5-step-b/` |
-| Phase 6 | Does any newer frozen dual encoder pass the CountBench dominance bound, and does counting-aware fine-tuning of the best one (CASP) improve counting on CountBench, two balanced benchmarks and a sealed test set while keeping ImageNet-1k and Flickr30k performance? | no frozen encoder passes the bound; CASP passes 9 of 9 criteria | `results/phase6-audit/`, `results/phase6-casp/` |
+| Phase 6 | Does any newer frozen dual encoder pass the registered CountBench bound (411 of 491, set from the CLIP ViT-B/32 model of Paiss et al.), and does counting-aware fine-tuning of the best one (CASP) improve counting on CountBench, two balanced benchmarks and a sealed test set while keeping ImageNet-1k and Flickr30k performance? | no frozen encoder passes the bound; CASP passes 9 of 9 criteria | `results/phase6-audit/`, `results/phase6-casp/` |
 | Phase 7 | Do six more 2025 and 2026 frozen encoders change the picture, which CASP components matter, and does the result repeat with new training seeds and on a second backbone? | no audited encoder beats CASP; no single component shown necessary; seeds 1 and 2 and the second backbone repeat the gain | `results/phase7-audit/`, `results/phase7-casp/`, `results/phase7-diagnostics/` |
 
 What the numbers support:
@@ -126,6 +126,10 @@ What the numbers support:
   `pixmo-points` (T3). Both guards hold: ImageNet-1k top-1 is 84.98 against
   84.98, and Flickr30k R@1 is 83.98 against 84.08. Sealed accuracy is still
   only 33.8%, against 11.1% for chance.
+  The 394 and 411 bars come from the CLIP ViT-B/32 model of Paiss et al.
+  (410 of 540). Their ViT-L/14 model is a harder reference: about 83.3%,
+  rebuilt from its published confusion matrix. CASP scores 89.2% and the
+  frozen base 82.9%.
 - **Phase 7.** None of six more frozen encoders beats the frozen base on T2
   (the best, `tulip-g16-384`, ties it at 407) or CASP on T2 or T4. Two new
   training seeds get 435 and 444 on T2 and 150 and 157 on T4, and both keep

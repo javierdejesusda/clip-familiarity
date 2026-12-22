@@ -376,3 +376,273 @@ def test_train_phase7_loop_resume_preserves_train_log_rng_and_checks_config(
     # Resuming after final step must still retain the full training log tail.
     s2_again = _run(arm_step2)
     assert [row["step"] for row in s2_again["train_log_tail"]] == [1, 2]
+
+
+def _arm(name: str) -> casp7.Phase7ArmSpec:
+    return casp7.ARMS_BY_NAME[name]
+
+
+def test_stage7c_arms_copy_the_std_lora_recipe_and_change_only_the_design() -> (
+    None
+):
+    names = [arm.run_name for arm in casp7.STAGE7C_ARMS]
+
+    assert names == [
+        "p7c-std-lora-seed1",
+        "p7c-std-lora-seed2",
+        "p7c-std-lora-seed3",
+        "p7c-single-neg-seed1",
+        "p7c-single-neg-seed2",
+        "p7c-single-neg-seed3",
+    ]
+    assert len(casp7.STAGE7B_ARMS) == 9
+    assert len(casp7.ARMS_BY_NAME) == 15
+    reference = _arm("p7-abl-std-lora").as_dict()
+    allowed = {
+        "run_name",
+        "seed",
+        "seeded_replay",
+        "count_loss",
+        "full_imagenet_50k",
+    }
+    for arm in casp7.STAGE7C_ARMS:
+        changed = {
+            key
+            for key, value in arm.as_dict().items()
+            if value != reference[key]
+        }
+        assert changed <= allowed, arm.run_name
+        assert arm.seeded_replay
+        assert arm.seed == int(arm.run_name[-1])
+        single = arm.run_name.startswith("p7c-single-neg")
+        assert arm.count_loss == (
+            casp7.LOSS_SINGLE_NEGATIVE if single else casp7.LOSS_NINE_WAY
+        )
+    with_50k = [a.run_name for a in casp7.STAGE7C_ARMS if a.full_imagenet_50k]
+    assert with_50k == ["p7c-std-lora-seed1"]
+
+
+def test_stage7b_arms_keep_the_nine_way_loss_and_unseeded_replay() -> None:
+    for arm in casp7.STAGE7B_ARMS:
+        assert arm.count_loss == casp7.LOSS_NINE_WAY
+        assert not arm.seeded_replay
+
+
+def test_replay_start_ignores_the_seed_unless_the_arm_asks_for_it() -> None:
+    n = 200_000
+
+    old = _arm("p7-casp-gopt-seed2")
+    assert casp7.replay_start(old, 3, n) == 3 * 128
+    new = _arm("p7c-std-lora-seed2")
+    assert casp7.replay_start(new, 0, n) == 2 * 400 * 128
+    assert casp7.replay_start(new, 3, n) == 2 * 400 * 128 + 3 * 128
+    assert casp7.replay_start(new, 3, 1000) == (2 * 400 * 128 + 384) % 1000
+
+
+def test_replay_windows_of_the_three_seeds_do_not_overlap() -> None:
+    n = 200_000
+    windows = []
+    for seed in (1, 2, 3):
+        arm = _arm(f"p7c-std-lora-seed{seed}")
+        windows.append(
+            {
+                (casp7.replay_start(arm, step, n) + i) % n
+                for step in range(arm.steps)
+                for i in range(arm.replay_batch)
+            }
+        )
+
+    assert [len(w) for w in windows] == [400 * 128] * 3
+    assert not windows[0] & windows[1]
+    assert not windows[0] & windows[2]
+    assert not windows[1] & windows[2]
+
+
+def test_single_negatives_are_wrong_uniform_and_keyed_by_seed_and_step() -> (
+    None
+):
+    target = torch.arange(9).repeat(400)
+
+    first = casp7.single_negatives(target, seed=1, step=7)
+
+    assert torch.equal(first, casp7.single_negatives(target, seed=1, step=7))
+    assert not torch.equal(
+        first, casp7.single_negatives(target, seed=1, step=8)
+    )
+    assert not torch.equal(
+        first, casp7.single_negatives(target, seed=2, step=7)
+    )
+    assert first.dtype == torch.long
+    assert not bool((first == target).any())
+    assert int(first.min()) == 0
+    assert int(first.max()) == 8
+    for true in range(9):
+        drawn = torch.bincount(first[target == true], minlength=9)
+        assert int(drawn[true]) == 0
+        others = drawn[torch.arange(9) != true]
+        # 400 draws over eight wrong numbers: 50 expected, sd 6.6.
+        assert int(others.min()) > 20
+        assert int(others.max()) < 80
+
+
+def test_count_cross_entropy_with_negatives_is_the_two_way_loss() -> None:
+    logits = torch.tensor(
+        [[2.0, 1.0, -1.0, 5.0], [0.5, 0.0, 3.0, 1.0]], requires_grad=True
+    )
+    target = torch.tensor([0, 2])
+
+    plain = casp7.count_cross_entropy(logits, target, None)
+    two_way = casp7.count_cross_entropy(logits, target, torch.tensor([1, 3]))
+    two_way.backward()
+
+    assert torch.allclose(
+        plain, torch.nn.functional.cross_entropy(logits, target)
+    )
+    expected = 0.5 * (
+        torch.log1p(torch.exp(torch.tensor(-1.0)))
+        + torch.log1p(torch.exp(torch.tensor(-2.0)))
+    )
+    assert torch.allclose(two_way, expected)
+    assert logits.grad is not None
+    assert torch.equal(
+        logits.grad != 0,
+        torch.tensor([[True, True, False, False], [False, False, True, True]]),
+    )
+
+
+def test_single_negative_gradient_cache_matches_full_backward() -> None:
+    torch.manual_seed(5)
+    base = _TinyDualEncoder(width=8)
+    models = [copy.deepcopy(base) for _ in range(3)]
+    for model in models:
+        casp.apply_casp_adapters(model, rank=2, alpha=4.0, seed=0)
+        casp7.set_attn_pool_trainable(model, False)
+    m_full, m_cache, m_nine = models
+    batch = _make_batch(width=8)
+    negatives = casp7.single_negatives(batch.count_target, seed=1, step=0)
+    settings = casp.CaspTrainSettings(
+        micro_count=2, micro_replay=3, device=torch.device("cpu")
+    )
+
+    full = casp7.std_lora_full_backward(m_full, batch, negatives=negatives)
+    cache = casp7.std_lora_gradient_cache_backward(
+        m_cache, batch, settings=settings, negatives=negatives
+    )
+    nine = casp7.std_lora_gradient_cache_backward(
+        m_nine, batch, settings=settings
+    )
+
+    assert torch.allclose(full.total, cache.total, atol=1e-5)
+    assert not torch.allclose(cache.count_ce, nine.count_ce, atol=1e-3)
+    assert torch.allclose(cache.distill, nine.distill, atol=1e-5)
+    compared = 0
+    for (n1, p1), (n2, p2) in zip(
+        m_full.named_parameters(), m_cache.named_parameters(), strict=True
+    ):
+        assert n1 == n2
+        if p1.requires_grad:
+            assert p1.grad is not None
+            assert p2.grad is not None
+            assert torch.allclose(p1.grad, p2.grad, atol=1e-5), n1
+            compared += 1
+    assert compared > 0
+
+
+def _train_tiny(
+    out_dir: pathlib.Path, arm: casp7.Phase7ArmSpec
+) -> dict[str, Any]:
+    torch.manual_seed(3)
+    model = _TinyDualEncoder(width=8)
+    handle = casp.apply_casp_adapters(model, rank=2, alpha=4.0, seed=arm.seed)
+
+    def eval_dev(_m: nn.Module) -> p6_train.DevSuiteMetrics:
+        return p6_train.DevSuiteMetrics(
+            d_nat_top1=0.45,
+            d_nat_correct=45,
+            d_nat_items=100,
+            d_nat_per_count={"2": 0.5},
+            d_b_top1=0.25,
+            d_b_rho=0.5,
+            d_b_items=100,
+            d_ret_r1=73.0,
+            d_ret_hits=73,
+            d_ret_items=100,
+        )
+
+    return casp7.train_phase7_loop(
+        model=model,
+        handle=handle,
+        density_head=casp7.make_seeded_density_head(width=8, seed=arm.seed),
+        batch_for_step=lambda _step: _make_batch(width=8),
+        eval_dev=eval_dev,
+        eval_dev_reuse_images=eval_dev,
+        arm=arm,
+        out_dir=out_dir,
+        base_d_ret=73.4,
+        device=torch.device("cpu"),
+    )
+
+
+def _tiny_arm(name: str) -> casp7.Phase7ArmSpec:
+    return dataclasses.replace(
+        _arm(name),
+        rank=2,
+        alpha=4.0,
+        steps=2,
+        eval_every=1,
+        save_every=1,
+        micro_count=2,
+        micro_replay=4,
+        warmup_steps=0,
+        alpha_vis_grid=(0.9,),
+        alpha_text_grid=(0.9, 1.0),
+    )
+
+
+def test_training_loop_feeds_the_single_negative_loss(
+    tmp_path: pathlib.Path,
+) -> None:
+    nine = _train_tiny(tmp_path / "nine", _tiny_arm("p7c-std-lora-seed1"))
+    single = _train_tiny(tmp_path / "one", _tiny_arm("p7c-single-neg-seed1"))
+
+    assert single["count_loss"] == casp7.LOSS_SINGLE_NEGATIVE
+    assert nine["count_loss"] == casp7.LOSS_NINE_WAY
+    # Two candidates start near log 2, nine near log 9.
+    assert (
+        single["train_log_tail"][0]["count_ce"]
+        < 0.75 * (nine["train_log_tail"][0]["count_ce"])
+    )
+
+
+def test_training_loop_keeps_a_loadable_adapter_for_every_saved_step(
+    tmp_path: pathlib.Path,
+) -> None:
+    out_dir = tmp_path / "arm"
+
+    _train_tiny(out_dir, _tiny_arm("p7c-std-lora-seed1"))
+
+    for step in (1, 2):
+        saved = torch.load(
+            out_dir / f"adapter-step-{step:05d}.pt",
+            map_location="cpu",
+            weights_only=True,
+        )
+        ckpt = torch.load(
+            out_dir / f"checkpoint-step-{step:05d}.pt",
+            map_location="cpu",
+            weights_only=False,
+        )
+        assert saved["checkpoint_step"] == step
+        assert saved["alpha_vis"] == 1.0
+        assert saved["alpha_text"] == 1.0
+        assert saved["run_name"] == "p7c-std-lora-seed1"
+        assert set(saved) == set(
+            torch.load(
+                out_dir / "selected_inference.pt",
+                map_location="cpu",
+                weights_only=True,
+            )
+        )
+        for key, value in ckpt["casp_state"]["lora"].items():
+            assert torch.equal(saved["lora"][key], value)
+    assert not list(out_dir.glob("*.partial"))

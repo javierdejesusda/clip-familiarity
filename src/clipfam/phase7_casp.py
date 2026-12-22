@@ -1,4 +1,4 @@
-"""Phase 7B CASP ablation registry, seeded head, std-LoRA, and training loop.
+"""Phase 7 arm registry, seeded head, std-LoRA, and training loop.
 
 Extends Phase 6B CASP without mutating any Phase 6 module or constant:
   - Pre-registers all 9 Stage 7B arms (6 controlled leave-one-out ablations on
@@ -13,6 +13,9 @@ Extends Phase 6B CASP without mutating any Phase 6 module or constant:
   - Implements exact gradient-cached standard LoRA (`std_lora`) with 9-way
     count cross-entropy and symmetric InfoNCE replay (no `attn_pool`
     unfreezing, no density head, no composites, no EMD, no distillation).
+  - Registers the six Stage 7C arms: the standard-LoRA recipe with seeds 1 to
+    3, and the same recipe with one wrong number per item in the count loss
+    (Paiss et al. style) in place of all eight.
 """
 
 from collections.abc import Callable
@@ -24,6 +27,7 @@ import time
 from types import MappingProxyType
 from typing import Any
 
+import numpy as np
 import torch
 from torch import nn
 from torch.nn import functional
@@ -38,6 +42,9 @@ _LOG = logging.getLogger(__name__)
 
 MODE_CASP = "casp"
 MODE_STD_LORA = "std_lora"
+LOSS_NINE_WAY = "nine_way"
+LOSS_SINGLE_NEGATIVE = "single_negative"
+_CANDIDATES = 9
 PHASE7_ALPHA_VIS_GRID: tuple[float, ...] = p6_train.DEFAULT_ALPHA_VIS_GRID
 PHASE7_ALPHA_TEXT_GRID: tuple[float, ...] = (0.0, 0.25, 0.5, 0.75, 0.9, 1.0)
 _DEFAULT_SOURCES: Mapping[str, float] = MappingProxyType(
@@ -50,7 +57,13 @@ _NO_COMP_SOURCES: Mapping[str, float] = MappingProxyType(
 
 @dataclasses.dataclass(frozen=True)
 class Phase7ArmSpec:
-    """Pre-registered configuration for one Stage 7B training arm."""
+    """Pre-registered configuration for one Stage 7B or 7C training arm.
+
+    `count_loss` selects the candidates of the count cross-entropy: all nine
+    captions, or the true one and a single wrong one. `seeded_replay` starts
+    the replay stream at a seed-dependent offset; Stage 7B arms read the same
+    replay order whatever their seed.
+    """
 
     run_name: str
     base_name: str
@@ -89,6 +102,8 @@ class Phase7ArmSpec:
     seed: int = 0
     grad_checkpointing: bool = True
     full_imagenet_50k: bool = False
+    count_loss: str = LOSS_NINE_WAY
+    seeded_replay: bool = False
 
     def as_dict(self) -> dict[str, Any]:
         """Returns a JSON-serializable config dict."""
@@ -181,9 +196,93 @@ STAGE7B_ARMS: tuple[Phase7ArmSpec, ...] = (
 )
 """All nine pre-registered Stage 7B runs."""
 
-ARMS_BY_NAME: MappingProxyType[str, Phase7ArmSpec] = MappingProxyType(
-    {arm.run_name: arm for arm in STAGE7B_ARMS}
+_STD_LORA = next(arm for arm in STAGE7B_ARMS if arm.mode == MODE_STD_LORA)
+STAGE7C_ARMS: tuple[Phase7ArmSpec, ...] = (
+    *(
+        dataclasses.replace(
+            _STD_LORA,
+            run_name=f"p7c-std-lora-seed{seed}",
+            seed=seed,
+            seeded_replay=True,
+            full_imagenet_50k=seed == 1,
+        )
+        for seed in (1, 2, 3)
+    ),
+    *(
+        dataclasses.replace(
+            _STD_LORA,
+            run_name=f"p7c-single-neg-seed{seed}",
+            seed=seed,
+            seeded_replay=True,
+            count_loss=LOSS_SINGLE_NEGATIVE,
+        )
+        for seed in (1, 2, 3)
+    ),
 )
+"""The six post hoc Stage 7C runs; no name repeats a Stage 7B one."""
+
+ARMS_BY_NAME: MappingProxyType[str, Phase7ArmSpec] = MappingProxyType(
+    {arm.run_name: arm for arm in (*STAGE7B_ARMS, *STAGE7C_ARMS)}
+)
+
+
+def replay_start(arm: Phase7ArmSpec, step: int, n_replay: int) -> int:
+    """Returns the first replay position of a training step.
+
+    Args:
+        arm: The arm; with `seeded_replay` its seed shifts the stream by one
+            full run, so seeds read disjoint pairs while the pool is larger.
+        step: 0-based training step.
+        n_replay: Number of replay pairs in the pool.
+
+    Returns:
+        A position in `range(n_replay)`.
+    """
+    offset = arm.seed * arm.steps * arm.replay_batch if arm.seeded_replay else 0
+    return (offset + step * arm.replay_batch) % n_replay
+
+
+def single_negatives(
+    target: torch.Tensor, *, seed: int, step: int
+) -> torch.Tensor:
+    """Draws one wrong candidate per count item, uniform over the other eight.
+
+    Args:
+        target: Index of the true candidate of each item, 0 to 8.
+        seed: Training seed.
+        step: 0-based training step; `(seed, step)` keys the draw, so a
+            resumed run repeats it.
+
+    Returns:
+        Index of the wrong candidate of each item, on the device of `target`.
+    """
+    rng = np.random.default_rng((seed, step))
+    draw = torch.from_numpy(
+        rng.integers(_CANDIDATES - 1, size=int(target.numel()), dtype=np.int64)
+    ).to(target.device)
+    return draw + (draw >= target).long()
+
+
+def count_cross_entropy(
+    logits: torch.Tensor,
+    target: torch.Tensor,
+    negatives: torch.Tensor | None,
+) -> torch.Tensor:
+    """Count cross-entropy over all candidates or over two of them.
+
+    Args:
+        logits: Score of each candidate caption, shape (items, candidates).
+        target: Index of the true candidate of each item.
+        negatives: Index of the one wrong candidate each item keeps, or None
+            to keep all of them.
+
+    Returns:
+        The mean loss.
+    """
+    if negatives is not None:
+        logits = logits.gather(1, torch.stack([target, negatives], dim=1))
+        target = torch.zeros_like(target)
+    return functional.cross_entropy(logits, target)
 
 
 def make_seeded_density_head(
@@ -214,13 +313,25 @@ def std_lora_full_backward(
     batch: casp.CaspBatch,
     *,
     lambda_rep: float = 1.0,
+    negatives: torch.Tensor | None = None,
 ) -> casp.CaspLossParts:
-    """Reference single-pass standard LoRA backward (9-way CE + InfoNCE)."""
+    """Reference single-pass standard LoRA backward (count CE + InfoNCE).
+
+    Args:
+        model: CASP-parametrized dual encoder.
+        batch: Full batch of count items and replay pairs.
+        lambda_rep: Weight of the replay loss.
+        negatives: The one wrong candidate per item (`single_negatives`), or
+            None for the 9-way loss.
+
+    Returns:
+        The detached loss parts.
+    """
     scale, _ = p5_train.frozen_logits(model)
     _, count_im = casp._vision_patches_and_embed(model, batch.count_images)
     count_tx = casp._encode_unique_texts(model, batch.count_tokens)
     logits = casp._count_logits(count_im, count_tx, scale)
-    l_ce = functional.cross_entropy(logits, batch.count_target)
+    l_ce = count_cross_entropy(logits, batch.count_target, negatives)
 
     handle: Any = model
     rep_im: torch.Tensor = handle.encode_image(batch.replay_images)
@@ -251,8 +362,21 @@ def std_lora_gradient_cache_backward(
     *,
     lambda_rep: float = 1.0,
     settings: casp.CaspTrainSettings,
+    negatives: torch.Tensor | None = None,
 ) -> casp.CaspLossParts:
-    """Exact full-batch gradient-cached backward for standard LoRA + InfoNCE."""
+    """Exact full-batch gradient-cached backward for standard LoRA + InfoNCE.
+
+    Args:
+        model: CASP-parametrized dual encoder.
+        batch: Full batch of count items and replay pairs.
+        lambda_rep: Weight of the replay loss.
+        settings: Micro-batch sizes and device.
+        negatives: The one wrong candidate per item (`single_negatives`), or
+            None for the 9-way loss.
+
+    Returns:
+        The detached loss parts, equal to `std_lora_full_backward`.
+    """
     dev = settings.device
     scale, _ = p5_train.frozen_logits(model)
     n_count = batch.count_images.shape[0]
@@ -294,7 +418,7 @@ def std_lora_gradient_cache_backward(
     logits = casp._count_logits(
         torch.cat(c_im_leaves), torch.cat(c_tx_leaves), scale
     )
-    l_ce = functional.cross_entropy(logits, batch.count_target)
+    l_ce = count_cross_entropy(logits, batch.count_target, negatives)
     l_rep = p5_train.contrastive_loss(
         torch.cat(r_im_leaves),
         torch.cat(r_tx_leaves),
@@ -436,6 +560,33 @@ def _compatible_arm_config(arm: Phase7ArmSpec) -> dict[str, Any]:
     return cfg
 
 
+def _save_inference(
+    path: pathlib.Path,
+    state: Mapping[str, Mapping[str, torch.Tensor]],
+    arm: Phase7ArmSpec,
+    *,
+    step: int,
+    alpha_vis: float,
+    alpha_text: float,
+) -> None:
+    """Writes an adapter without optimizer state, atomically."""
+    partial = path.with_name(path.name + ".partial")
+    torch.save(
+        {
+            "base_name": arm.base_name,
+            "run_name": arm.run_name,
+            "checkpoint_step": step,
+            "alpha_vis": alpha_vis,
+            "alpha_text": alpha_text,
+            "lora": state["lora"],
+            "attn_pool": state["attn_pool"],
+            "meta": state["meta"],
+        },
+        partial,
+    )
+    partial.replace(path)
+
+
 def train_phase7_loop(
     *,
     model: nn.Module,
@@ -555,7 +706,17 @@ def train_phase7_loop(
 
         if arm.mode == MODE_STD_LORA:
             parts = std_lora_gradient_cache_backward(
-                model, batch, lambda_rep=arm.lambda_rep, settings=settings
+                model,
+                batch,
+                lambda_rep=arm.lambda_rep,
+                settings=settings,
+                negatives=(
+                    single_negatives(
+                        batch.count_target, seed=arm.seed, step=step
+                    )
+                    if arm.count_loss == LOSS_SINGLE_NEGATIVE
+                    else None
+                ),
             )
         else:
             parts = casp.casp_gradient_cache_backward(
@@ -619,6 +780,15 @@ def train_phase7_loop(
                 metrics.d_ret_r1,
             )
         if need_save:
+            step_state = casp.casp_state_dict(model, handle)
+            _save_inference(
+                out_dir / f"adapter-step-{done_step:05d}.pt",
+                step_state,
+                arm,
+                step=done_step,
+                alpha_vis=1.0,
+                alpha_text=1.0,
+            )
             ckpt_file = out_dir / f"checkpoint-step-{done_step:05d}.pt"
             tmp = ckpt_file.with_name(ckpt_file.name + ".partial")
             torch.save(
@@ -627,7 +797,7 @@ def train_phase7_loop(
                     "base_name": arm.base_name,
                     "run_name": arm.run_name,
                     "arm_config": arm.as_dict(),
-                    "casp_state": casp.casp_state_dict(model, handle),
+                    "casp_state": step_state,
                     "density_head": {
                         k: v.detach().cpu().clone()
                         for k, v in density_head.state_dict().items()
@@ -741,22 +911,14 @@ def train_phase7_loop(
         alpha_text=win_pt.alpha_text,
     )
 
-    inf_path = out_dir / "selected_inference.pt"
-    inf_tmp = inf_path.with_name(inf_path.name + ".partial")
-    torch.save(
-        {
-            "base_name": arm.base_name,
-            "run_name": arm.run_name,
-            "checkpoint_step": win_step,
-            "alpha_vis": win_pt.alpha_vis,
-            "alpha_text": win_pt.alpha_text,
-            "lora": win_state["lora"],
-            "attn_pool": win_state["attn_pool"],
-            "meta": win_state["meta"],
-        },
-        inf_tmp,
+    _save_inference(
+        out_dir / "selected_inference.pt",
+        win_state,
+        arm,
+        step=win_step,
+        alpha_vis=win_pt.alpha_vis,
+        alpha_text=win_pt.alpha_text,
     )
-    inf_tmp.replace(inf_path)
 
     p6_train._write_json(
         out_dir / "wise_ft.json",
@@ -776,6 +938,8 @@ def train_phase7_loop(
         "mode": arm.mode,
         "unfreeze_attn_pool": arm.unfreeze_attn_pool,
         "seed": arm.seed,
+        "count_loss": arm.count_loss,
+        "seeded_replay": arm.seeded_replay,
         "final_step": arm.steps,
         "lr_schedule_steps": arm.lr_schedule_steps,
         "resumed_from_step": start_step,

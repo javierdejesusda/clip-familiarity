@@ -1,9 +1,18 @@
 """Tests for Phase 7 CLI runner and sealed-T4 isolation guarantees."""
 
+from collections.abc import Sequence
+import dataclasses
 import inspect
 import json
 import pathlib
 
+import pytest
+import torch
+
+from clipfam import phase4_registry as p4
+from clipfam import phase5_replay
+from clipfam import phase6_train_run as p6_train
+from clipfam import phase7_casp as casp7
 from clipfam import phase7_run as run7
 
 
@@ -454,8 +463,6 @@ def test_compute_retention_guard_verdicts_checks_thresholds() -> None:
 
 
 def test_assert_dev_reference_matches_detects_drift() -> None:
-    import pytest
-
     ref = {
         "d_nat_top1": 0.44,
         "d_b_top1": 0.23577235772357724,
@@ -488,3 +495,108 @@ def test_cli_parser_accepts_audit_so400m_50k_stage() -> None:
     parser = run7.build_parser()
     args = parser.parse_args(["--stage", "audit-so400m-50k", "--device", "cpu"])
     assert args.stage == "audit-so400m-50k"
+
+
+class _Pool:
+    """A replay pool that records how many samples each read asks for."""
+
+    def __init__(self, size: int) -> None:
+        self.samples = [
+            phase5_replay.Sample(key=f"{i:04d}", image=b"", caption=f"c{i}")
+            for i in range(size)
+        ]
+        self.reads: list[int] = []
+
+    def __len__(self) -> int:
+        return len(self.samples)
+
+    def pairs(self, start: int, n: int) -> list[phase5_replay.Sample]:
+        self.reads.append(n)
+        return [self.samples[(start + i) % len(self.samples)] for i in range(n)]
+
+
+def _arm(name: str, *, replay_batch: int = 4) -> casp7.Phase7ArmSpec:
+    return dataclasses.replace(
+        casp7.ARMS_BY_NAME[name], steps=3, replay_batch=replay_batch
+    )
+
+
+def _keys(samples: Sequence[phase5_replay.Sample]) -> list[int]:
+    return [int(sample.key) for sample in samples]
+
+
+def test_std_lora_replay_needs_no_teacher_and_never_reads_the_whole_pool(
+    tmp_path: pathlib.Path,
+) -> None:
+    pool = _Pool(100)
+
+    replay = run7.ReplayStream.open(
+        _arm("p7c-std-lora-seed2"),
+        pool,
+        tmp_path / "missing.pt",
+        checkpoint_pin="pin",
+    )
+    samples, f0, g0 = replay.batch(1)
+
+    assert pool.reads == [4]
+    assert _keys(samples) == [28, 29, 30, 31]
+    assert f0.shape[0] == g0.shape[0] == 4
+    assert not f0.any()
+    assert not g0.any()
+
+
+def test_casp_replay_pairs_each_sample_with_its_teacher_row(
+    tmp_path: pathlib.Path,
+) -> None:
+    pool = _Pool(10)
+    rows = torch.arange(10, dtype=torch.float32)[:, None]
+    torch.save(
+        {
+            "checkpoint_pin": "pin",
+            "keys_sha256": p6_train._replay_keys_sha256(pool.samples),
+            "f0": rows,
+            "g0": -rows,
+        },
+        tmp_path / "replay_embeds.pt",
+    )
+
+    replay = run7.ReplayStream.open(
+        _arm("p7-abl-no-spatial"),
+        pool,
+        tmp_path / "replay_embeds.pt",
+        checkpoint_pin="pin",
+    )
+    samples, f0, g0 = replay.batch(2)
+
+    assert _keys(samples) == [8, 9, 0, 1]
+    assert f0[:, 0].tolist() == [8.0, 9.0, 0.0, 1.0]
+    assert g0[:, 0].tolist() == [-8.0, -9.0, 0.0, -1.0]
+
+
+def test_casp_replay_still_requires_its_teacher_cache(
+    tmp_path: pathlib.Path,
+) -> None:
+    with pytest.raises(p4.IntegrityError, match="Missing teacher"):
+        run7.ReplayStream.open(
+            _arm("p7-abl-no-spatial"),
+            _Pool(10),
+            tmp_path / "missing.pt",
+            checkpoint_pin="pin",
+        )
+
+
+def test_stage7c_records_keep_no_sealed_item_prediction() -> None:
+    scores = {
+        "t2": {"correct": 2, "predictions": [2, 3]},
+        "t4": {"correct": 1, "items": 2, "predictions": [4, 5]},
+    }
+
+    kept = run7.recorded_scores(
+        casp7.ARMS_BY_NAME["p7c-std-lora-seed1"], scores
+    )
+
+    assert kept["t4"] == {"correct": 1, "items": 2}
+    assert kept["t2"] == scores["t2"]
+    assert "predictions" in scores["t4"]
+    old = run7.recorded_scores(casp7.ARMS_BY_NAME["p7-abl-std-lora"], scores)
+    assert old == scores
