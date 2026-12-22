@@ -1934,7 +1934,7 @@ def t14_phase7_casp_arms(results: Results) -> Table:
                 f"; McNemar vs Phase 5A anchor p = "
                 f"{_p(float(mc_t2_p5a['p_value']))}"
                 if mc_t2_p5a is not None
-                else ""
+                else " (McNemar vs that anchor not recorded for this run)"
             )
             notes.append(
                 f"{arm_name} T2 anchor note: t2_mcnemar_vs_base_p compares "

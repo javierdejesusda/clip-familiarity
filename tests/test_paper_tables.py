@@ -733,6 +733,10 @@ def test_t14_phase7_casp_arms_lists_reference_and_tracked_arms(
     assert "IN-1k 50k drop = 0.364 pts" in joined_notes
     assert "Flickr30k 1k R@1 drop = 0.78 pts" in joined_notes
     assert "Stage 6A siglip2-so400m-384 (377/491)" in joined_notes
+    assert (
+        "canonical Phase 5A anchor is 378/491 "
+        "(McNemar vs that anchor not recorded for this run)." in joined_notes
+    )
 
 
 def test_t15a_phase7_param_accounting_reports_both_bases(
