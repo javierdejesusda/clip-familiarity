@@ -111,6 +111,9 @@ def test_phase6_figures_have_expected_panels_and_labels() -> None:
 
     f7 = figures.f7_sota_frontier(results)
     assert len(f7.axes) == 2
+    f7a_title = f7.axes[0].get_title(loc="left")
+    assert f7a_title == "A. Single-embedding frontier (35 frozen)"
+    assert "SOTA" not in f7.get_suptitle()
     f7a_legend = [t.get_text() for t in f7.axes[0].get_legend().get_texts()]
     assert any("Phase 7A frozen (6)" in label for label in f7a_legend)
     assert any("CASP seeds" in label for label in f7a_legend)
@@ -160,6 +163,7 @@ def test_f10_phase7_casp_arms_bars_and_reference_lines() -> None:
         "p7-abl-no-distill",
         "p7-casp-gopt-seed1",
         "p7-casp-gopt-seed2",
+        "p7-casp-so400m-seed0",
     ]
     assert [t.get_text() for t in ax_t2.get_xticklabels()] == expected_labels
     assert [t.get_text() for t in ax_t4.get_xticklabels()] == expected_labels
@@ -177,6 +181,8 @@ def test_f10_phase7_casp_arms_bars_and_reference_lines() -> None:
     assert t4_heights[6] == pytest.approx(100.0 * 150 / 450, abs=1e-4)
     assert t2_heights[7] == pytest.approx(100.0 * 444 / 491, abs=1e-4)
     assert t4_heights[7] == pytest.approx(100.0 * 157 / 450, abs=1e-4)
+    assert t2_heights[8] == pytest.approx(100.0 * 412 / 491, abs=1e-4)
+    assert t4_heights[8] == pytest.approx(100.0 * 169 / 450, abs=1e-4)
     t2_legend = [t.get_text() for t in ax_t2.get_legend().get_texts()]
     t4_legend = [t.get_text() for t in ax_t4.get_legend().get_texts()]
     assert any("casp-r1 T2 (89.2%)" in text for text in t2_legend)
@@ -187,7 +193,7 @@ def test_f10_phase7_casp_arms_bars_and_reference_lines() -> None:
     assert any("siglip2-so400m-384 T4 (24.0%)" in text for text in t4_legend)
 
 
-def test_f7_and_f10_include_future_so400m_arm() -> None:
+def test_f7_and_f10_include_so400m_arm() -> None:
     paper_data = _module("paper_data")
     figures = _module("paper_figures")
     real = paper_data.Results(ROOT)
@@ -239,28 +245,31 @@ def test_f7_and_f10_include_future_so400m_arm() -> None:
             return real.json(relative)
 
     stub = _StubResults()
-    with matplotlib.rc_context(figures.STYLE):
-        f7 = figures.f7_sota_frontier(stub)
-        f7.set_dpi(200)
-        FigureCanvasAgg(f7)
-        f7.canvas.draw()
-        r7 = f7.canvas.get_renderer()
-        f7a_legend = [t.get_text() for t in f7.axes[0].get_legend().get_texts()]
-        assert any("CASP so400m" in label for label in f7a_legend)
-        ax_b = f7.axes[1]
-        f7b_texts = [t.get_text() for t in ax_b.texts]
-        assert any("so400m" in text for text in f7b_texts)
-        cap_x = float(ax_b.transData.transform((1.0, 80.0))[0])
-        so_lbl = next(
-            txt for txt in ax_b.texts if txt.get_text() == "CASP so400m"
-        )
-        so_bbox = so_lbl.get_window_extent(r7)
-        assert so_bbox.x1 < cap_x or so_bbox.x0 > cap_x
-        for other_name in ("CASP casp-r1", "C**_frozen", "so400m base"):
-            other_lbl = next(
-                txt for txt in ax_b.texts if other_name in txt.get_text()
+    for source in (stub, real):
+        with matplotlib.rc_context(figures.STYLE):
+            f7 = figures.f7_sota_frontier(source)
+            f7.set_dpi(200)
+            FigureCanvasAgg(f7)
+            f7.canvas.draw()
+            r7 = f7.canvas.get_renderer()
+            f7a_legend = [
+                t.get_text() for t in f7.axes[0].get_legend().get_texts()
+            ]
+            assert any("CASP so400m" in label for label in f7a_legend)
+            ax_b = f7.axes[1]
+            f7b_texts = [t.get_text() for t in ax_b.texts]
+            assert any("so400m" in text for text in f7b_texts)
+            cap_x = float(ax_b.transData.transform((1.0, 80.0))[0])
+            so_lbl = next(
+                txt for txt in ax_b.texts if txt.get_text() == "CASP so400m"
             )
-            assert not so_bbox.overlaps(other_lbl.get_window_extent(r7))
+            so_bbox = so_lbl.get_window_extent(r7)
+            assert so_bbox.x1 < cap_x or so_bbox.x0 > cap_x
+            for other_name in ("CASP casp-r1", "C**_frozen", "so400m base"):
+                other_lbl = next(
+                    txt for txt in ax_b.texts if other_name in txt.get_text()
+                )
+                assert not so_bbox.overlaps(other_lbl.get_window_extent(r7))
 
     f10 = figures.f10_phase7_casp_arms(stub)
     assert len(f10.axes) == 2

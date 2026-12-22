@@ -1130,7 +1130,8 @@ def t10_phase5_step_b(results: Results) -> Table:
             "B4a-endpoints.json, and B4b-endpoints.json.",
             f"Tier {decision['tier']} outcome: "
             f"{', '.join(decision['tier_reasons'])}. "
-            f"Family level = {_f3(float(family['level']))} "
+            f"Family level = {_f3(float(family['alpha']))}, "
+            f"per-arm level = {_f3(float(family['level']))} "
             f"(Bonferroni over {int(family['m'])} arms). "
             f"B0 linear-probe reference: T1 = {_f4(float(b0_probe['T1']))}, "
             f"T3 = {_f4(float(b0_probe['T3']))}.",
@@ -1933,7 +1934,7 @@ def t14_phase7_casp_arms(results: Results) -> Table:
                 f"; McNemar vs Phase 5A anchor p = "
                 f"{_p(float(mc_t2_p5a['p_value']))}"
                 if mc_t2_p5a is not None
-                else ""
+                else " (McNemar vs that anchor not recorded for this run)"
             )
             notes.append(
                 f"{arm_name} T2 anchor note: t2_mcnemar_vs_base_p compares "

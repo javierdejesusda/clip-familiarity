@@ -22,6 +22,8 @@ approximate number axis: does a direction built only from captions such as
 | Phase 4 | Does the frozen caption direction order counts of two or more on two fresh, count-balanced benchmarks across the same 18 checkpoints, and where does "one" fall? | kill (transfer `not_replicated`, one versus many `partial`) | `results/phase4/` |
 | Phase 5 step A | Across 26 public dual encoders, does any reach the published CountBench figure, which base should step B adapt, and does a frozen token readout beat the linear ones by enough to justify the token arms? | kill rule not fired; base `siglip2-b16-webli`; S2 not passed | `results/phase5-step-a/`, `results/phase5-s2/` |
 | Phase 5 step B | Does LoRA training of the base on counting cells, vision only (B4a) or vision and text (B4b), beat the frozen base on CountBench and rank counts better while keeping ImageNet-1k and Flickr30k performance? | Tier C (no arm passes: H1 and both guards fail for both arms) | `results/phase5-step-b/` |
+| Phase 6 | Does any newer frozen dual encoder pass the CountBench dominance bound, and does counting-aware fine-tuning of the best one (CASP) improve counting on CountBench, two balanced benchmarks and a sealed test set while keeping ImageNet-1k and Flickr30k performance? | no frozen encoder passes the bound; CASP passes 9 of 9 criteria | `results/phase6-audit/`, `results/phase6-casp/` |
+| Phase 7 | Do six more 2025 and 2026 frozen encoders change the picture, which CASP components matter, and does the result repeat with new training seeds and on a second backbone? | no audited encoder beats CASP; no single component shown necessary; seeds 1 and 2 and the second backbone repeat the gain | `results/phase7-audit/`, `results/phase7-casp/`, `results/phase7-diagnostics/` |
 
 What the numbers support:
 
@@ -113,6 +115,31 @@ What the numbers support:
   for the base. The session used about 18.2 L4 hours and 48.4 units.
   [docs/reference.md](docs/reference.md#phase-5-step-b-results) gives every
   number and the disclosures.
+- **Phase 6 (pre-registered).** Among five newer frozen encoders, the best
+  on CountBench (T2) is `siglip2-gopt-384` with 407 of 491. That clears the
+  394 threshold but not the 411 dominance bound, so it becomes the base for
+  CASP, a counting-aware LoRA fine-tune that keeps single-embedding
+  inference. The locked checkpoint (`casp-r1`) passes 9 of 9 criteria. It
+  gets 438 of 491 on T2 (exact McNemar p 6.5e-5 against the base) and 152 of
+  450 against 118 on the sealed TallyQA set (T4, p 0.0017). `rho_wc` rises
+  from 0.302 to 0.479 on `coco-fresh` (T1) and from 0.199 to 0.356 on
+  `pixmo-points` (T3). Both guards hold: ImageNet-1k top-1 is 84.98 against
+  84.98, and Flickr30k R@1 is 83.98 against 84.08. Sealed accuracy is still
+  only 33.8%, against 11.1% for chance.
+- **Phase 7.** None of six more frozen encoders beats the frozen base on T2
+  (the best, `tulip-g16-384`, ties it at 407) or CASP on T2 or T4. Two new
+  training seeds get 435 and 444 on T2 and 150 and 157 on T4, and both keep
+  both guards. On a second backbone, `siglip2-so400m-384`, CASP gets 412 of
+  491 on T2 against 377 (p 1.0e-4) and 169 of 450 on T4 against 108 (p
+  5.7e-8). The base scores come from its Phase 6 re-run; phase 5 step A
+  recorded 378 on T2 for the same encoder. Both guards hold there too, with
+  larger drops: ImageNet-1k top-1 is 83.83 against 84.20, and Flickr30k R@1
+  is 82.96 against 83.74. That is one seed. Six ablations each remove one component or, for the standard
+  LoRA arm, several. None differs from `casp-r1` on T2 (p 0.080 or higher),
+  so no single component is shown to be necessary. On T4 only the arm
+  without distillation differs, and it scores higher (168, p 0.026,
+  unadjusted). The ablations use one seed and 400 steps, so they cannot rule
+  out small effects.
 
 Every result before Phase 3 uses one stimulus seed, null bands of 100
 samples and a single real-image benchmark. The diagnostics in

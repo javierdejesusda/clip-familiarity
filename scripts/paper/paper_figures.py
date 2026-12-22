@@ -364,7 +364,7 @@ def _is_full_casp_arm(arm_cfg: Mapping[str, Any]) -> bool:
 
 
 def f7_sota_frontier(results: Results) -> Figure:
-    """Draws F7: single-embedding SOTA frontier and retention Pareto.
+    """Draws F7: single-embedding frontier and retention Pareto.
 
     Args:
         results: The tracked result reader.
@@ -531,7 +531,7 @@ def f7_sota_frontier(results: Results) -> Figure:
     ax.set_xlabel("total parameters (M, log scale)")
     ax.set_ylabel("CountBench-491 (T2) top-1 (%)")
     ax.set_ylim(25, 97)
-    ax.set_title("A. Single-embedding SOTA frontier (35 frozen)", loc="left")
+    ax.set_title("A. Single-embedding frontier (35 frozen)", loc="left")
     ax.legend(
         fontsize=5.4,
         loc="upper left",
@@ -619,15 +619,26 @@ def f7_sota_frontier(results: Results) -> Figure:
                 continue
             short = "so400m" if "so400m" in base_name else arm_name
             pareto_points.append(
-                (
-                    in50k_drop,
-                    t2_pct,
-                    f"CASP {short}",
-                    CASP,
-                    "D",
-                    (-8, -3),
-                    "right",
-                )
+                (in50k_drop, t2_pct, "", CASP, "D", (0, 0), "left")
+            )
+            # The gap left of the cap line is too narrow for this label, so it
+            # sits past the line with a leader back to its marker.
+            label_x, label_y = in1k_cap + 0.2, t2_pct + 1.2
+            ax.plot(
+                [in50k_drop, label_x - 0.06],
+                [t2_pct, label_y + 0.5],
+                color=CASP,
+                linewidth=0.6,
+                zorder=3,
+            )
+            ax.text(
+                label_x,
+                label_y,
+                f"CASP {short}",
+                fontsize=6.6,
+                color=CASP,
+                ha="left",
+                va="bottom",
             )
     for drop, acc, label, color, marker, offset, ha in pareto_points:
         size = 110 if marker == "*" else (50 if marker in {"P", "D"} else 40)
@@ -674,7 +685,7 @@ def f7_sota_frontier(results: Results) -> Figure:
     ax.legend(fontsize=6.3, loc="lower left")
 
     figure.suptitle(
-        "F7. Single-embedding dual-encoder SOTA frontier "
+        "F7. Single-embedding dual-encoder frontier "
         "(35 frozen encoders and CASP)"
     )
     return figure
