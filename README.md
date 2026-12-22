@@ -23,7 +23,7 @@ approximate number axis: does a direction built only from captions such as
 | Phase 5 step A | Across 26 public dual encoders, does any reach the published CountBench figure, which base should step B adapt, and does a frozen token readout beat the linear ones by enough to justify the token arms? | kill rule not fired; base `siglip2-b16-webli`; S2 not passed | `results/phase5-step-a/`, `results/phase5-s2/` |
 | Phase 5 step B | Does LoRA training of the base on counting cells, vision only (B4a) or vision and text (B4b), beat the frozen base on CountBench and rank counts better while keeping ImageNet-1k and Flickr30k performance? | Tier C (no arm passes: H1 and both guards fail for both arms) | `results/phase5-step-b/` |
 | Phase 6 | Does any newer frozen dual encoder pass the CountBench dominance bound, and does counting-aware fine-tuning of the best one (CASP) improve counting on CountBench, two balanced benchmarks and a sealed test set while keeping ImageNet-1k and Flickr30k performance? | no frozen encoder passes the bound; CASP passes 9 of 9 criteria | `results/phase6-audit/`, `results/phase6-casp/` |
-| Phase 7 | Do six more 2025 and 2026 frozen encoders change the picture, which CASP components matter, and does the result repeat with new training seeds? | no audited encoder beats CASP; no single component shown necessary; seeds 1 and 2 repeat the result | `results/phase7-audit/`, `results/phase7-casp/`, `results/phase7-diagnostics/` |
+| Phase 7 | Do six more 2025 and 2026 frozen encoders change the picture, which CASP components matter, and does the result repeat with new training seeds and on a second backbone? | no audited encoder beats CASP; no single component shown necessary; seeds 1 and 2 and the second backbone repeat the gain | `results/phase7-audit/`, `results/phase7-casp/`, `results/phase7-diagnostics/` |
 
 What the numbers support:
 
@@ -129,7 +129,11 @@ What the numbers support:
 - **Phase 7.** None of six more frozen encoders beats the frozen base on T2
   (the best, `tulip-g16-384`, ties it at 407) or CASP on T2 or T4. Two new
   training seeds get 435 and 444 on T2 and 150 and 157 on T4, and both keep
-  both guards. Six ablations each remove one component or, for the standard
+  both guards. On a second backbone, `siglip2-so400m-384`, CASP gets 412 of
+  491 on T2 against 377 (p 1.0e-4) and 169 of 450 on T4 against 108 (p
+  5.7e-8). Both guards hold there too, with larger drops: ImageNet-1k top-1
+  is 83.83 against 84.20, and Flickr30k R@1 is 82.96 against 83.74. That is
+  one seed. Six ablations each remove one component or, for the standard
   LoRA arm, several. None differs from `casp-r1` on T2 (p 0.080 or higher),
   so no single component is shown to be necessary. On T4 only the arm
   without distillation differs, and it scores higher (168, p 0.026,
