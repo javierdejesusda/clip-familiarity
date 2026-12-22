@@ -5,8 +5,10 @@ from collections.abc import Iterable
 from collections.abc import Mapping
 from collections.abc import Sequence
 import dataclasses
+import io
 import json
 import pathlib
+import shutil
 from types import SimpleNamespace
 from typing import Any
 from typing import cast
@@ -14,9 +16,15 @@ from typing import cast
 import numpy as np
 import numpy.typing as npt
 from PIL import Image
+import pyarrow as pa
+import pyarrow.parquet as parquet
 import pytest
 
+from clipfam import phase3_pipeline
+from clipfam import phase3_registry
 from clipfam import phase4_registry as p4
+from clipfam import phase5_data
+from clipfam import phase5_replay
 from clipfam import phase5_run
 from clipfam import phase5_step_b_run as p5_b
 from clipfam import phase6_t4 as t4
@@ -157,7 +165,7 @@ def test_split_towers_moves_only_the_named_tower(
         run7c.split_towers(base, other)
 
 
-def test_embeddings_survive_the_file_and_a_missing_base_is_named(
+def test_embeddings_survive_the_file(
     tmp_path: pathlib.Path,
 ) -> None:
     control = _control(T2, wordings=False)
@@ -169,8 +177,6 @@ def test_embeddings_survive_the_file_and_a_missing_base_is_named(
     assert read.texts == x.texts
     np.testing.assert_array_equal(read.text_x, x.text_x)
     np.testing.assert_array_equal(read.image_x, x.image_x)
-    with pytest.raises(FileNotFoundError, match=run7c.BASE):
-        run7c._load_embeddings(tmp_path / "none.npz")
 
 
 def test_overlap_reports_each_pool_and_ignores_far_images() -> None:
@@ -471,3 +477,206 @@ def test_pixmo_images_out_of_item_order_are_refused(
     assert control.variants[ctl.READOUT].image_row.tolist() == [0, 1, 0]
     with pytest.raises(p4.IntegrityError, match="item order"):
         list(control.images())
+
+
+def _picture(seed: int) -> bytes:
+    noise = np.random.default_rng(seed).integers(0, 256, (8, 9), np.uint8)
+    out = io.BytesIO()
+    Image.fromarray(noise).resize((36, 32), Image.Resampling.NEAREST).save(
+        out, "PNG"
+    )
+    return out.getvalue()
+
+
+def _pixmo_table(path: pathlib.Path, seeds: Sequence[int]) -> pathlib.Path:
+    parquet.write_table(
+        pa.table(
+            {
+                "image_sha256": [f"stored-{seed}" for seed in seeds],
+                "count": pa.array([2 + s % 9 for s in seeds], pa.int32()),
+                "label": [f"cups/mugs {seed}" for seed in seeds],
+                "image": [{"bytes": _picture(s), "path": None} for s in seeds],
+            }
+        ),
+        path,
+    )
+    return path
+
+
+@pytest.fixture
+def pixmo(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Serves PixMo files like the pinned mirror.
+
+    There, the hash stored in a row is never the hash of its image bytes
+    (docs/reference.md).
+    """
+    seeds = {"pixmo-test": (0, 1, 2), "pixmo-val": (3, 4)}
+    shards = {
+        split: _pixmo_table(tmp_path / f"{split}.parquet", rows)
+        for split, rows in seeds.items()
+    }
+    files = {
+        **{split: (path,) for split, path in shards.items()},
+        "pixmo-official": tuple(shards.values()),
+    }
+    monkeypatch.setattr(
+        phase3_registry, "fetch_dataset_files", files.__getitem__
+    )
+    monkeypatch.setattr(
+        phase3_pipeline,
+        "PIXMO_EXPECTED_ROWS",
+        {split: len(rows) for split, rows in seeds.items()},
+    )
+
+
+@pytest.mark.usefixtures("pixmo")
+def test_pixmo_rows_are_keyed_by_their_bytes_not_by_the_stored_hash() -> None:
+    shards, items = run7c.fetch_pixmo()
+
+    assert [item.count for item in items] == [2, 3, 4, 5, 6]
+    images = dict(run7c.pixmo_images(shards, items))
+    assert list(images) == [item.image_sha256 for item in items]
+    assert list(images.values()) == [_picture(seed) for seed in range(5)]
+
+
+@pytest.mark.usefixtures("pixmo")
+def test_overlap_stage_reads_every_prepared_pool(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data_dir, cache_dir = tmp_path / "data", tmp_path / "cache"
+
+    def dhash(seed: int) -> str:
+        return f"{p4.difference_hash(p4.decode_rgb(_picture(seed))):016x}"
+
+    run7c._write_json(
+        data_dir / "natural_train.json", {"items": [{"dhash": dhash(0)}]}
+    )
+    run7c._write_json(data_dir / "d_nat.json", {"items": [{"dhash": dhash(9)}]})
+    run7c._write_json(
+        data_dir / "coco_grounded.json", {"cells": [{"image_id": 7}]}
+    )
+    run7c._write_json(
+        data_dir / "crops_index.json", {"categories": {"cup": ["crops/1.png"]}}
+    )
+    (data_dir / "crops").mkdir()
+    (data_dir / "crops" / "1.png").write_bytes(_picture(1))
+    run7c._write_json(
+        cache_dir / "dhash-coco.json",
+        {"hashes": {"7": dhash(10), "8": dhash(11)}},
+    )
+    replay = data_dir / "replay"
+    store = phase5_replay._store_path(replay, "a.tar")
+    store.parent.mkdir(parents=True)
+    phase5_replay._write_store(
+        store, [phase5_replay.Sample("k", _picture(3), "a mug")]
+    )
+    run7c._write_json(
+        replay / phase5_replay.AUDIT_FILE,
+        {"shards_read": ["a.tar"], "kept": 1, "kept_keys_sha256": "-"},
+    )
+    monkeypatch.setattr(p6_train, "load_d_ret", lambda _: ((), {"D_ret:x": 0}))
+    monkeypatch.setattr(
+        phase5_data,
+        "load_split",
+        lambda _: SimpleNamespace(
+            dev=SimpleNamespace(half=lambda _: [SimpleNamespace(image_id=8)])
+        ),
+    )
+
+    record = run7c.run_pixmo_overlap(
+        out_dir=tmp_path / "out", data_dir=data_dir, phase5_cache_dir=cache_dir
+    )
+
+    by_pool = record["removed_images_by_pool"]
+    assert {pool for pool, removed in by_pool.items() if removed} == {
+        "natural",
+        "crops",
+        "cc3m_replay",
+    }
+    _, items = run7c.fetch_pixmo()
+    assert record["removed_image_sha256"] == sorted(
+        items[row].image_sha256 for row in (0, 1, 3)
+    )
+    assert (record["items"], record["kept_items"]) == (5, 2)
+
+
+ARM = run7c.STD_LORA_ARMS[0]
+
+
+@pytest.fixture
+def controls(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> SimpleNamespace:
+    """Runs the controls stage on small sets with stand-in towers."""
+    sets = {control.name: control for control in _all_controls()}
+    loads: list[str] = []
+
+    def adapted(path: pathlib.Path, **_: Any) -> tuple[Any, Any, int]:
+        loads.append(path.name)
+        return _loaded(1 + len(path.name)), {"file": path.name}, 64
+
+    def frozen(*_: Any, **__: Any) -> tuple[Any, int]:
+        loads.append(run7c.BASE)
+        return _loaded(), 64
+
+    monkeypatch.setattr(
+        run7c, "fetch_pixmo", lambda: ({}, [SimpleNamespace(image_sha256="a")])
+    )
+    monkeypatch.setattr(run7c, "ranking_sets", lambda *_: {T1: T1, T3: T3})
+    monkeypatch.setattr(run7c, "_ranking_control", sets.__getitem__)
+    monkeypatch.setattr(run7c, "_t2_control", lambda: sets[T2])
+    monkeypatch.setattr(run7c, "_t4_control", lambda *_: sets[t4.T4_SET])
+    monkeypatch.setattr(run7c, "_d_nat_control", lambda _: sets[run7c.D_NAT])
+    monkeypatch.setattr(run7c, "_pixmo_control", lambda *_: sets[run7c.PIXMO])
+    monkeypatch.setattr(run7c, "registered_correct", lambda *_: {})
+    monkeypatch.setattr(p6_train, "load_phase6_base", frozen)
+    monkeypatch.setattr(run7c.run7, "_load_merged_casp_encoder", adapted)
+    out_dir, cache_dir = tmp_path / "out", tmp_path / "cache"
+    return SimpleNamespace(
+        loads=loads,
+        cache_dir=cache_dir,
+        run=lambda model: run7c.run_controls(
+            model, out_dir=out_dir, cache_dir=cache_dir, casp_dir=tmp_path
+        ),
+        arrays=lambda model: run7c._read_arrays(
+            out_dir / "scores" / f"{model}.npz"
+        ),
+    )
+
+
+def test_controls_of_an_arm_add_the_tower_split_and_step_200(
+    controls: SimpleNamespace,
+) -> None:
+    controls.run(run7c.BASE)
+    record = controls.run(ARM)
+
+    assert controls.loads == [
+        run7c.BASE,
+        "selected_inference.pt",
+        "adapter-step-00200.pt",
+    ]
+    base, arm = controls.arrays(run7c.BASE), controls.arrays(ARM)
+    extra = {
+        f"{name}.{part}"
+        for name in (T2, run7c.PIXMO)
+        for part in ("vision_only", "text_only", "step200")
+    }
+    assert set(arm) - set(base) == extra
+    assert not [name for name in arm if name.startswith(t4.T4_SET)]
+    assert set(record["image_blind"]) == {T2, t4.T4_SET}
+
+
+def test_a_new_runtime_rebuilds_the_base_embeddings_of_the_split(
+    controls: SimpleNamespace,
+) -> None:
+    first = controls.run(run7c.BASE)
+    shutil.rmtree(controls.cache_dir)
+
+    with pytest.raises(FileNotFoundError, match=run7c.BASE):
+        controls.run(ARM)
+    assert controls.loads == [run7c.BASE]
+
+    assert controls.run(run7c.BASE) == first
+    controls.run(ARM)
+    controls.run(run7c.BASE)
+    assert controls.loads.count(run7c.BASE) == 2

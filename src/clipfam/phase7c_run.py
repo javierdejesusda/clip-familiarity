@@ -82,8 +82,6 @@ SECONDARY_STEP = 200
 D_NAT = "D_nat"
 PIXMO = "PixMo-Count"
 PIXMO_SPLITS = ("pixmo-test", "pixmo-val")
-TRAINING_POOLS = ("natural", "coco_grounded", "crops", "cc3m_replay")
-DEV_POOLS = ("d_nat", "d_b", "d_ret")
 BASE_DEV_REFERENCE = {"d_nat_correct": 130, "d_ret_r1": 73.4}
 """Phase 6 Dev values of the frozen base, checked after a new measurement."""
 MAX_REPLAY_DIFFERENCE = 2
@@ -195,13 +193,17 @@ def fetch_pixmo() -> tuple[
 ]:
     """Fetches both PixMo-Count splits and checks them against their table.
 
+    The mirror's image bytes do not have the hash stored in their row (see
+    `docs/reference.md`), so items are keyed by the hash of the bytes, as in
+    Phase 3.
+
     Returns:
         The shards per split, and the items of the test and then the
         validation split.
 
     Raises:
         ValueError: A shard fails its pin, or a row does not match the
-            official table or its stored image hash.
+            official table.
     """
     official = phase3_registry.fetch_dataset_files("pixmo-official")
     shards: dict[str, tuple[pathlib.Path, ...]] = {}
@@ -214,10 +216,7 @@ def fetch_pixmo() -> tuple[
             expected_rows=phase3_pipeline.PIXMO_EXPECTED_ROWS[split],
             split=split,
         )
-        scan = realbench.scan_pixmo(shards[split], split)
-        if scan.hash_mismatches:
-            raise ValueError(f"{split}: image bytes differ from their hash")
-        items.extend(scan.items)
+        items.extend(realbench.scan_pixmo(shards[split], split).items)
     return shards, tuple(items)
 
 
@@ -624,8 +623,6 @@ def _save_embeddings(path: pathlib.Path, x: SetEmbeddings) -> None:
 
 
 def _load_embeddings(path: pathlib.Path) -> SetEmbeddings:
-    if not path.is_file():
-        raise FileNotFoundError(f"run the controls of {BASE} first: {path}")
     stored = _read_arrays(path)
     return SetEmbeddings(
         image_x=stored["image_x"],
@@ -787,9 +784,17 @@ def run_controls(
         FileNotFoundError: The base has not been scored yet.
     """
     record_path = out_dir / "controls" / f"{model}.json"
-    if record_path.is_file():
+    base_x_paths = {
+        name: cache_dir / "controls" / BASE / f"split-{name.lower()}.npz"
+        for name in SPLIT_SETS
+    }
+    # A later runtime gets the results back but not the cache.
+    missing = [str(p) for p in base_x_paths.values() if not p.is_file()]
+    if record_path.is_file() and not (model == BASE and missing):
         _LOG.info("Keeping existing controls %s", record_path)
         return _read_json(record_path)
+    if model != BASE and missing:
+        raise FileNotFoundError(f"run the controls of {BASE} first: {missing}")
     adapter = adapter_path(model, casp_dir)
     registered = registered_correct(model, casp_dir)
     own_cache = cache_dir / "controls" / model
@@ -839,13 +844,12 @@ def run_controls(
     del loaded
     _free_memory()
 
-    base_cache = cache_dir / "controls" / BASE
     for name, x in scores.split_x.items():
         swap = controls[name].variants[_primary(controls[name])]
         if model == BASE:
-            _save_embeddings(base_cache / f"split-{name.lower()}.npz", x)
+            _save_embeddings(base_x_paths[name], x)
             continue
-        base_x = _load_embeddings(base_cache / f"split-{name.lower()}.npz")
+        base_x = _load_embeddings(base_x_paths[name])
         for tower, mixed in split_towers(base_x, x).items():
             arrays[f"{name}.{tower}"] = mixed.cosines(swap)
     if model in casp7.ARMS_BY_NAME:
