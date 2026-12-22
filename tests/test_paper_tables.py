@@ -55,7 +55,7 @@ def _cell(table: object, row: list[str], column: str) -> str:
 def test_tracked_results_lists_the_committed_files(data: ModuleType) -> None:
     tracked = data.tracked_results(ROOT)
 
-    assert len(tracked) == 222
+    assert len(tracked) == 226
     assert "results/phase4/decision.json" in tracked
     assert "results/phase5-step-a/decision.json" in tracked
     assert "results/phase5-step-b/decision.json" in tracked
@@ -68,6 +68,9 @@ def test_tracked_results_lists_the_committed_files(data: ModuleType) -> None:
     assert "results/phase7-casp/p7-abl-no-distill/eval_merged.json" in tracked
     assert "results/phase7-casp/p7-casp-gopt-seed1/eval_merged.json" in tracked
     assert "results/phase7-casp/p7-casp-gopt-seed2/eval_merged.json" in tracked
+    assert (
+        "results/phase7-casp/p7-casp-so400m-seed0/eval_merged.json" in tracked
+    )
     assert all(path.startswith("results/") for path in tracked)
 
 
@@ -551,6 +554,7 @@ def test_t14_phase7_casp_arms_lists_reference_and_tracked_arms(
     no_distill = _row(table, "p7-abl-no-distill")
     seed1 = _row(table, "p7-casp-gopt-seed1")
     seed2 = _row(table, "p7-casp-gopt-seed2")
+    so400m = _row(table, "p7-casp-so400m-seed0")
 
     assert [row[0] for row in table.rows] == [  # type: ignore[attr-defined]
         "casp-r1",
@@ -562,6 +566,7 @@ def test_t14_phase7_casp_arms_lists_reference_and_tracked_arms(
         "p7-abl-no-distill",
         "p7-casp-gopt-seed1",
         "p7-casp-gopt-seed2",
+        "p7-casp-so400m-seed0",
     ]
     assert _cell(table, ref, "mode") == "casp"
     assert _cell(table, ref, "base") == "siglip2-gopt-384"
@@ -675,6 +680,25 @@ def test_t14_phase7_casp_arms_lists_reference_and_tracked_arms(
     assert _cell(table, seed2, "in1k_50k_pct") == "84.936"
     assert _cell(table, seed2, "flickr_r1_pct") == "84.10"
 
+    assert _cell(table, so400m, "mode") == "casp"
+    assert _cell(table, so400m, "base") == "siglip2-so400m-384"
+    assert _cell(table, so400m, "steps") == "1200"
+    assert _cell(table, so400m, "ckpt_step") == "800"
+    assert _cell(table, so400m, "alpha_vis") == "0.90"
+    assert _cell(table, so400m, "alpha_text") == "0.75"
+    assert _cell(table, so400m, "t2_correct") == "412/491"
+    assert _cell(table, so400m, "t2_mcnemar_vs_base_p") == "0.000103"
+    assert _cell(table, so400m, "t2_mcnemar_vs_casp_r1_p") == "-"
+    assert _cell(table, so400m, "t4_correct") == "169/450"
+    assert _cell(table, so400m, "t4_mcnemar_vs_base_p") == "5.69e-08"
+    assert _cell(table, so400m, "t4_mcnemar_vs_casp_r1_p") == "-"
+    assert _cell(table, so400m, "t1_rho_wc") == "0.5501"
+    assert _cell(table, so400m, "t3_rho_wc") == "0.3551"
+    assert _cell(table, so400m, "t3_5cat_rho_wc") == "0.2483"
+    assert _cell(table, so400m, "in1k_10k_pct") == "84.07"
+    assert _cell(table, so400m, "in1k_50k_pct") == "83.832"
+    assert _cell(table, so400m, "flickr_r1_pct") == "82.96"
+
     joined_notes = "\n".join(table.notes)  # type: ignore[attr-defined]
     assert "p7-abl-std-lora" in joined_notes
     assert "p7-abl-no-spatial" in joined_notes
@@ -702,6 +726,13 @@ def test_t14_phase7_casp_arms_lists_reference_and_tracked_arms(
         joined_notes
     )
     assert "IN-1k 50k drop = 0.040 pts" in joined_notes
+    assert (
+        "p7-casp-so400m-seed0: full CASP config "
+        "(base = siglip2-so400m-384, steps = 1200, seed = 0)." in joined_notes
+    )
+    assert "IN-1k 50k drop = 0.364 pts" in joined_notes
+    assert "Flickr30k 1k R@1 drop = 0.78 pts" in joined_notes
+    assert "Stage 6A siglip2-so400m-384 (377/491)" in joined_notes
 
 
 def test_t15a_phase7_param_accounting_reports_both_bases(
