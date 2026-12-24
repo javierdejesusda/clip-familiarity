@@ -59,6 +59,7 @@ def test_figures_are_written_as_pdf_and_png(tmp_path: pathlib.Path) -> None:
         "f8_casp_per_count",
         "f9_casp_dev_wise_ft",
         "f10_phase7_casp_arms",
+        "f11_phase7_stage7c",
     }
     for stem in stems:
         png = out / f"{stem}.png"
@@ -191,6 +192,28 @@ def test_f10_phase7_casp_arms_bars_and_reference_lines() -> None:
     assert any("casp-r1 T4 (33.8%)" in text for text in t4_legend)
     assert any("siglip2-gopt-384 T4 (26.2%)" in text for text in t4_legend)
     assert any("siglip2-so400m-384 T4 (24.0%)" in text for text in t4_legend)
+
+
+def test_f11_shows_every_seed_and_the_image_blind_gain() -> None:
+    results = _module("paper_data").Results(ROOT)
+
+    f11 = _module("paper_figures").f11_phase7_stage7c(results)
+
+    def heights(panel: int) -> list[list[float]]:
+        return [
+            [float(y) for _, y in dots.get_offsets()]
+            for dots in f11.axes[panel].collections
+            if isinstance(dots, PathCollection)
+        ]
+
+    t2 = [[434, 434, 441], [426, 441, 442], [438, 435, 444]]
+    pixmo = [[567, 593, 587], [507, 558, 528], [561]]
+    for panel, counts, items in ((0, t2, 491), (1, pixmo, 962)):
+        for drawn, expected in zip(heights(panel), counts, strict=True):
+            assert drawn == pytest.approx([100 * n / items for n in expected])
+    seen, blind = f11.axes[2].containers
+    assert [b.get_height() for b in seen] == [44, 47, 53, 27, 45, 38, 34]
+    assert [b.get_height() for b in blind] == [25, 14, 13, 21, 13, 10, 17]
 
 
 def test_f7_and_f10_include_so400m_arm() -> None:
