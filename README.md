@@ -149,8 +149,9 @@ What the numbers support:
   491 on T2 with three new seeds: 29.3 items more than the frozen base (95%
   interval over seeds 19.3 to 39.4), with the retention caps held. No
   difference from CASP is shown (-2.7 items, -12.5 to 7.2), and equality is
-  not shown either. The same holds for a loss that contrasts one wrong
-  number instead of nine captions (0.0, -18.9 to 18.9).
+  not shown either. The same holds between standard LoRA and the same recipe
+  with a loss that contrasts one wrong number instead of nine captions (0.0,
+  -18.9 to 18.9).
   - On PixMo-Count, which no training or selection step uses, standard LoRA
     gains 150 of 962 items (116.5 to 184.2; 44.9% to 60.5%). Phase 3 had
     already scored the test split of this set on other frozen models.

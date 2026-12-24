@@ -72,7 +72,7 @@ def test_tracked_results_lists_the_committed_files(data: ModuleType) -> None:
         "results/phase7-casp/p7-casp-so400m-seed0/eval_merged.json" in tracked
     )
     assert "results/phase7-stage7c/decision.json" in tracked
-    # The per-item cosines hold the sealed T4 items and stay out of git.
+    # The per-item cosines stay out of git; none of them comes from T4.
     assert not any("phase7-stage7c/scores" in path for path in tracked)
     assert all(path.startswith("results/") for path in tracked)
 
