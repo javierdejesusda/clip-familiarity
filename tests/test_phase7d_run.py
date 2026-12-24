@@ -1,5 +1,6 @@
 """Tests for the Stage 7D runner on small result files."""
 
+import importlib
 import json
 import pathlib
 from types import SimpleNamespace
@@ -11,6 +12,7 @@ import pytest
 
 from clipfam import phase5_run
 from clipfam import phase6_t4 as t4
+from clipfam import phase7_casp as casp7
 from clipfam import phase7c_run as run7c
 from clipfam import phase7d_run as run7d
 from clipfam.analysis import phase7c_controls as ctl
@@ -55,6 +57,11 @@ def _arrays(t2: int, pixmo: int) -> dict[str, npt.NDArray[Any]]:
             )
             for wording in ctl.template_grids([])
         },
+        **{
+            f"{name}.{part}": _cosines(truth(items), 300)
+            for name, items in ((T2, 491), (run7c.PIXMO, 962 + REMOVED))
+            for part in ("vision_only", "text_only", "step200")
+        },
     }
 
 
@@ -83,7 +90,14 @@ def stage(tmp_path: pathlib.Path) -> SimpleNamespace:
             {
                 "adapter": {"run_name": arm},
                 "logit_scale": 1.0,
-                "image_blind": {t4.T4_SET: {"seen_correct": 150}},
+                "image_blind": {
+                    name: {
+                        "items": items,
+                        "seen_correct": 150,
+                        "mean_image_correct": 44,
+                    }
+                    for name, items in ((T2, 491), (t4.T4_SET, 450))
+                },
             },
         )
         run7c._write_json(
@@ -228,6 +242,103 @@ def test_a_seed_without_its_evaluation_is_not_counted(
 def test_the_summary_needs_a_finished_seed(stage: SimpleNamespace) -> None:
     with pytest.raises(FileNotFoundError, match="natural-count"):
         run7d.run_summary(**stage.dirs)
+
+
+def _tables(
+    stage: SimpleNamespace, arms: tuple[str, ...], monkeypatch: Any
+) -> dict[str, Any]:
+    """Builds T17 from the summary of `stage` and committed stand-ins."""
+    monkeypatch.syspath_prepend(str(ROOT / "scripts" / "paper"))
+    tables = importlib.import_module("paper_tables")
+    real = tables.Results(ROOT)
+    run7d.run_summary(**stage.dirs)
+    pools = {
+        "natural": {n: ["x"] * (12 - n) for n in range(2, 11)},
+        "coco_grounded": {2: ["y"]},
+    }
+    files = {
+        f"results/phase7-stage7d/{name}": _saved(stage, name)
+        for name in (run7c.CONTROLS_FILE, run7c.DECISION_FILE)
+    }
+    path = "results/phase7-stage7c/controls.json"
+    files[path] = real.json(path)
+    for arm in arms:
+        record = real.json(
+            "results/phase7-casp/p7c-std-lora-seed2/eval_merged.json"
+        )
+        record = json.loads(json.dumps(record))
+        record["meta"]["run_name"] = arm
+        folder = f"results/phase7-casp/{arm}"
+        files[f"{folder}/eval_merged.json"] = record
+        spec = casp7.ARMS_BY_NAME[arm]
+        sampler = casp7.count_sampler(spec, pools)
+        files[f"{folder}/sampling.json"] = casp7.sampling_record(
+            spec, pools, [sampler.draw() for _ in range(spec.steps)]
+        )
+    built = tables.t17_phase7_stage7d(SimpleNamespace(json=files.get))
+    return {table.name: table for table in built}
+
+
+def test_paper_tables_compare_three_natural_seeds_with_the_balanced_ones(
+    stage: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for arm, t2, pixmo in zip(
+        ARMS, (410, 414, 412), (480, 490, 485), strict=True
+    ):
+        stage.add(arm, t2, pixmo)
+
+    built = _tables(stage, ARMS, monkeypatch)
+
+    assert [row[0] for row in built["t17a_stage7d_arms"].rows] == [*ARMS]
+    controls = built["t17b_stage7d_controls"]
+    rows = {
+        row[0]: dict(zip(controls.columns, row, strict=True))
+        for row in controls.rows
+    }
+    assert list(rows) == [*run7c.STD_LORA_ARMS, *ARMS]
+    assert rows[run7c.STD_LORA_ARMS[2]]["t2_correct"] == "441/491"
+    assert rows[run7c.STD_LORA_ARMS[2]]["pixmo_correct"] == "587/962"
+    assert rows[ARMS[1]]["t2_correct"] == "414/491"
+    assert rows[ARMS[1]]["pixmo_correct"] == "490/962"
+    assert rows[ARMS[1]]["count_sampling"] == "natural"
+    sampling = built["t17c_stage7d_sampling"]
+    assert sampling.columns[-3:] == tuple(
+        f"drawn_pct_seed{seed}" for seed in (1, 2, 3)
+    )
+    assert [row[:3] for row in sampling.rows[:2]] == [
+        ("2", "10", "1"),
+        ("3", "9", "0"),
+    ]
+    for column in (-3, -2, -1):
+        drawn = [float(row[column]) for row in sampling.rows]
+        assert sum(drawn) == pytest.approx(100, abs=0.1)
+        assert drawn[0] > 45
+    decided = {row[0]: row for row in built["t17d_stage7d_decisions"].rows}
+    primary = decided["primary: T2, balanced minus natural"]
+    assert primary[1].startswith("+24.3 [")
+    assert "; p = " in primary[1]
+    assert primary[2] == "balance_helps"
+    assert "Holm p = " in decided["secondary: PixMo-Count"][1]
+    share = decided["share of the T2 gain that natural counts lack"]
+    assert share[1].startswith("82.9")
+
+
+def test_paper_tables_show_a_stop_after_seed_1(
+    stage: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stage.add(ARMS[0], 430, 580)
+
+    built = _tables(stage, ARMS[:1], monkeypatch)
+
+    assert len(built["t17a_stage7d_arms"].rows) == 1
+    assert len(built["t17b_stage7d_controls"].rows) == 4
+    decided = [row[1:] for row in built["t17d_stage7d_decisions"].rows]
+    assert decided == [
+        ("T2 +6.3 items (limit 12); PixMo-Count +2.3 (limit 40)", "stop"),
+        ("-", "not tested"),
+        ("-", "not tested"),
+        ("-", "not tested"),
+    ]
 
 
 def test_the_balanced_reference_is_the_registered_evaluation() -> None:

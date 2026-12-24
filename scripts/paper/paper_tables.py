@@ -28,6 +28,7 @@ from clipfam.phase4_registry import COCO_FRESH
 from clipfam.phase4_registry import COCO_PROMINENT
 from clipfam.phase4_registry import PIXMO_MIXED
 from clipfam.phase4_registry import PRIMARY_SETS
+from clipfam.phase7_casp import LOSS_NINE_WAY
 from clipfam.phase7_casp import STAGE7B_ARMS
 from clipfam.phase7_casp import STAGE7C_ARMS
 from clipfam.phase7_casp import STAGE7D_ARMS
@@ -2668,6 +2669,212 @@ def t16_phase7_stage7c(results: Results) -> list[Table]:
                 "The encoder is not part of the Stage 7A summary (T13).",
             ),
         ),
+    ]
+
+
+_STAGE7D = "results/phase7-stage7d"
+
+
+def _t17a_arms(results: Results, arms: Sequence[str]) -> Table:
+    return Table(
+        "t17a_stage7d_arms",
+        "T17a. Phase 7 Stage 7D (post hoc): standard LoRA, natural counts",
+        _PHASE7_ARM_COLUMNS,
+        tuple(
+            _phase7_arm_row(
+                results.json(f"results/phase7-casp/{name}/eval_merged.json")
+            )
+            for name in arms
+        ),
+        (
+            "Source: results/phase7-casp/<arm>/eval_merged.json.",
+            "p7d-natural-count-seed<N> is p7c-std-lora-seed<N> (T16a) with "
+            "one change: batches follow the count frequencies of the "
+            "training pools instead of holding every count equally often.",
+        ),
+    )
+
+
+def _t17b_controls(
+    balanced: Mapping[str, Any], natural: Mapping[str, Any]
+) -> Table:
+    rows = []
+    for sampling, models in (("balanced", balanced), ("natural", natural)):
+        for name, model in models.items():
+            t2, pixmo = model["t2"], model["pixmo_count"]
+            blind4 = model["image_blind"]["T4"]
+            primary = str(pixmo["primary_wording"])
+            rows.append(
+                (
+                    name,
+                    sampling,
+                    f"{t2['correct']}/{t2['items']}",
+                    str(t2["with_offsets"]),
+                    str(t2["vision_only"]),
+                    str(t2["text_only"]),
+                    str(t2["step200"]),
+                    str(model["image_blind"]["T2"]["mean_image_correct"]),
+                    f"{pixmo['correct'][primary]}/{pixmo['items']}",
+                    str(pixmo["vision_only"]),
+                    str(pixmo["text_only"]),
+                    str(pixmo["step200"]),
+                    f"{blind4['seen_correct']}/{blind4['items']}",
+                    str(blind4["mean_image_correct"]),
+                )
+            )
+    return Table(
+        "t17b_stage7d_controls",
+        "T17b. Phase 7 Stage 7D (post hoc): balanced against natural counts",
+        (
+            "model",
+            "count_sampling",
+            "t2_correct",
+            "t2_with_offsets",
+            "t2_vision_only",
+            "t2_text_only",
+            "t2_step200",
+            "t2_mean_image",
+            "pixmo_correct",
+            "pixmo_vision_only",
+            "pixmo_text_only",
+            "pixmo_step200",
+            "t4_correct",
+            "t4_mean_image",
+        ),
+        tuple(rows),
+        (
+            f"Source: {_STAGE7C}/controls.json and {_STAGE7D}/controls.json. "
+            "Columns as in T16b.",
+        ),
+    )
+
+
+def _t17c_sampling(records: Mapping[str, Mapping[str, Any]]) -> Table:
+    first = next(iter(records.values()))
+    sources = tuple(first["pool_items"])
+    rows = tuple(
+        (
+            count,
+            *(str(first["pool_items"][source][count]) for source in sources),
+            *(
+                f"{_pct(record['slots_by_count'][count] / record['slots'])}"
+                for record in records.values()
+            ),
+        )
+        for count in first["slots_by_count"]
+    )
+    return Table(
+        "t17c_stage7d_sampling",
+        "T17c. Phase 7 Stage 7D (post hoc): counts in the training batches",
+        (
+            "count",
+            *(f"pool_{source}" for source in sources),
+            *(f"drawn_pct_{name.rsplit('-', 1)[1]}" for name in records),
+        ),
+        rows,
+        (
+            "Source: results/phase7-casp/<arm>/sampling.json. pool_<source> "
+            "is the number of training items; drawn_pct is the share of the "
+            f"{first['slots']} count items of a run. The balanced recipe "
+            f"draws every count {_pct(1 / 9)}% of the time.",
+        ),
+    )
+
+
+def _t17d_decisions(decision: Mapping[str, Any]) -> Table:
+    check, balance = decision["first_seed"], decision["balance"]
+    rows = [
+        (
+            "check after seed 1: distance from the balanced mean",
+            f"T2 {float(check['t2_gap_items']):+.1f} items (limit "
+            f"{check['min_t2_gap_items']}); PixMo-Count "
+            f"{float(check['pixmo_gap_items']):+.1f} (limit "
+            f"{check['min_pixmo_gap_items']})",
+            "go on" if check["go_on"] else "stop",
+        )
+    ]
+    for key, label in (
+        ("primary", "primary: T2, balanced minus natural"),
+        ("with_offsets", "secondary: T2 with number offsets"),
+        ("pixmo_count", "secondary: PixMo-Count"),
+    ):
+        if balance is None:
+            rows.append((label, "-", "not tested"))
+            continue
+        entry = balance[key]
+        low, high = entry["ci90_items"]
+        rows.append(
+            (
+                label,
+                f"{_seed_gain(entry)} items; 90% interval "
+                f"[{float(low):+.1f}, {float(high):+.1f}]; "
+                f"{'p' if key == 'primary' else 'Holm p'} = "
+                f"{_p(float(entry['p_holm']))}",
+                str(entry["verdict"]),
+            )
+        )
+    if balance is not None:
+        share, caps = balance["share_of_gain"], balance["natural_caps"]
+        rows.append(
+            (
+                "share of the T2 gain that natural counts lack",
+                "-" if share is None else f"{_pct(float(share))}%",
+                "-",
+            )
+        )
+        rows.append(
+            (
+                "retention caps held by every natural seed",
+                ", ".join(f"{k} {_yes(v)}" for k, v in caps.items()),
+                "-",
+            )
+        )
+    return Table(
+        "t17d_stage7d_decisions",
+        "T17d. Phase 7 Stage 7D (post hoc): committed rules and verdicts",
+        ("rule", "result", "verdict"),
+        tuple(rows),
+        (
+            f"Source: {_STAGE7D}/decision.json. The rules were committed as "
+            f"{decision['rules_commit']} before any run code. The three "
+            "balanced seeds were known by then. Seeds 2 and 3 run only when "
+            "seed 1 reaches a limit, which can bias the size of a difference.",
+        ),
+    )
+
+
+def t17_phase7_stage7d(results: Results) -> list[Table]:
+    """Builds T17a to T17d for the post hoc natural-count control.
+
+    Args:
+        results: The tracked result reader.
+
+    Returns:
+        The natural-count arms, their controls next to the balanced seeds,
+        the counts they were trained on, and the decisions.
+    """
+    natural = results.json(f"{_STAGE7D}/controls.json")["models"]
+    known = results.json(f"{_STAGE7C}/controls.json")["models"]
+    decision = results.json(f"{_STAGE7D}/decision.json")
+    arms = [
+        arm.run_name for arm in STAGE7D_ARMS if arm.seed in decision["seeds"]
+    ]
+    twins = [
+        arm.run_name for arm in STAGE7C_ARMS if arm.count_loss == LOSS_NINE_WAY
+    ]
+    return [
+        _t17a_arms(results, arms),
+        _t17b_controls(
+            {name: known[name] for name in twins},
+            {name: natural[name] for name in arms},
+        ),
+        _t17c_sampling(
+            {
+                name: results.json(f"results/phase7-casp/{name}/sampling.json")
+                for name in arms
+            }
+        ),
+        _t17d_decisions(decision),
     ]
 
 
