@@ -29,6 +29,7 @@ from clipfam.phase4_registry import COCO_PROMINENT
 from clipfam.phase4_registry import PIXMO_MIXED
 from clipfam.phase4_registry import PRIMARY_SETS
 from clipfam.phase7_casp import STAGE7B_ARMS
+from clipfam.phase7_casp import STAGE7C_ARMS
 
 DECIDED_RUNS = (
     "pilot",
@@ -1620,6 +1621,43 @@ def t12_phase6_casp(results: Results) -> list[Table]:
     ]
 
 
+_PHASE7_AUDIT_COLUMNS = (
+    "encoder",
+    "corpus",
+    "license",
+    "params_m",
+    "parity_10k_pct",
+    "in1k_50k_pct",
+    "flickr_r1_pct",
+    "t2_correct",
+    "t2_top1_pct",
+    "t1_rho_wc",
+    "t3_rho_wc",
+    "t4_correct",
+    "t4_top1_pct",
+)
+
+
+def _phase7_audit_row(detail: Mapping[str, Any]) -> tuple[str, ...]:
+    in50k = detail.get("imagenet_50k")
+    t2, t4 = detail["t2"], detail["t4"]
+    return (
+        str(detail["encoder"]),
+        str(detail["corpus"]),
+        str(detail["license_id"]),
+        _params_m(int(detail["params"]["total"])),
+        _f2(float(detail["parity"]["measured_top1"])),
+        "-" if in50k is None else _f3(float(in50k["top1"])),
+        _f2(float(detail["flickr_1k"]["r1"])),
+        f"{t2['correct']}/{t2['items']}",
+        _pct(int(t2["correct"]) / int(t2["items"])),
+        _f4(float(detail["t1"]["s"]["weighted"])),
+        _f4(float(detail["t3"]["s"]["weighted"])),
+        f"{t4['correct']}/{t4['items']}",
+        _pct(int(t4["correct"]) / int(t4["items"])),
+    )
+
+
 def t13_phase7_audit(results: Results) -> Table:
     """Builds T13: Phase 7 Stage 7A 2025-2026 audit and sealed T4.
 
@@ -1636,29 +1674,8 @@ def t13_phase7_audit(results: Results) -> Table:
     rows: list[tuple[str, ...]] = []
     for row in summary["rows"]:
         enc = str(row["encoder"])
-        detail = results.json(f"results/phase7-audit/{enc}.json")
-        in50k = detail.get("imagenet_50k")
-        in50k_cell = _f3(float(in50k["top1"])) if in50k is not None else "-"
-        t2_c = int(row["t2_correct"])
-        t2_n = int(row["t2_items"])
-        t4_c = int(row["t4_correct"])
-        t4_n = int(row["t4_items"])
         rows.append(
-            (
-                enc,
-                str(row["corpus"]),
-                str(row["license_id"]),
-                _params_m(int(detail["params"]["total"])),
-                _f2(float(row["in10k_top1"])),
-                in50k_cell,
-                _f2(float(row["flickr_r1"])),
-                f"{t2_c}/{t2_n}",
-                _pct(t2_c / t2_n),
-                _f4(float(row["t1_s_weighted"])),
-                _f4(float(row["t3_s_weighted"])),
-                f"{t4_c}/{t4_n}",
-                _pct(t4_c / t4_n),
-            )
+            _phase7_audit_row(results.json(f"results/phase7-audit/{enc}.json"))
         )
     so_in = so400m["imagenet_50k"]
     so_fl = so400m["flickr_1k"]
@@ -1685,21 +1702,7 @@ def t13_phase7_audit(results: Results) -> Table:
         "t13_phase7_audit",
         "T13. Phase 7 Stage 7A: 2025-2026 frozen dual-encoder audit and "
         "sealed T4",
-        (
-            "encoder",
-            "corpus",
-            "license",
-            "params_m",
-            "parity_10k_pct",
-            "in1k_50k_pct",
-            "flickr_r1_pct",
-            "t2_correct",
-            "t2_top1_pct",
-            "t1_rho_wc",
-            "t3_rho_wc",
-            "t4_correct",
-            "t4_top1_pct",
-        ),
+        _PHASE7_AUDIT_COLUMNS,
         tuple(rows),
         (
             "Source: results/phase7-audit/summary.json, per-encoder "
@@ -1740,6 +1743,7 @@ def tracked_phase7_casp_arms(results: Results) -> list[str]:
     Returns:
         Arm names whose `results/phase7-casp/<arm>/eval_merged.json` is
         tracked, ordered by `STAGE7B_ARMS` followed by any extra tracked arms.
+        Stage 7C arms have their own table and are left out.
     """
     prefix = "results/phase7-casp/"
     suffix = "/eval_merged.json"
@@ -1750,6 +1754,7 @@ def tracked_phase7_casp_arms(results: Results) -> list[str]:
         and path.endswith(suffix)
         and "/" not in path[len(prefix) : -len(suffix)]
     }
+    present -= {arm.run_name for arm in STAGE7C_ARMS}
     ordered = [arm.run_name for arm in STAGE7B_ARMS if arm.run_name in present]
     extra = sorted(present - set(ordered))
     return [*ordered, *extra]
@@ -1796,6 +1801,61 @@ def _phase7_arm_note(arm_name: str, cfg: Mapping[str, Any]) -> str:
     return (
         f"{arm_name}: full CASP config (base = {cfg['base_name']}, "
         f"steps = {int(cfg['steps'])}, seed = {int(cfg['seed'])})."
+    )
+
+
+_PHASE7_ARM_COLUMNS = (
+    "arm",
+    "mode",
+    "base",
+    "steps",
+    "ckpt_step",
+    "alpha_vis",
+    "alpha_text",
+    "t2_correct",
+    "t2_mcnemar_vs_base_p",
+    "t2_mcnemar_vs_casp_r1_p",
+    "t4_correct",
+    "t4_mcnemar_vs_base_p",
+    "t4_mcnemar_vs_casp_r1_p",
+    "t1_rho_wc",
+    "t3_rho_wc",
+    "t3_5cat_rho_wc",
+    "in1k_10k_pct",
+    "in1k_50k_pct",
+    "flickr_r1_pct",
+)
+
+
+def _phase7_arm_row(ev: Mapping[str, Any]) -> tuple[str, ...]:
+    arm_cfg, meta, scores = ev["arm"], ev["meta"], ev["scores"]
+    paired = scores.get("paired_tests", {})
+    in50k = scores.get("imagenet_50k")
+
+    def p_of(test: str) -> str:
+        entry = paired.get(test)
+        return "-" if entry is None else _p(float(entry["p_value"]))
+
+    return (
+        str(meta["run_name"]),
+        str(arm_cfg["mode"]),
+        str(meta["base_name"]),
+        str(int(arm_cfg["steps"])),
+        str(int(meta["checkpoint_step"])),
+        _f2(float(meta["alpha_vis"])),
+        _f2(float(meta["alpha_text"])),
+        f"{scores['t2']['correct']}/{scores['t2']['items']}",
+        p_of("t2_mcnemar_vs_base"),
+        p_of("t2_mcnemar_vs_casp_r1"),
+        f"{scores['t4']['correct']}/{scores['t4']['items']}",
+        p_of("t4_mcnemar_vs_base"),
+        p_of("t4_mcnemar_vs_casp_r1"),
+        _f4(float(scores["t1_rho_wc"])),
+        _f4(float(scores["t3_rho_wc"])),
+        _f4(float(scores["t3_5cat_rho_wc"])),
+        _f2(float(scores["imagenet_10k"]["top1"])),
+        "-" if in50k is None else _f3(float(in50k["top1"])),
+        _f2(float(scores["flickr_1k"]["r1"])),
     )
 
 
@@ -1867,47 +1927,9 @@ def t14_phase7_casp_arms(results: Results) -> Table:
         cfg = (
             results.json(cfg_path) if cfg_path in results.tracked else ev["arm"]
         )
-        arm_cfg = ev["arm"]
         meta = ev["meta"]
-        scores = ev["scores"]
-        paired = scores.get("paired_tests", {})
-        mc_t2_base = paired.get("t2_mcnemar_vs_base")
-        mc_t2 = paired.get("t2_mcnemar_vs_casp_r1")
-        mc_t4_base = paired.get("t4_mcnemar_vs_base")
-        mc_t4 = paired.get("t4_mcnemar_vs_casp_r1")
-        in50k = scores.get("imagenet_50k")
-        in1k_50k_pct = "-" if in50k is None else _f3(float(in50k["top1"]))
-        rows.append(
-            (
-                str(meta["run_name"]),
-                str(arm_cfg["mode"]),
-                str(meta["base_name"]),
-                str(int(arm_cfg["steps"])),
-                str(int(meta["checkpoint_step"])),
-                _f2(float(meta["alpha_vis"])),
-                _f2(float(meta["alpha_text"])),
-                f"{scores['t2']['correct']}/{scores['t2']['items']}",
-                (
-                    _p(float(mc_t2_base["p_value"]))
-                    if mc_t2_base is not None
-                    else "-"
-                ),
-                _p(float(mc_t2["p_value"])) if mc_t2 is not None else "-",
-                f"{scores['t4']['correct']}/{scores['t4']['items']}",
-                (
-                    _p(float(mc_t4_base["p_value"]))
-                    if mc_t4_base is not None
-                    else "-"
-                ),
-                _p(float(mc_t4["p_value"])) if mc_t4 is not None else "-",
-                _f4(float(scores["t1_rho_wc"])),
-                _f4(float(scores["t3_rho_wc"])),
-                _f4(float(scores["t3_5cat_rho_wc"])),
-                _f2(float(scores["imagenet_10k"]["top1"])),
-                in1k_50k_pct,
-                _f2(float(scores["flickr_1k"]["r1"])),
-            )
-        )
+        paired = ev["scores"].get("paired_tests", {})
+        rows.append(_phase7_arm_row(ev))
         notes.append(_phase7_arm_note(arm_name, cfg))
         rg = ev.get("retention_guards")
         if isinstance(rg, Mapping):
@@ -1946,27 +1968,7 @@ def t14_phase7_casp_arms(results: Results) -> Table:
     return Table(
         "t14_phase7_casp_arms",
         "T14. Phase 7 Stage 7B: CASP ablations and replications vs casp-r1",
-        (
-            "arm",
-            "mode",
-            "base",
-            "steps",
-            "ckpt_step",
-            "alpha_vis",
-            "alpha_text",
-            "t2_correct",
-            "t2_mcnemar_vs_base_p",
-            "t2_mcnemar_vs_casp_r1_p",
-            "t4_correct",
-            "t4_mcnemar_vs_base_p",
-            "t4_mcnemar_vs_casp_r1_p",
-            "t1_rho_wc",
-            "t3_rho_wc",
-            "t3_5cat_rho_wc",
-            "in1k_10k_pct",
-            "in1k_50k_pct",
-            "flickr_r1_pct",
-        ),
+        _PHASE7_ARM_COLUMNS,
         tuple(rows),
         tuple(notes),
     )
@@ -2388,6 +2390,286 @@ def t15_phase7_diagnostics(results: Results) -> list[Table]:
     ]
 
 
+_STAGE7C = "results/phase7-stage7c"
+_STAGE7C_ADDED_ENCODER = "qwen3-vl-embedding-2b"
+_STAGE7C_WORDINGS = (
+    "readout",
+    "shows",
+    "image_of",
+    "i_count",
+    "number_is",
+    "exactly",
+    "digits",
+)
+
+
+def _in_model_order(by_model: Mapping[str, Any]) -> list[tuple[str, Any]]:
+    """Orders the base, `casp-r1` and the arms; the files sort by name."""
+    order = (
+        "siglip2-gopt-384",
+        "casp-r1",
+        *(arm.run_name for arm in STAGE7C_ARMS),
+    )
+    return sorted(by_model.items(), key=lambda pair: order.index(pair[0]))
+
+
+def _t16a_arms(results: Results) -> Table:
+    rows = [
+        _phase7_arm_row(
+            results.json(f"results/phase7-casp/{arm.run_name}/eval_merged.json")
+        )
+        for arm in STAGE7C_ARMS
+    ]
+    return Table(
+        "t16a_stage7c_arms",
+        "T16a. Phase 7 Stage 7C (post hoc): LoRA recipes, three seeds each",
+        _PHASE7_ARM_COLUMNS,
+        tuple(rows),
+        (
+            "Source: results/phase7-casp/<arm>/eval_merged.json.",
+            "p7c-std-lora-seed<N>: standard LoRA with the 9-way count loss. "
+            "p7c-single-neg-seed<N>: the same recipe with a loss that "
+            "contrasts one wrong number. Seeds 1 to 3 are new; the replay "
+            "order follows the seed. The full ImageNet-1k validation set ran "
+            "on standard-LoRA seed 1 only.",
+        ),
+    )
+
+
+def _t16b_controls(models: Mapping[str, Any]) -> Table:
+    rows = []
+    for name, model in _in_model_order(models):
+        t2, pixmo = model["t2"], model["pixmo_count"]
+        blind2, blind4 = model["image_blind"]["T2"], model["image_blind"]["T4"]
+        t1, t3 = model["ranking"]["T1"], model["ranking"]["T3"]
+        pixmo_items = int(pixmo["items"])
+        primary = str(pixmo["primary_wording"])
+
+        def cell(record: Mapping[str, Any], key: str) -> str:
+            return str(record[key]) if key in record else "-"
+
+        rows.append(
+            (
+                name,
+                f"{t2['correct']}/{t2['items']}",
+                str(t2["with_offsets"]),
+                cell(t2, "vision_only"),
+                cell(t2, "text_only"),
+                cell(t2, "step200"),
+                str(blind2["mean_image_correct"]),
+                f"{float(blind2['shuffle_mean_correct']):.1f}",
+                f"{blind4['seen_correct']}/{blind4['items']}",
+                str(blind4["mean_image_correct"]),
+                f"{float(blind4['shuffle_mean_correct']):.1f}",
+                f"{pixmo['correct'][primary]}/{pixmo_items}",
+                _pct(int(pixmo["correct"][primary]) / pixmo_items),
+                cell(pixmo, "vision_only"),
+                cell(pixmo, "text_only"),
+                cell(pixmo, "step200"),
+                _f4(float(t1["exact_acc"])),
+                _f4(float(t1["count_aware_mrr"])),
+                _f4(float(t3["exact_acc"])),
+                _f4(float(t3["count_aware_mrr"])),
+            )
+        )
+    blind = next(iter(models.values()))["image_blind"]
+    return Table(
+        "t16b_stage7c_controls",
+        "T16b. Phase 7 Stage 7C (post hoc): controls of the counting gain",
+        (
+            "model",
+            "t2_correct",
+            "t2_with_offsets",
+            "t2_vision_only",
+            "t2_text_only",
+            "t2_step200",
+            "t2_mean_image",
+            "t2_shuffled_mean",
+            "t4_correct",
+            "t4_mean_image",
+            "t4_shuffled_mean",
+            "pixmo_correct",
+            "pixmo_top1_pct",
+            "pixmo_vision_only",
+            "pixmo_text_only",
+            "pixmo_step200",
+            "t1_exact_acc",
+            "t1_count_aware_mrr",
+            "t3_exact_acc",
+            "t3_count_aware_mrr",
+        ),
+        tuple(rows),
+        (
+            f"Source: {_STAGE7C}/controls.json.",
+            "with_offsets adds one offset per number, fitted on the natural "
+            "Dev items of the same model. vision_only and text_only merge "
+            "the adapter into one tower. mean_image replaces every image by "
+            "the average image embedding, shuffled gives each item the image "
+            "of another one. An image-blind score shows a text prior from "
+            f"{blind['T2']['threshold']}/{blind['T2']['items']} on T2 and "
+            f"{blind['T4']['threshold']}/{blind['T4']['items']} on T4.",
+            "PixMo-Count uses the first unseen wording and leaves out the "
+            "images near a training or Dev image "
+            f"({_STAGE7C}/pixmo-overlap.json).",
+        ),
+    )
+
+
+def _t16c_wordings(models: Mapping[str, Any]) -> Table:
+    rows = []
+    for name, model in _in_model_order(models):
+        pixmo = model["pixmo_count"]
+        for wording in _STAGE7C_WORDINGS:
+            cells = [name, wording]
+            for set_name in ("T1", "T3"):
+                ranking = model["ranking"][set_name]
+                cells.append(_f4(float(ranking["rho_wc"][wording])))
+                cells.append(_fmt_boot(ranking["gain_over_base"].get(wording)))
+            cells.append(f"{pixmo['correct'][wording]}/{pixmo['items']}")
+            rows.append(tuple(cells))
+    return Table(
+        "t16c_stage7c_wordings",
+        "T16c. Phase 7 Stage 7C (post hoc): results under other wordings",
+        (
+            "model",
+            "wording",
+            "t1_rho_wc",
+            "t1_gain_over_base",
+            "t3_rho_wc",
+            "t3_gain_over_base",
+            "pixmo_correct",
+        ),
+        tuple(rows),
+        (
+            f"Source: {_STAGE7C}/controls.json. Gains carry the paired 95% "
+            "image-bootstrap interval.",
+            "readout is the registered wording and a training wording; "
+            "digits is the same wording with digits; no training batch uses "
+            "the other five.",
+        ),
+    )
+
+
+def _seed_gain(rule: Mapping[str, Any]) -> str:
+    low, high = rule["ci95_items"]
+    mean = rule.get("mean_gain_items", rule.get("mean_difference_items"))
+    return f"{float(mean):+.1f} [{float(low):+.1f}, {float(high):+.1f}]"
+
+
+def _t16d_decisions(decision: Mapping[str, Any]) -> Table:
+    gain, outside = decision["primary_gain"], decision["outside_set"]
+    calibration = decision["calibration"]
+    rows = [
+        (
+            "primary: T2 gain of standard LoRA over the base",
+            f"{_seed_gain(gain)} items; caps held: "
+            + ", ".join(f"{k} {_yes(v)}" for k, v in gain["caps"].items()),
+            str(gain["verdict"]),
+        )
+    ]
+    for name, entry in decision["recipes"].items():
+        low, high = entry["ci90_items"]
+        rows.append(
+            (
+                f"secondary: {name.replace('_', ' ')} on T2",
+                f"{_seed_gain(entry)} items; 90% interval "
+                f"[{float(low):+.1f}, {float(high):+.1f}]; Holm p = "
+                f"{_p(float(entry['p_holm']))}",
+                str(entry["verdict"]),
+            )
+        )
+    share = calibration["share_explained"]
+    rows += [
+        (
+            "number offsets on the base",
+            f"T2 = {calibration['base_offset_t2']} against a mean of "
+            f"{float(calibration['recipe_mean_t2']):.1f}; share of the gain = "
+            + ("-" if share is None else f"{_pct(float(share))}%"),
+            str(calibration["verdict"]),
+        ),
+        (
+            "PixMo-Count gain of standard LoRA over the base",
+            f"{_seed_gain(outside)} items",
+            str(outside["verdict"]),
+        ),
+    ]
+    for name, entry in _in_model_order(decision["t4_headline"]):
+        rows.append(
+            (
+                f"T4 text prior: {name}",
+                f"gain {entry['gain_items']:+d} items; with the mean image "
+                f"{entry['blind_gain_items']:+d}",
+                str(entry["verdict"]),
+            )
+        )
+    rows.append(
+        (
+            "T4 text prior: standard LoRA, all seeds",
+            "-",
+            str(decision["t4_headline_std_lora"]),
+        )
+    )
+    for name, sets in _in_model_order(decision["wordings"]):
+        for set_name, entry in sets.items():
+            failing = ", ".join(entry["failing"]) or "none"
+            rows.append(
+                (
+                    f"{set_name} under unseen wordings: {name}",
+                    f"failing: {failing}; digits: {entry['digits_verdict']}",
+                    str(entry["verdict"]),
+                )
+            )
+    for set_name, verdict in decision["wordings_std_lora"].items():
+        rows.append(
+            (
+                f"{set_name} under unseen wordings: standard LoRA, all seeds",
+                "-",
+                str(verdict),
+            )
+        )
+    return Table(
+        "t16d_stage7c_decisions",
+        "T16d. Phase 7 Stage 7C (post hoc): committed rules and verdicts",
+        ("rule", "result", "verdict"),
+        tuple(rows),
+        (
+            f"Source: {_STAGE7C}/decision.json. The rules were committed as "
+            f"{decision['rules_commit']} before the first run. Intervals are "
+            "95% over training seeds unless stated.",
+        ),
+    )
+
+
+def t16_phase7_stage7c(results: Results) -> list[Table]:
+    """Builds T16a to T16e for the post hoc Stage 7C controls.
+
+    Args:
+        results: The tracked result reader.
+
+    Returns:
+        The six arms, the controls, the wordings, the decisions, and the
+        audit of the encoder added after Stage 7A.
+    """
+    models = results.json(f"{_STAGE7C}/controls.json")["models"]
+    added = results.json(f"results/phase7-audit/{_STAGE7C_ADDED_ENCODER}.json")
+    return [
+        _t16a_arms(results),
+        _t16b_controls(models),
+        _t16c_wordings(models),
+        _t16d_decisions(results.json(f"{_STAGE7C}/decision.json")),
+        Table(
+            "t16e_stage7c_added_encoder",
+            "T16e. Phase 7 Stage 7C (post hoc): audit of an added encoder",
+            _PHASE7_AUDIT_COLUMNS,
+            (_phase7_audit_row(added),),
+            (
+                f"Source: results/phase7-audit/{_STAGE7C_ADDED_ENCODER}.json. "
+                "The encoder is not part of the Stage 7A summary (T13).",
+            ),
+        ),
+    ]
+
+
 def build_tables(root: pathlib.Path) -> list[Table]:
     """Builds every paper table from the tracked result files.
 
@@ -2395,7 +2677,7 @@ def build_tables(root: pathlib.Path) -> list[Table]:
         root: The repository root.
 
     Returns:
-        T1 to T15 (with their sub-tables) and the derived secondary labels.
+        T1 to T16 (with their sub-tables) and the derived secondary labels.
     """
     results = Results(root)
     return [
@@ -2415,6 +2697,7 @@ def build_tables(root: pathlib.Path) -> list[Table]:
         t13_phase7_audit(results),
         t14_phase7_casp_arms(results),
         *t15_phase7_diagnostics(results),
+        *t16_phase7_stage7c(results),
     ]
 
 

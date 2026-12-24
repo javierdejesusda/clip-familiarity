@@ -55,7 +55,7 @@ def _cell(table: object, row: list[str], column: str) -> str:
 def test_tracked_results_lists_the_committed_files(data: ModuleType) -> None:
     tracked = data.tracked_results(ROOT)
 
-    assert len(tracked) == 226
+    assert len(tracked) == 263
     assert "results/phase4/decision.json" in tracked
     assert "results/phase5-step-a/decision.json" in tracked
     assert "results/phase5-step-b/decision.json" in tracked
@@ -71,6 +71,9 @@ def test_tracked_results_lists_the_committed_files(data: ModuleType) -> None:
     assert (
         "results/phase7-casp/p7-casp-so400m-seed0/eval_merged.json" in tracked
     )
+    assert "results/phase7-stage7c/decision.json" in tracked
+    # The per-item cosines stay out of git; none of them comes from T4.
+    assert not any("phase7-stage7c/scores" in path for path in tracked)
     assert all(path.startswith("results/") for path in tracked)
 
 
@@ -83,7 +86,7 @@ def test_loader_refuses_an_untracked_path(data: ModuleType) -> None:
         source.text("pyproject.toml")
 
 
-def test_build_tables_returns_t1_to_t15_and_the_labels(
+def test_build_tables_returns_t1_to_t16_and_the_labels(
     built: dict[str, object],
 ) -> None:
     assert set(built) == {
@@ -111,6 +114,11 @@ def test_build_tables_returns_t1_to_t15_and_the_labels(
         "t15b_phase7_merged_parity_and_tied_alpha",
         "t15c_phase7_matched_probes",
         "t15d_phase7_fixed_axis_and_t4_overlap",
+        "t16a_stage7c_arms",
+        "t16b_stage7c_controls",
+        "t16c_stage7c_wordings",
+        "t16d_stage7c_decisions",
+        "t16e_stage7c_added_encoder",
         "secondary_labels",
     }
 
@@ -915,6 +923,8 @@ def test_t14_discovers_future_arms_in_registry_order(
 
     extra = {
         "results/phase7-casp/p7-casp-so400m-seed0/eval_merged.json": so400m_ev,
+        # A Stage 7C arm belongs to T16 and must not add a row here.
+        "results/phase7-casp/p7c-std-lora-seed1/eval_merged.json": template_ev,
     }
 
     class _StubResults:

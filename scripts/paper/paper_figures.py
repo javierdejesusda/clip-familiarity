@@ -1,4 +1,4 @@
-"""Paper figures F1 to F5 and Phase 5/6/7 figures F7 to F10.
+"""Paper figures F1 to F5 and Phase 5/6/7 figures F7 to F11.
 
 F6 (context across phases) is left out until the owner asks for it
 (plan section 11, R9). Each figure is written as PDF and PNG.
@@ -25,6 +25,7 @@ import paper_tables
 from clipfam.analysis.phase4_decision import CHANCE
 from clipfam.analysis.phase4_decision import EQUIVALENCE_MARGIN
 from clipfam.analysis.phase4_decision import MIN_RHO
+from clipfam.analysis.phase7c_decision import CASP_T2_CORRECT
 from clipfam.phase4_registry import PRIMARY_SETS
 
 INK = "#1f2933"
@@ -1121,6 +1122,125 @@ def f10_phase7_casp_arms(results: Results) -> Figure:
     return figure
 
 
+def _seed_panel(
+    ax: Axes, groups: Sequence[tuple[str, Sequence[float]]], base: float
+) -> None:
+    """Draws one dot per training seed, the group mean and the base line."""
+    for x, (_, values) in enumerate(groups):
+        spread = 0.09 * (len(values) - 1)
+        offsets = [0.18 * index - spread for index in range(len(values))]
+        ax.scatter(
+            [x + offset for offset in offsets],
+            values,
+            s=26,
+            color=(AXIS, PLURAL, CASP)[x],
+            zorder=3,
+        )
+        mean = sum(values) / len(values)
+        ax.hlines(mean, x - 0.32, x + 0.32, color=INK, linewidth=1.2, zorder=2)
+        ax.annotate(
+            f"{mean:.1f}",
+            (x + 0.34, mean),
+            fontsize=6.6,
+            va="center",
+        )
+    ax.axhline(base, color=MUTED, linestyle=":", linewidth=1.0)
+    ax.annotate(
+        f"frozen base {base:.1f}",
+        (-0.45, base),
+        xytext=(0, 3),
+        textcoords="offset points",
+        fontsize=6.6,
+        color=MUTED,
+    )
+    ax.set_xticks(range(len(groups)), [name for name, _ in groups])
+    ax.set_xlim(-0.5, len(groups) - 0.25)
+    ax.set_ylabel("9-way top-1 accuracy (%)")
+
+
+def f11_phase7_stage7c(results: Results) -> Figure:
+    """Draws F11: the Stage 7C recipes per seed and the image-blind check.
+
+    Args:
+        results: The tracked result reader.
+
+    Returns:
+        Three panels: CountBench-491 and PixMo-Count accuracy per training
+        seed of each recipe, and the T4 gain over the frozen base with the
+        real images and with the average image in their place.
+    """
+    models = results.json("results/phase7-stage7c/controls.json")["models"]
+    base = models["siglip2-gopt-384"]
+    recipes = (
+        ("standard\nLoRA", [m for m in models if "std-lora" in m]),
+        ("one wrong\nnumber", [m for m in models if "single-neg" in m]),
+        ("CASP", ["casp-r1"]),
+    )
+
+    def pixmo(model: Mapping[str, Any]) -> float:
+        record = model["pixmo_count"]
+        correct = record["correct"][record["primary_wording"]]
+        return 100.0 * int(correct) / int(record["items"])
+
+    items = int(base["t2"]["items"])
+    t2 = [
+        (name, [100.0 * int(models[m]["t2"]["correct"]) / items for m in arms])
+        for name, arms in recipes[:2]
+    ]
+    t2.append(("CASP", [100.0 * n / items for n in CASP_T2_CORRECT]))
+
+    figure = Figure(figsize=(8.8, 3.0), layout="constrained")
+    ax_t2, ax_pixmo, ax_blind = figure.subplots(1, 3)
+    _seed_panel(ax_t2, t2, 100.0 * int(base["t2"]["correct"]) / items)
+    ax_t2.set_ylim(81.0, 92.0)
+    ax_t2.set_title("A. CountBench-491 (T2)", loc="left")
+    _seed_panel(
+        ax_pixmo,
+        [(name, [pixmo(models[m]) for m in arms]) for name, arms in recipes],
+        pixmo(base),
+    )
+    ax_pixmo.set_ylim(42.0, 65.0)
+    ax_pixmo.set_title("B. PixMo-Count", loc="left")
+
+    blind = [
+        model["image_blind"]["T4"]
+        for model in (base, *(models[m] for _, a in recipes for m in a))
+    ]
+    seen = [r["seen_correct"] - blind[0]["seen_correct"] for r in blind[1:]]
+    mean_image = [
+        r["mean_image_correct"] - blind[0]["mean_image_correct"]
+        for r in blind[1:]
+    ]
+    x = list(range(len(seen)))
+    ax_blind.bar(
+        [i - 0.2 for i in x], seen, 0.38, color=AXIS, label="real image"
+    )
+    ax_blind.bar(
+        [i + 0.2 for i in x],
+        mean_image,
+        0.38,
+        color=MUTED,
+        label="average image",
+    )
+    ax_blind.set_xticks(
+        x,
+        [
+            f"{prefix}{seed}"
+            for prefix, (_, arms) in zip(("L", "W", "C"), recipes, strict=True)
+            for seed in (range(1, 4) if len(arms) > 1 else (0,))
+        ],
+    )
+    ax_blind.set_xlabel(
+        "L = standard LoRA, W = one wrong\nnumber, C = CASP; digit = seed"
+    )
+    ax_blind.set_ylabel("T4 items gained over the base")
+    ax_blind.set_ylim(0, 68)
+    ax_blind.legend(loc="upper left", ncols=2, fontsize=6.6)
+    ax_blind.set_title("C. T4 gain, real and average image", loc="left")
+    figure.suptitle("F11. Phase 7 Stage 7C (post hoc): recipes and controls")
+    return figure
+
+
 FIGURES: tuple[tuple[str, Callable[[Results], Figure]], ...] = (
     ("f1_phase_map", f1_phase_map),
     ("f2_phase4_primary", f2_phase4_primary),
@@ -1131,6 +1251,7 @@ FIGURES: tuple[tuple[str, Callable[[Results], Figure]], ...] = (
     ("f8_casp_per_count", f8_casp_per_count),
     ("f9_casp_dev_wise_ft", f9_casp_dev_wise_ft),
     ("f10_phase7_casp_arms", f10_phase7_casp_arms),
+    ("f11_phase7_stage7c", f11_phase7_stage7c),
 )
 
 

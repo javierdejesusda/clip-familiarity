@@ -1,0 +1,71 @@
+{
+ "advice": "go",
+ "arm": "p7c-std-lora-seed1",
+ "arm_t2": 434,
+ "base_t2": 407,
+ "base_t2_with_offsets": 393,
+ "drops_pct": {
+  "flickr": -1.6,
+  "in10k": -0.29,
+  "in50k": -0.246
+ },
+ "models": {
+  "casp-r1": {
+   "blind": {
+    "T2": [
+     438,
+     39
+    ],
+    "T4": [
+     152,
+     70
+    ]
+   },
+   "pixmo": 561,
+   "pixmo_items": 962,
+   "t2": 438,
+   "t2_with_offsets": 433
+  },
+  "p7c-std-lora-seed1": {
+   "blind": {
+    "T2": [
+     434,
+     44
+    ],
+    "T4": [
+     162,
+     78
+    ]
+   },
+   "pixmo": 567,
+   "pixmo_items": 962,
+   "t2": 434,
+   "t2_with_offsets": 427
+  },
+  "siglip2-gopt-384": {
+   "blind": {
+    "T2": [
+     407,
+     43
+    ],
+    "T4": [
+     118,
+     53
+    ]
+   },
+   "pixmo": 432,
+   "pixmo_items": 962,
+   "t2": 407,
+   "t2_with_offsets": 393
+  }
+ },
+ "overlap_known": true,
+ "stop": [],
+ "stop_if": {
+  "calibration": "base_t2_with_offsets >= arm_t2 - 10",
+  "flickr": "drop > 2.0",
+  "gain": "arm_t2 - base_t2 < 12",
+  "in10k": "drop > 1.0",
+  "in50k": "drop > 1.0"
+ }
+}

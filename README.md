@@ -23,7 +23,7 @@ approximate number axis: does a direction built only from captions such as
 | Phase 5 step A | Across 26 public dual encoders, does any reach the published CountBench figure, which base should step B adapt, and does a frozen token readout beat the linear ones by enough to justify the token arms? | kill rule not fired; base `siglip2-b16-webli`; S2 not passed | `results/phase5-step-a/`, `results/phase5-s2/` |
 | Phase 5 step B | Does LoRA training of the base on counting cells, vision only (B4a) or vision and text (B4b), beat the frozen base on CountBench and rank counts better while keeping ImageNet-1k and Flickr30k performance? | Tier C (no arm passes: H1 and both guards fail for both arms) | `results/phase5-step-b/` |
 | Phase 6 | Does any newer frozen dual encoder pass the registered CountBench bound (411 of 491, set from the CLIP ViT-B/32 model of Paiss et al.), and does counting-aware fine-tuning of the best one (CASP) improve counting on CountBench, two balanced benchmarks and a sealed test set while keeping ImageNet-1k and Flickr30k performance? | no frozen encoder passes the bound; CASP passes 9 of 9 criteria | `results/phase6-audit/`, `results/phase6-casp/` |
-| Phase 7 | Do six more 2025 and 2026 frozen encoders change the picture, which CASP components matter, and does the result repeat with new training seeds and on a second backbone? | no audited encoder beats CASP; no single component shown necessary; seeds 1 and 2 and the second backbone repeat the gain | `results/phase7-audit/`, `results/phase7-casp/`, `results/phase7-diagnostics/` |
+| Phase 7 | Do six more 2025 and 2026 frozen encoders change the picture, which CASP components matter, and does the result repeat with new training seeds, on a second backbone, with a standard LoRA recipe and on another test set? | no audited encoder beats CASP; no single component shown necessary; seeds 1 and 2 and the second backbone repeat the gain; standard LoRA gains as well over three seeds, with no difference from CASP shown | `results/phase7-audit/`, `results/phase7-casp/`, `results/phase7-diagnostics/`, `results/phase7-stage7c/` |
 
 What the numbers support:
 
@@ -144,6 +144,31 @@ What the numbers support:
   without distillation differs, and it scores higher (168, p 0.026,
   unadjusted). The ablations use one seed and 400 steps, so they cannot rule
   out small effects.
+- **Phase 7, Stage 7C (post hoc, rules committed before the run).** A
+  standard LoRA recipe without the CASP components gets 434, 434 and 441 of
+  491 on T2 with three new seeds: 29.3 items more than the frozen base (95%
+  interval over seeds 19.3 to 39.4), with the retention caps held. No
+  difference from CASP is shown (-2.7 items, -12.5 to 7.2), and equality is
+  not shown either. The same holds between standard LoRA and the same recipe
+  with a loss that contrasts one wrong number instead of nine captions (0.0,
+  -18.9 to 18.9).
+  - On PixMo-Count, which no training or selection step uses, standard LoRA
+    gains 150 of 962 items (116.5 to 184.2; 44.9% to 60.5%). The set is not
+    new to the project: Phase 3 scored its test split on other frozen models
+    and used its validation split to calibrate them.
+  - Per-number offsets on the frozen base do not explain the gain: they
+    lower its T2 score to 393.
+  - The T1 and T3 gains hold under five caption wordings that no training
+    batch uses.
+  - On T4, part of the gain needs no image. With the average image in place
+    of the real one, `casp-r1` keeps 17 of its 34 extra items and standard
+    LoRA seed 1 keeps 25 of 44. By the committed rule, T4 is therefore not a
+    headline result. T2 shows no such text prior.
+  - `qwen3-vl-embedding-2b`, an embedding model built on a vision-language
+    model and added after the audit, gets 343 on T2 and 116 on T4, below the
+    frozen base.
+  - Seeds 2 and 3 and the second loss started only after a check of seed 1
+    whose limits were fixed before the run (`gate.json`).
 
 Every result before Phase 3 uses one stimulus seed, null bands of 100
 samples and a single real-image benchmark. The diagnostics in

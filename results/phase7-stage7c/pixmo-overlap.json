@@ -1,0 +1,21 @@
+{
+ "images": 965,
+ "items": 965,
+ "kept_items": 962,
+ "max_distance": 4,
+ "post_hoc": true,
+ "removed_image_sha256": [
+  "301391f9454efa06a8a18ecbf88f8cd62fc7dca7761a84e0d431947bed33fb26",
+  "586addc23f2ed6494b92536f5fd2cef6bda28f9240071fb26874dddbf3525076",
+  "7e339562eeff634fc41427af8818ab7a38c08d3737a796e2bfa0dee604f8507c"
+ ],
+ "removed_images_by_pool": {
+  "cc3m_replay": 2,
+  "coco_grounded": 1,
+  "crops": 0,
+  "d_b": 0,
+  "d_nat": 0,
+  "d_ret": 0,
+  "natural": 1
+ }
+}

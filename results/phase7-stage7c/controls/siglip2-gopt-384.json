@@ -1,0 +1,39 @@
+{
+ "adapter": null,
+ "checkpoint_pin": "siglip2-gopt-384:bb566ffb9b8399326b9a798f8ac4843ed87c43ffdef6c983a8c8bb14f686d4b8",
+ "image_blind": {
+  "T2": {
+   "items": 491,
+   "mean_image_correct": 43,
+   "mean_image_text_prior": false,
+   "seen_correct": 407,
+   "shuffle_ci95": [
+    39.0,
+    63.02499999999998
+   ],
+   "shuffle_mean_correct": 50.301,
+   "shuffles": 1000,
+   "threshold": 67
+  },
+  "T4": {
+   "items": 450,
+   "mean_image_correct": 53,
+   "mean_image_text_prior": false,
+   "seen_correct": 118,
+   "shuffle_ci95": [
+    40.0,
+    63.0
+   ],
+   "shuffle_mean_correct": 51.787,
+   "shuffles": 1000,
+   "threshold": 62
+  }
+ },
+ "logit_scale": 108.33345794677734,
+ "model": "siglip2-gopt-384",
+ "post_hoc": true,
+ "registered_correct": {
+  "T2": 407,
+  "T4": 118
+ }
+}

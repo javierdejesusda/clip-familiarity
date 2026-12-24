@@ -5,6 +5,7 @@ from collections.abc import Iterable
 from collections.abc import Mapping
 from collections.abc import Sequence
 import dataclasses
+import importlib
 import io
 import json
 import pathlib
@@ -35,6 +36,7 @@ from clipfam.analysis import phase7c_decision as rules
 
 T1, T2, T3 = phase5_run.T1_SET, phase5_run.T2_SET, phase5_run.T3_SET
 DIM = 24
+ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 
 class _Towers:
@@ -297,8 +299,14 @@ def test_ranking_controls_pair_every_model_with_the_base() -> None:
         run7c.ranking_controls(scores, scales, _ranking(), replicates=5)
 
 
-def _blind(seen: int, blind: int) -> dict[str, dict[str, int]]:
-    record = {"seen_correct": seen, "mean_image_correct": blind}
+def _blind(seen: int, blind: int) -> dict[str, dict[str, float]]:
+    record = {
+        "items": 450,
+        "seen_correct": seen,
+        "mean_image_correct": blind,
+        "shuffle_mean_correct": 49.96,
+        "threshold": 62,
+    }
     return {T2: record, t4.T4_SET: record}
 
 
@@ -416,6 +424,60 @@ def test_summary_applies_every_rule_when_the_runs_are_complete(
         (stage.out_dir / run7c.CONTROLS_FILE).read_text(encoding="utf-8")
     )
     assert controls["models"][arms[0]]["pixmo_count"]["items"] == 89
+
+
+def test_paper_tables_show_the_summary_in_model_order(
+    stage: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.syspath_prepend(str(ROOT / "scripts" / "paper"))
+    tables = importlib.import_module("paper_tables")
+    arms = (*run7c.STD_LORA_ARMS, *run7c.SINGLE_NEGATIVE_ARMS)
+    real = tables.Results(ROOT)
+    template = real.json("results/phase7-casp/p7-abl-std-lora/eval_merged.json")
+    files = {}
+    for seed, arm in enumerate(arms, start=1):
+        _write_model(stage.out_dir, arm, 0.05, seed, blind=52)
+        _write_evaluation(stage.casp_dir, arm, 420 + seed, 84.9)
+        record = json.loads(json.dumps(template))
+        record["meta"]["run_name"] = arm
+        files[f"results/phase7-casp/{arm}/eval_merged.json"] = record
+    decisions = stage.run()
+    for name in (run7c.CONTROLS_FILE, run7c.DECISION_FILE):
+        files[f"results/phase7-stage7c/{name}"] = json.loads(
+            (stage.out_dir / name).read_text(encoding="utf-8")
+        )
+    later = "results/phase7-audit/qwen3-vl-embedding-2b.json"
+    files[later] = real.json("results/phase7-audit/tulip-g16-384.json")
+
+    built = {
+        table.name: table
+        for table in tables.t16_phase7_stage7c(SimpleNamespace(json=files.get))
+    }
+
+    assert [row[0] for row in built["t16a_stage7c_arms"].rows] == [*arms]
+    controls = built["t16b_stage7c_controls"]
+    assert [row[0] for row in controls.rows] == [run7c.BASE, *arms]
+    saved = files["results/phase7-stage7c/controls.json"]["models"]
+    base = dict(zip(controls.columns, controls.rows[0], strict=True))
+    offsets = saved[run7c.BASE]["t2"]["with_offsets"]
+    assert base["t2_with_offsets"] == str(offsets)
+    assert base["pixmo_correct"].endswith("/89")
+    assert base["t2_vision_only"] == "-"
+    wordings = built["t16c_stage7c_wordings"]
+    assert len(wordings.rows) == 7 * len(ctl.template_grids([]))
+    assert {row[3] for row in wordings.rows if row[0] == run7c.BASE} == {"-"}
+    gain = saved[arms[0]]["ranking"][T1]["gain_over_base"]["shows"]
+    row = next(r for r in wordings.rows if r[:2] == (arms[0], "shows"))
+    assert row[3].startswith(f"{gain['value']:.4f} [{gain['low']:.4f}, ")
+    decided = {row[0]: row for row in built["t16d_stage7c_decisions"].rows}
+    primary = decided["primary: T2 gain of standard LoRA over the base"]
+    assert primary[1].startswith("+15.0 [")
+    assert primary[2] == decisions["primary_gain"]["verdict"]
+    assert decided[f"T4 text prior: {arms[0]}"][1:] == (
+        "gain +32 items; with the mean image +2",
+        "t4_stays",
+    )
+    assert built["t16e_stage7c_added_encoder"].rows[0][0] == "tulip-g16-384"
 
 
 def test_an_undefined_interval_never_passes_a_wording() -> None:

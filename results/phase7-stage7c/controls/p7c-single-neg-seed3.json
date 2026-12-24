@@ -1,0 +1,49 @@
+{
+ "adapter": {
+  "alpha_text": 0.75,
+  "alpha_vis": 0.9,
+  "base_name": "siglip2-gopt-384",
+  "checkpoint_step": 400,
+  "context_length": 64,
+  "inf_ckpt_sha256": "98cd950975bc2e428cd205de20e74d1bc7b76b21b67cc4c3f47cee268c247948",
+  "merged_param_count": 1871885426,
+  "removed_parametrizations": 268,
+  "run_name": "p7c-single-neg-seed3"
+ },
+ "checkpoint_pin": "p7c-single-neg-seed3:step400:av0.9:at0.75:98cd950975bc2e42:merged:av0.9:at0.75",
+ "image_blind": {
+  "T2": {
+   "items": 491,
+   "mean_image_correct": 44,
+   "mean_image_text_prior": false,
+   "seen_correct": 442,
+   "shuffle_ci95": [
+    41.975,
+    68.0
+   ],
+   "shuffle_mean_correct": 54.313,
+   "shuffles": 1000,
+   "threshold": 67
+  },
+  "T4": {
+   "items": 450,
+   "mean_image_correct": 63,
+   "mean_image_text_prior": true,
+   "seen_correct": 156,
+   "shuffle_ci95": [
+    42.0,
+    67.0
+   ],
+   "shuffle_mean_correct": 54.661,
+   "shuffles": 1000,
+   "threshold": 62
+  }
+ },
+ "logit_scale": 108.33345794677734,
+ "model": "p7c-single-neg-seed3",
+ "post_hoc": true,
+ "registered_correct": {
+  "T2": 442,
+  "T4": 156
+ }
+}
