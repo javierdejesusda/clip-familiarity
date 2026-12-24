@@ -153,8 +153,9 @@ What the numbers support:
   with a loss that contrasts one wrong number instead of nine captions (0.0,
   -18.9 to 18.9).
   - On PixMo-Count, which no training or selection step uses, standard LoRA
-    gains 150 of 962 items (116.5 to 184.2; 44.9% to 60.5%). Phase 3 had
-    already scored the test split of this set on other frozen models.
+    gains 150 of 962 items (116.5 to 184.2; 44.9% to 60.5%). The set is not
+    new to the project: Phase 3 scored its test split on other frozen models
+    and used its validation split to calibrate them.
   - Per-number offsets on the frozen base do not explain the gain: they
     lower its T2 score to 393.
   - The T1 and T3 gains hold under five caption wordings that no training
