@@ -30,6 +30,7 @@ from clipfam.phase4_registry import PIXMO_MIXED
 from clipfam.phase4_registry import PRIMARY_SETS
 from clipfam.phase7_casp import STAGE7B_ARMS
 from clipfam.phase7_casp import STAGE7C_ARMS
+from clipfam.phase7_casp import STAGE7D_ARMS
 
 DECIDED_RUNS = (
     "pilot",
@@ -1743,7 +1744,7 @@ def tracked_phase7_casp_arms(results: Results) -> list[str]:
     Returns:
         Arm names whose `results/phase7-casp/<arm>/eval_merged.json` is
         tracked, ordered by `STAGE7B_ARMS` followed by any extra tracked arms.
-        Stage 7C arms have their own table and are left out.
+        Stage 7C and 7D arms have their own tables and are left out.
     """
     prefix = "results/phase7-casp/"
     suffix = "/eval_merged.json"
@@ -1754,7 +1755,7 @@ def tracked_phase7_casp_arms(results: Results) -> list[str]:
         and path.endswith(suffix)
         and "/" not in path[len(prefix) : -len(suffix)]
     }
-    present -= {arm.run_name for arm in STAGE7C_ARMS}
+    present -= {arm.run_name for arm in (*STAGE7C_ARMS, *STAGE7D_ARMS)}
     ordered = [arm.run_name for arm in STAGE7B_ARMS if arm.run_name in present]
     extra = sorted(present - set(ordered))
     return [*ordered, *extra]

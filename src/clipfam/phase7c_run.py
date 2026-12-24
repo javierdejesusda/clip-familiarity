@@ -6,7 +6,8 @@ Executable via `python -m clipfam.phase7c_run --stage <stage>`:
   - `pixmo-overlap`: Lists the PixMo-Count images near a training or Dev image,
     which are removed for every model alike.
   - `controls`: Scores one model (`--model`) on the GPU and saves cosines, so
-    that every statistic can run later without the model.
+    that every statistic can run later without the model. It also takes the
+    natural-count arms of Stage 7D, whose files go to the Stage 7D directory.
   - `summary`: Computes the control table and `decision.json` from the saved
     files, on a CPU.
 
@@ -63,6 +64,7 @@ from clipfam.analysis import phase7c_decision as rules
 _LOG = logging.getLogger(__name__)
 
 STAGE7C_DIR = pathlib.Path("results/phase7-stage7c")
+STAGE7D_DIR = pathlib.Path("results/phase7-stage7d")
 OVERLAP_FILE = "pixmo-overlap.json"
 CONTROLS_FILE = "controls.json"
 DECISION_FILE = "decision.json"
@@ -78,6 +80,8 @@ SINGLE_NEGATIVE_ARMS = tuple(
     f"p7c-single-neg-seed{seed}" for seed in rules.SEEDS
 )
 MODELS = (BASE, CASP_R1, *STD_LORA_ARMS, *SINGLE_NEGATIVE_ARMS)
+NATURAL_COUNT_ARMS = tuple(arm.run_name for arm in casp7.STAGE7D_ARMS)
+"""Stage 7D arms: `controls` scores them, the Stage 7C summary does not."""
 SECONDARY_STEP = 200
 D_NAT = "D_nat"
 PIXMO = "PixMo-Count"
@@ -693,13 +697,13 @@ def adapter_path(model: str, casp_dir: pathlib.Path) -> pathlib.Path | None:
     """Returns the selected adapter of a model, or None for the frozen base.
 
     Args:
-        model: One of `MODELS`.
+        model: One of `MODELS` or `NATURAL_COUNT_ARMS`.
         casp_dir: Directory of the trained arms.
 
     Raises:
-        ValueError: The model is not part of Stage 7C.
+        ValueError: The model is not part of Stage 7C or 7D.
     """
-    if model not in MODELS:
+    if model not in (*MODELS, *NATURAL_COUNT_ARMS):
         raise ValueError(f"unknown Stage 7C model {model!r}")
     if model == BASE:
         return None
@@ -712,7 +716,7 @@ def registered_correct(model: str, casp_dir: pathlib.Path) -> dict[str, int]:
     """Returns the T2 and T4 items a model is recorded to get right.
 
     Args:
-        model: One of `MODELS`.
+        model: One of `MODELS` or `NATURAL_COUNT_ARMS`.
         casp_dir: Directory of the trained arms, with their evaluations.
 
     Returns:
@@ -749,7 +753,7 @@ def check_replay(
 def run_controls(
     model: str,
     *,
-    out_dir: pathlib.Path = STAGE7C_DIR,
+    out_dir: pathlib.Path | None = None,
     casp_dir: pathlib.Path = run7.CASP7_DIR,
     cache_dir: pathlib.Path = run7.CACHE7_DIR,
     data_dir: pathlib.Path = p6_train.PHASE6_DATA_DIR,
@@ -763,8 +767,9 @@ def run_controls(
     """Scores one model for every control and saves what the summary needs.
 
     Args:
-        model: One of `MODELS`; the frozen base must come first.
-        out_dir: Stage 7C results directory.
+        model: One of `MODELS` or `NATURAL_COUNT_ARMS`; the frozen base must
+            come first.
+        out_dir: Results directory, by default the one of the model's stage.
         casp_dir: Directory of the trained arms and their evaluations.
         cache_dir: Phase 7 embedding cache directory.
         data_dir: Prepared Phase 6 data.
@@ -783,6 +788,8 @@ def run_controls(
             or T4 count.
         FileNotFoundError: The base has not been scored yet.
     """
+    if out_dir is None:
+        out_dir = STAGE7D_DIR if model in NATURAL_COUNT_ARMS else STAGE7C_DIR
     record_path = out_dir / "controls" / f"{model}.json"
     base_x_paths = {
         name: cache_dir / "controls" / BASE / f"split-{name.lower()}.npz"
@@ -1246,7 +1253,7 @@ def build_parser() -> argparse.ArgumentParser:
         required=True,
         choices=("base-dev", "pixmo-overlap", "controls", "summary"),
     )
-    parser.add_argument("--model", choices=MODELS)
+    parser.add_argument("--model", choices=(*MODELS, *NATURAL_COUNT_ARMS))
     parser.add_argument("--device", default="cuda")
     parser.add_argument("--batch-size", type=int, default=64)
     parser.add_argument("--workers", type=int, default=1)

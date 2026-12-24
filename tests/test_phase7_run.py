@@ -5,6 +5,8 @@ import dataclasses
 import inspect
 import json
 import pathlib
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 import torch
@@ -585,15 +587,137 @@ def test_casp_replay_still_requires_its_teacher_cache(
         )
 
 
-def test_stage7c_records_keep_no_sealed_item_prediction() -> None:
+def test_the_slot_plan_is_repeatable_and_leaves_a_record(
+    tmp_path: pathlib.Path,
+) -> None:
+    arm = _arm("p7d-natural-count-seed1")
+    pools = {
+        source: {n: [f"{source}:{n}"] for n in range(2, 11)}
+        for source in ("natural", "coco_grounded", "composite")
+    }
+
+    schedule = run7.plan_slots(arm, pools, tmp_path / "run")
+
+    assert [len(slots) for slots in schedule] == [36, 36, 36]
+    assert schedule == run7.plan_slots(arm, pools, tmp_path / "again")
+    record = json.loads((tmp_path / "run" / "sampling.json").read_text("utf-8"))
+    assert record == casp7.sampling_record(arm, pools, schedule)
+
+
+@pytest.mark.parametrize(
+    "name", ["p7c-std-lora-seed1", "p7d-natural-count-seed1"]
+)
+def test_training_reads_its_batches_from_the_slot_plan_of_its_arm(
+    name: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data, cache = tmp_path / "data", tmp_path / "cache"
+    teacher = cache / "teacher" / "siglip2-gopt-384"
+    cell = {"image_id": 1, "category": "dog", "centers": [[0.5, 0.5]]}
+    natural = [
+        {"key": f"{n}-{i}", "count": n, "image_sha256": "x"}
+        for n in range(2, 11)
+        for i in range(12 - n)
+    ]
+    for path, content in (
+        (teacher / "base_dev.json", {"dev_suite": {"d_ret_r1": 73.4}}),
+        (
+            data / "coco_grounded.json",
+            {"cells": [{**cell, "count": n} for n in (2, 2, 5)]},
+        ),
+        (data / "natural_train.json", {"items": natural}),
+        (data / "crops_index.json", {"categories": {}}),
+    ):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(content), encoding="utf-8")
+    base = SimpleNamespace(checkpoint_pin="pin")
+    handle = SimpleNamespace(
+        model=torch.nn.Identity(), preprocess=None, tokenizer=None
+    )
+    clean = SimpleNamespace(read=None, image_ids=())
+    loops: list[dict[str, Any]] = []
+    for module, attribute, value in (
+        (p6_train, "load_phase6_base", (base, 64)),
+        (p6_train, "_require_open_clip_handle", handle),
+        (p6_train, "_vision_grid_and_size", ((1, 1), 8, 4)),
+        (p6_train, "_load_natural_items", ()),
+        (p6_train, "_load_clean_d_b", clean),
+        (p6_train, "load_d_ret", ((), {})),
+        (p6_train, "_materialized_natural", None),
+        (run7.casp, "apply_casp_adapters", None),
+        (run7.p5_b, "ReplayPool", _Pool(4)),
+        (run7.p5_b, "preprocessed_images", []),
+    ):
+        monkeypatch.setattr(
+            module, attribute, lambda *_, _value=value, **__: _value
+        )
+    monkeypatch.setattr(p6_train, "build_casp_batch", lambda **kwargs: kwargs)
+    monkeypatch.setattr(
+        casp7, "train_phase7_loop", lambda **kwargs: loops.append(kwargs) or {}
+    )
+
+    run7.run_train_arm(
+        name,
+        data_dir=data,
+        cache_dir=cache,
+        out_root=tmp_path / "out",
+        device="cpu",
+    )
+
+    (loop,) = loops
+    arm = casp7.ARMS_BY_NAME[name]
+    pools: dict[str, dict[int, list[str]]] = {
+        "coco_grounded": {2: ["g:0", "g:1"], 5: ["g:2"]},
+        "natural": {
+            n: [f"{n}-{i}" for i in range(12 - n)] for n in range(2, 11)
+        },
+        "composite": {n: [] for n in range(2, 11)},
+    }
+    expected = run7.plan_slots(arm, pools, tmp_path / "expected")
+    assert loop["arm"] == arm
+    for step in (0, 7, 399):
+        assert loop["batch_for_step"](step)["slots"] == expected[step]
+    record = (tmp_path / "out" / name / "sampling.json").read_text("utf-8")
+    assert json.loads(record) == casp7.sampling_record(arm, pools, expected)
+
+
+def test_the_evaluation_of_a_stage_7d_arm_saves_no_sealed_item_prediction(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    name = "p7d-natural-count-seed1"
+    run_dir = tmp_path / name
+    run_dir.mkdir()
+    (run_dir / "selected_inference.pt").write_bytes(b"adapter")
+    scores = {
+        "t2": {"correct": 1, "predictions": [2, 3]},
+        "t4": {"correct": 1, "items": 2, "predictions": [4, 5]},
+        "imagenet_50k": None,
+    }
+    monkeypatch.setattr(
+        run7,
+        "_load_merged_casp_encoder",
+        lambda *_, **__: (object(), {"run_name": name}, 64),
+    )
+    monkeypatch.setattr(run7, "_score_endpoints_fast", lambda *_, **__: scores)
+
+    run7.run_eval_arm(name, out_root=tmp_path, device="cpu")
+
+    saved = json.loads((run_dir / "eval_merged.json").read_text("utf-8"))
+    assert saved["scores"]["t4"] == {"correct": 1, "items": 2}
+    assert saved["scores"]["t2"] == scores["t2"]
+    assert saved["arm"]["count_sampling"] == casp7.SAMPLING_NATURAL
+
+
+@pytest.mark.parametrize(
+    "name",
+    [arm.run_name for arm in (*casp7.STAGE7C_ARMS, *casp7.STAGE7D_ARMS)],
+)
+def test_later_stage_records_keep_no_sealed_item_prediction(name: str) -> None:
     scores = {
         "t2": {"correct": 2, "predictions": [2, 3]},
         "t4": {"correct": 1, "items": 2, "predictions": [4, 5]},
     }
 
-    kept = run7.recorded_scores(
-        casp7.ARMS_BY_NAME["p7c-std-lora-seed1"], scores
-    )
+    kept = run7.recorded_scores(casp7.ARMS_BY_NAME[name], scores)
 
     assert kept["t4"] == {"correct": 1, "items": 2}
     assert kept["t2"] == scores["t2"]

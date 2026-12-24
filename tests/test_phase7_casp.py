@@ -1,5 +1,6 @@
 """Tests for Phase 7B CASP ablations, seeded head, and std-LoRA backward."""
 
+import collections
 import copy
 import dataclasses
 import pathlib
@@ -11,6 +12,7 @@ import torch
 from torch import nn
 
 from clipfam import phase6_casp as casp
+from clipfam import phase6_data as data6
 from clipfam import phase6_train_run as p6_train
 from clipfam import phase7_casp as casp7
 
@@ -396,7 +398,6 @@ def test_stage7c_arms_copy_the_std_lora_recipe_and_change_only_the_design() -> (
         "p7c-single-neg-seed3",
     ]
     assert len(casp7.STAGE7B_ARMS) == 9
-    assert len(casp7.ARMS_BY_NAME) == 15
     reference = _arm("p7-abl-std-lora").as_dict()
     allowed = {
         "run_name",
@@ -420,6 +421,155 @@ def test_stage7c_arms_copy_the_std_lora_recipe_and_change_only_the_design() -> (
         )
     with_50k = [a.run_name for a in casp7.STAGE7C_ARMS if a.full_imagenet_50k]
     assert with_50k == ["p7c-std-lora-seed1"]
+
+
+def test_stage7d_arms_change_only_the_count_sampling_of_stage_7c() -> None:
+    names = [arm.run_name for arm in casp7.STAGE7D_ARMS]
+
+    assert names == [f"p7d-natural-count-seed{seed}" for seed in (1, 2, 3)]
+    assert len(casp7.ARMS_BY_NAME) == 18
+    for seed, arm in enumerate(casp7.STAGE7D_ARMS, start=1):
+        twin = _arm(f"p7c-std-lora-seed{seed}").as_dict()
+        changed = {
+            key: value
+            for key, value in arm.as_dict().items()
+            if value != twin[key]
+        }
+        expected = {
+            "run_name": arm.run_name,
+            "count_sampling": casp7.SAMPLING_NATURAL,
+        }
+        if seed == 1:
+            expected["full_imagenet_50k"] = False
+        assert changed == expected
+    earlier = (*casp7.STAGE7B_ARMS, *casp7.STAGE7C_ARMS)
+    assert {arm.count_sampling for arm in earlier} == {casp7.SAMPLING_BALANCED}
+
+
+def _pools() -> dict[str, dict[int, list[str]]]:
+    """Two unequal pools, as in training, and a composite pool of weight 0."""
+    sizes = {
+        "natural": {2: 60, 3: 20, 4: 10, 5: 5, 6: 1, 7: 1, 8: 1, 9: 1, 10: 1},
+        "coco_grounded": {2: 5, 3: 10, 4: 5, 7: 20, 10: 0},
+        "composite": dict.fromkeys(range(2, 11), 50),
+    }
+    return {
+        source: {
+            count: [f"{source}:{count}:{i}" for i in range(size)]
+            for count, size in by_count.items()
+        }
+        for source, by_count in sizes.items()
+    }
+
+
+def test_natural_sampling_follows_the_source_weights_and_pool_counts() -> None:
+    arm = _arm("p7d-natural-count-seed1")
+    pools = _pools()
+    sampler = casp7.count_sampler(arm, pools)
+
+    batches = [sampler.draw() for _ in range(3000)]
+
+    assert {len(batch) for batch in batches} == {9 * arm.per_count} == {36}
+    slots = [slot for batch in batches for slot in batch]
+    assert all(slot.item_id in pools[slot.source][slot.count] for slot in slots)
+    sources = collections.Counter(slot.source for slot in slots)
+    assert set(sources) == {"natural", "coco_grounded"}
+    assert sources["natural"] / len(slots) == pytest.approx(0.5625, abs=0.01)
+    for source, total in (("natural", 100), ("coco_grounded", 40)):
+        items = collections.Counter(
+            slot.item_id for slot in slots if slot.source == source
+        )
+        assert len(items) == total
+        share = 1 / total
+        for drawn in items.values():
+            assert drawn / sources[source] == pytest.approx(share, rel=0.25)
+
+
+def test_natural_sampling_does_not_fix_the_counts_or_sources_of_a_batch() -> (
+    None
+):
+    sampler = casp7.count_sampler(_arm("p7d-natural-count-seed1"), _pools())
+    batches = [sampler.draw() for _ in range(50)]
+
+    for key in ("count", "source"):
+        seen = {
+            tuple(sorted(getattr(slot, key) for slot in batch))
+            for batch in batches
+        }
+        assert len(seen) > 5
+
+
+def test_natural_sampling_is_keyed_by_the_seed() -> None:
+    def draws(seed: int) -> list[tuple[data6.SampledSlot, ...]]:
+        arm = _arm(f"p7d-natural-count-seed{seed}")
+        sampler = casp7.count_sampler(arm, _pools())
+        return [sampler.draw() for _ in range(3)]
+
+    assert draws(1) == draws(1)
+    assert draws(1) != draws(2)
+
+
+def test_natural_sampling_refuses_an_empty_source() -> None:
+    pools = _pools()
+    pools["coco_grounded"] = {2: []}
+
+    with pytest.raises(ValueError, match="coco_grounded"):
+        casp7.count_sampler(_arm("p7d-natural-count-seed1"), pools)
+
+
+def test_balanced_arms_keep_the_sampler_of_phase_6() -> None:
+    arm = _arm("p7c-std-lora-seed2")
+    pools = _pools()
+    old = data6.UniformCountSampler(
+        pools,
+        source_weights=dict(arm.source_weights),
+        per_count=arm.per_count,
+        seed=arm.seed,
+    )
+
+    new = casp7.count_sampler(arm, pools)
+
+    assert [new.draw() for _ in range(5)] == [old.draw() for _ in range(5)]
+
+
+def test_an_unknown_count_sampling_is_refused() -> None:
+    arm = dataclasses.replace(
+        _arm("p7d-natural-count-seed1"), count_sampling="other"
+    )
+
+    with pytest.raises(ValueError, match="other"):
+        casp7.count_sampler(arm, _pools())
+
+
+def test_sampling_record_counts_pools_and_drawn_slots() -> None:
+    arm = _arm("p7d-natural-count-seed1")
+    slot = data6.SampledSlot
+    schedule = [
+        (slot("natural", 2, "a"), slot("natural", 2, "b")),
+        (slot("coco_grounded", 7, "c"), slot("natural", 10, "d")),
+    ]
+
+    record = casp7.sampling_record(arm, _pools(), schedule)
+
+    assert record["run_name"] == arm.run_name
+    assert record["count_sampling"] == casp7.SAMPLING_NATURAL
+    assert record["steps"] == 2
+    assert record["slots"] == 4
+    assert set(record["pool_items"]) == {"natural", "coco_grounded"}
+    assert record["pool_items"]["natural"]["2"] == 60
+    assert record["pool_items"]["coco_grounded"] == {
+        **{str(n): 0 for n in range(2, 11)},
+        "2": 5,
+        "3": 10,
+        "4": 5,
+        "7": 20,
+    }
+    zero = {str(n): 0 for n in range(2, 11)}
+    assert record["slots_by_source"] == {
+        "natural": {**zero, "2": 2, "10": 1},
+        "coco_grounded": {**zero, "7": 1},
+    }
+    assert record["slots_by_count"] == {**zero, "2": 2, "7": 1, "10": 1}
 
 
 def test_stage7b_arms_keep_the_nine_way_loss_and_unseeded_replay() -> None:

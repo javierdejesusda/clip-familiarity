@@ -19,7 +19,7 @@ stages:
     `cache/phase6/dhash-t4.json` and `reference_inventory.json`
     (never reads `t4-manifest.json`; `JD-S14`).
   - `diag-params`: Exact component-level parameter accounting (`JD-C06`).
-  - `train-arm`: Trains one Stage 7B or 7C arm (`--arm <name>`).
+  - `train-arm`: Trains one Stage 7B, 7C or 7D arm (`--arm <name>`).
   - `eval-arm`: Evaluates a trained arm with physically merged weights on T1,
     T2, T3, T3-5cat, sealed T4, Flickr30k 1k, and ImageNet-1k (`JD-C01`).
 """
@@ -1724,6 +1724,29 @@ class ReplayStream:
         return samples, f0[rows], g0[rows]
 
 
+def plan_slots(
+    arm: casp7.Phase7ArmSpec,
+    pools: Mapping[str, Mapping[int, Sequence[str]]],
+    out_dir: pathlib.Path,
+) -> list[tuple[data6.SampledSlot, ...]]:
+    """Draws the count items of every step and records their counts.
+
+    Args:
+        arm: The arm.
+        pools: Item IDs per source and count.
+        out_dir: Directory of the arm, which receives `sampling.json`.
+
+    Returns:
+        The slots per step, the same in a resumed run.
+    """
+    sampler = casp7.count_sampler(arm, pools)
+    schedule = [sampler.draw() for _ in range(arm.steps)]
+    _write_json(
+        out_dir / "sampling.json", casp7.sampling_record(arm, pools, schedule)
+    )
+    return schedule
+
+
 def run_train_arm(
     arm_name: str,
     *,
@@ -1736,7 +1759,7 @@ def run_train_arm(
     device: str = "cuda",
     eval_batch_size: int = 64,
 ) -> dict[str, Any]:
-    """Trains one Stage 7B or 7C arm using Phase 6B prepared data."""
+    """Trains one Stage 7B, 7C or 7D arm using Phase 6B prepared data."""
     arm = casp7.ARMS_BY_NAME[arm_name]
     out_dir = out_root / arm.run_name
     if (out_dir / "selected_inference.pt").is_file() and (
@@ -1804,17 +1827,15 @@ def run_train_arm(
         n: comp_cats for n in countbench.COUNTBENCH_COUNTS
     }
 
-    sampler = data6.UniformCountSampler(
+    slot_schedule = plan_slots(
+        arm,
         {
             "coco_grounded": grounded_by_n,
             "natural": nat_by_n,
             "composite": comp_by_n,
         },
-        source_weights=dict(arm.source_weights),
-        per_count=arm.per_count,
-        seed=arm.seed,
+        out_dir,
     )
-    slot_schedule = [sampler.draw() for _ in range(arm.steps)]
 
     d_nat = p6_train._load_natural_items(
         data_dir / "d_nat.json", data_dir / "nat_images"
@@ -1961,15 +1982,15 @@ def recorded_scores(
     """Returns the scores an arm's record keeps.
 
     Args:
-        arm: The arm. Stage 7C records hold no per-item output on the sealed
-            set T4; Stage 7B records keep theirs, as published.
+        arm: The arm. Stage 7B records keep their per-item output on the
+            sealed set T4, as published; no later record holds any.
         scores: The scores of `_score_endpoints_fast`.
 
     Returns:
-        A copy of the scores, without the T4 predictions for Stage 7C.
+        A copy of the scores, without the T4 predictions after Stage 7B.
     """
     kept = dict(scores)
-    if arm in casp7.STAGE7C_ARMS:
+    if arm not in casp7.STAGE7B_ARMS:
         kept["t4"] = _aggregates_only(scores["t4"])
     return kept
 
@@ -1993,7 +2014,7 @@ def run_eval_arm(
     """Evaluates one trained arm with physically merged weights.
 
     Args:
-        arm_name: Name of a Stage 7B or 7C arm.
+        arm_name: Name of a Stage 7B, 7C or 7D arm.
         out_root: Root directory storing the arm checkpoints and JSONs.
         p6_audit_dir: Stage 6A audit directory for T4 manifest and base refs.
         p7_audit_dir: Phase 7A audit directory for SO400M 50k baseline.

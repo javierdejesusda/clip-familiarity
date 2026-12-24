@@ -923,8 +923,11 @@ def test_t14_discovers_future_arms_in_registry_order(
 
     extra = {
         "results/phase7-casp/p7-casp-so400m-seed0/eval_merged.json": so400m_ev,
-        # A Stage 7C arm belongs to T16 and must not add a row here.
+        # Later stages have their own tables and must not add a row here.
         "results/phase7-casp/p7c-std-lora-seed1/eval_merged.json": template_ev,
+        "results/phase7-casp/p7d-natural-count-seed1/eval_merged.json": (
+            template_ev
+        ),
     }
 
     class _StubResults:

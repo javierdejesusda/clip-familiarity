@@ -16,16 +16,22 @@ Extends Phase 6B CASP without mutating any Phase 6 module or constant:
   - Registers the six Stage 7C arms: the standard-LoRA recipe with seeds 1 to
     3, and the same recipe with one wrong number per item in the count loss
     (Paiss et al. style) in place of all eight.
+  - Registers the three Stage 7D arms: the same recipe again, on batches that
+    follow the count frequencies of the training pools instead of holding
+    every count equally often.
 """
 
+import collections
 from collections.abc import Callable
 from collections.abc import Mapping
+from collections.abc import Sequence
 import dataclasses
 import logging
 import pathlib
 import time
 from types import MappingProxyType
 from typing import Any
+from typing import Protocol
 
 import numpy as np
 import torch
@@ -33,9 +39,11 @@ from torch import nn
 from torch.nn import functional
 from torch.nn.utils import parametrize
 
+from clipfam import countbench
 from clipfam import phase5_registry as p5_reg
 from clipfam import phase5_train as p5_train
 from clipfam import phase6_casp as casp
+from clipfam import phase6_data as data6
 from clipfam import phase6_train_run as p6_train
 
 _LOG = logging.getLogger(__name__)
@@ -44,6 +52,8 @@ MODE_CASP = "casp"
 MODE_STD_LORA = "std_lora"
 LOSS_NINE_WAY = "nine_way"
 LOSS_SINGLE_NEGATIVE = "single_negative"
+SAMPLING_BALANCED = "balanced"
+SAMPLING_NATURAL = "natural"
 _CANDIDATES = 9
 PHASE7_ALPHA_VIS_GRID: tuple[float, ...] = p6_train.DEFAULT_ALPHA_VIS_GRID
 PHASE7_ALPHA_TEXT_GRID: tuple[float, ...] = (0.0, 0.25, 0.5, 0.75, 0.9, 1.0)
@@ -57,12 +67,13 @@ _NO_COMP_SOURCES: Mapping[str, float] = MappingProxyType(
 
 @dataclasses.dataclass(frozen=True)
 class Phase7ArmSpec:
-    """Pre-registered configuration for one Stage 7B or 7C training arm.
+    """Pre-registered configuration for one Phase 7 training arm.
 
     `count_loss` selects the candidates of the count cross-entropy: all nine
     captions, or the true one and a single wrong one. `seeded_replay` starts
     the replay stream at a seed-dependent offset; Stage 7B arms read the same
-    replay order whatever their seed.
+    replay order whatever their seed. `count_sampling` selects how a batch
+    gets its count items (`count_sampler`).
     """
 
     run_name: str
@@ -104,6 +115,7 @@ class Phase7ArmSpec:
     full_imagenet_50k: bool = False
     count_loss: str = LOSS_NINE_WAY
     seeded_replay: bool = False
+    count_sampling: str = SAMPLING_BALANCED
 
     def as_dict(self) -> dict[str, Any]:
         """Returns a JSON-serializable config dict."""
@@ -221,9 +233,167 @@ STAGE7C_ARMS: tuple[Phase7ArmSpec, ...] = (
 )
 """The six post hoc Stage 7C runs; no name repeats a Stage 7B one."""
 
-ARMS_BY_NAME: MappingProxyType[str, Phase7ArmSpec] = MappingProxyType(
-    {arm.run_name: arm for arm in (*STAGE7B_ARMS, *STAGE7C_ARMS)}
+STAGE7D_ARMS: tuple[Phase7ArmSpec, ...] = tuple(
+    dataclasses.replace(
+        arm,
+        run_name=f"p7d-natural-count-seed{arm.seed}",
+        count_sampling=SAMPLING_NATURAL,
+        full_imagenet_50k=False,
+    )
+    for arm in STAGE7C_ARMS
+    if arm.count_loss == LOSS_NINE_WAY
 )
+"""The three post hoc Stage 7D runs, one per standard-LoRA seed of Stage 7C."""
+
+ARMS_BY_NAME: MappingProxyType[str, Phase7ArmSpec] = MappingProxyType(
+    {arm.run_name: arm for arm in (*STAGE7B_ARMS, *STAGE7C_ARMS, *STAGE7D_ARMS)}
+)
+
+
+class CountSampler(Protocol):
+    """Draws the count items of one training step."""
+
+    def draw(self) -> tuple[data6.SampledSlot, ...]:
+        """Returns the slots of the next batch."""
+
+
+class NaturalCountSampler:
+    """Draws batches whose counts follow the training pools.
+
+    Each slot takes its source with the fixed source weights and then one item
+    uniformly from all items of that source. The balanced sampler of Phase 6
+    fixes the count first instead.
+    """
+
+    def __init__(
+        self,
+        pools: Mapping[str, Mapping[int, Sequence[str]]],
+        *,
+        source_weights: Mapping[str, float],
+        slots: int,
+        seed: int,
+    ) -> None:
+        """Initializes the sampler.
+
+        Args:
+            pools: Item IDs per source and count.
+            source_weights: Sampling weight per source; a source without a
+                positive weight is left out.
+            slots: Items per batch.
+            seed: Seed of the generator.
+
+        Raises:
+            ValueError: A weighted source has no item.
+        """
+        self._sources = tuple(
+            name for name in pools if source_weights.get(name, 0.0) > 0.0
+        )
+        self._items = [
+            [(n, item) for n, items in pools[name].items() for item in items]
+            for name in self._sources
+        ]
+        for name, items in zip(self._sources, self._items, strict=True):
+            if not items:
+                raise ValueError(f"count source {name} has no items")
+        weights = np.array([source_weights[name] for name in self._sources])
+        self._share = weights / weights.sum()
+        self._slots = slots
+        self._rng = np.random.default_rng(seed)
+
+    def draw(self) -> tuple[data6.SampledSlot, ...]:
+        """Returns the slots of the next batch."""
+        batch: list[data6.SampledSlot] = []
+        for index in self._rng.choice(
+            len(self._sources), size=self._slots, p=self._share
+        ):
+            items = self._items[int(index)]
+            count, item_id = items[int(self._rng.integers(len(items)))]
+            batch.append(
+                data6.SampledSlot(self._sources[int(index)], count, item_id)
+            )
+        return tuple(batch)
+
+
+def count_sampler(
+    arm: Phase7ArmSpec, pools: Mapping[str, Mapping[int, Sequence[str]]]
+) -> CountSampler:
+    """Returns the sampler of an arm's count items.
+
+    Args:
+        arm: The arm. Both kinds of sampling use its source weights, seed and
+            batch size of nine times `per_count`.
+        pools: Item IDs per source and count.
+
+    Returns:
+        The sampler.
+
+    Raises:
+        ValueError: The arm names an unknown kind of sampling.
+    """
+    if arm.count_sampling == SAMPLING_BALANCED:
+        return data6.UniformCountSampler(
+            pools,
+            source_weights=dict(arm.source_weights),
+            per_count=arm.per_count,
+            seed=arm.seed,
+        )
+    if arm.count_sampling == SAMPLING_NATURAL:
+        return NaturalCountSampler(
+            pools,
+            source_weights=arm.source_weights,
+            slots=_CANDIDATES * arm.per_count,
+            seed=arm.seed,
+        )
+    raise ValueError(f"unknown count sampling {arm.count_sampling!r}")
+
+
+def _per_count(counts: Mapping[int, int]) -> dict[str, int]:
+    return {str(n): counts.get(n, 0) for n in countbench.COUNTBENCH_COUNTS}
+
+
+def sampling_record(
+    arm: Phase7ArmSpec,
+    pools: Mapping[str, Mapping[int, Sequence[str]]],
+    schedule: Sequence[Sequence[data6.SampledSlot]],
+) -> dict[str, Any]:
+    """Counts what an arm can draw and what it draws.
+
+    Args:
+        arm: The arm.
+        pools: Item IDs per source and count.
+        schedule: The slots of every step.
+
+    Returns:
+        The items per count in the pool of each weighted source, and the slots
+        per count, by source and in total. Counts are string keys, as in JSON.
+    """
+    slots = [slot for batch in schedule for slot in batch]
+    sources = [
+        name for name in pools if arm.source_weights.get(name, 0.0) > 0.0
+    ]
+    return {
+        "run_name": arm.run_name,
+        "count_sampling": arm.count_sampling,
+        "source_weights": dict(arm.source_weights),
+        "seed": arm.seed,
+        "steps": len(schedule),
+        "slots": len(slots),
+        "pool_items": {
+            name: _per_count({n: len(ids) for n, ids in pools[name].items()})
+            for name in sources
+        },
+        "slots_by_source": {
+            name: _per_count(
+                collections.Counter(
+                    slot.count for slot in slots if slot.source == name
+                )
+            )
+            for name in sources
+        },
+        "slots_by_count": _per_count(
+            collections.Counter(slot.count for slot in slots)
+        ),
+    }
 
 
 def replay_start(arm: Phase7ArmSpec, step: int, n_replay: int) -> int:

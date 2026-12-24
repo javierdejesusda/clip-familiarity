@@ -206,6 +206,10 @@ def test_models_map_to_their_adapters(tmp_path: pathlib.Path) -> None:
     assert run7c.adapter_path(arm, tmp_path) == (
         tmp_path / arm / "selected_inference.pt"
     )
+    natural = "p7d-natural-count-seed2"
+    assert run7c.adapter_path(natural, tmp_path) == (
+        tmp_path / natural / "selected_inference.pt"
+    )
     with pytest.raises(ValueError, match="unknown Stage 7C model"):
         run7c.adapter_path("p7-abl-std-lora", tmp_path)
 
@@ -726,6 +730,51 @@ def test_controls_of_an_arm_add_the_tower_split_and_step_200(
     assert set(arm) - set(base) == extra
     assert not [name for name in arm if name.startswith(t4.T4_SET)]
     assert set(record["image_blind"]) == {T2, t4.T4_SET}
+
+
+def test_controls_of_a_natural_count_arm_go_to_stage_7d(
+    controls: SimpleNamespace,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    natural = "p7d-natural-count-seed1"
+
+    for model in (run7c.BASE, natural):
+        run7c.run_controls(
+            model, cache_dir=controls.cache_dir, casp_dir=tmp_path
+        )
+
+    written = {
+        path.relative_to(tmp_path / "results").as_posix()
+        for path in (tmp_path / "results").rglob("*.*")
+    }
+    assert written == {
+        f"phase7-stage7c/controls/{run7c.BASE}.json",
+        f"phase7-stage7c/scores/{run7c.BASE}.npz",
+        f"phase7-stage7d/controls/{natural}.json",
+        f"phase7-stage7d/scores/{natural}.npz",
+    }
+    assert controls.loads[1:] == [
+        "selected_inference.pt",
+        "adapter-step-00200.pt",
+    ]
+    saved = run7c._read_arrays(
+        tmp_path / "results/phase7-stage7d/scores" / f"{natural}.npz"
+    )
+    assert not [name for name in saved if name.startswith(t4.T4_SET)]
+
+
+def test_the_controls_stage_accepts_natural_arms_and_keeps_its_models() -> None:
+    natural = [f"p7d-natural-count-seed{seed}" for seed in (1, 2, 3)]
+
+    for model in natural:
+        args = run7c.build_parser().parse_args(
+            ["--stage", "controls", "--model", model]
+        )
+        assert args.model == model
+    assert len(run7c.MODELS) == 8
+    assert not set(natural) & set(run7c.MODELS)
 
 
 def test_a_new_runtime_rebuilds_the_base_embeddings_of_the_split(
