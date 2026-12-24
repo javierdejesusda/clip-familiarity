@@ -1,0 +1,49 @@
+{
+ "adapter": {
+  "alpha_text": 1.0,
+  "alpha_vis": 0.9,
+  "base_name": "siglip2-gopt-384",
+  "checkpoint_step": 200,
+  "context_length": 64,
+  "inf_ckpt_sha256": "87fa1ca244b5d736e14a26e8c46d5432929102056f2c203609d8afe037c2cda9",
+  "merged_param_count": 1871885426,
+  "removed_parametrizations": 268,
+  "run_name": "casp-r1"
+ },
+ "checkpoint_pin": "casp-r1:step200:av0.9:at1.0:87fa1ca244b5d736:merged:av0.9:at1.0",
+ "image_blind": {
+  "T2": {
+   "items": 491,
+   "mean_image_correct": 39,
+   "mean_image_text_prior": false,
+   "seen_correct": 438,
+   "shuffle_ci95": [
+    41.0,
+    67.02499999999998
+   ],
+   "shuffle_mean_correct": 53.785,
+   "shuffles": 1000,
+   "threshold": 67
+  },
+  "T4": {
+   "items": 450,
+   "mean_image_correct": 70,
+   "mean_image_text_prior": true,
+   "seen_correct": 152,
+   "shuffle_ci95": [
+    42.0,
+    68.02499999999998
+   ],
+   "shuffle_mean_correct": 55.263,
+   "shuffles": 1000,
+   "threshold": 62
+  }
+ },
+ "logit_scale": 108.33345794677734,
+ "model": "casp-r1",
+ "post_hoc": true,
+ "registered_correct": {
+  "T2": 438,
+  "T4": 152
+ }
+}

@@ -1,0 +1,49 @@
+{
+ "adapter": {
+  "alpha_text": 1.0,
+  "alpha_vis": 1.0,
+  "base_name": "siglip2-gopt-384",
+  "checkpoint_step": 400,
+  "context_length": 64,
+  "inf_ckpt_sha256": "b8c07fda6cbe4983874b5171338c5d41c06a0da63ac53e4cd8fcb2bf7d5293ed",
+  "merged_param_count": 1871885426,
+  "removed_parametrizations": 268,
+  "run_name": "p7c-std-lora-seed2"
+ },
+ "checkpoint_pin": "p7c-std-lora-seed2:step400:av1.0:at1.0:b8c07fda6cbe4983:merged:av1.0:at1.0",
+ "image_blind": {
+  "T2": {
+   "items": 491,
+   "mean_image_correct": 46,
+   "mean_image_text_prior": false,
+   "seen_correct": 434,
+   "shuffle_ci95": [
+    42.0,
+    68.0
+   ],
+   "shuffle_mean_correct": 54.714,
+   "shuffles": 1000,
+   "threshold": 67
+  },
+  "T4": {
+   "items": 450,
+   "mean_image_correct": 67,
+   "mean_image_text_prior": true,
+   "seen_correct": 165,
+   "shuffle_ci95": [
+    43.975,
+    69.0
+   ],
+   "shuffle_mean_correct": 56.42,
+   "shuffles": 1000,
+   "threshold": 62
+  }
+ },
+ "logit_scale": 108.33345794677734,
+ "model": "p7c-std-lora-seed2",
+ "post_hoc": true,
+ "registered_correct": {
+  "T2": 434,
+  "T4": 165
+ }
+}
