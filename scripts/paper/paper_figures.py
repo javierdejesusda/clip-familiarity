@@ -26,7 +26,13 @@ from clipfam.analysis.phase4_decision import CHANCE
 from clipfam.analysis.phase4_decision import EQUIVALENCE_MARGIN
 from clipfam.analysis.phase4_decision import MIN_RHO
 from clipfam.analysis.phase7c_decision import CASP_T2_CORRECT
+from clipfam.analysis.phase7e_decision import DFN_L14
+from clipfam.analysis.phase7e_decision import L14_OPENAI
+from clipfam.analysis.phase7e_decision import MAX_FLICKR_DROP
+from clipfam.analysis.phase7e_decision import MAX_IMAGENET_DROP
+from clipfam.analysis.phase7e_decision import VISMIN_L14_T2_CORRECT
 from clipfam.phase4_registry import PRIMARY_SETS
+from clipfam.phase7e_lora import STAGE7E_ARMS
 
 INK = "#1f2933"
 MUTED = "#7b8794"
@@ -1238,6 +1244,256 @@ def f11_phase7_stage7c(results: Results) -> Figure:
     ax_blind.legend(loc="upper left", ncols=2, fontsize=6.6)
     ax_blind.set_title("C. T4 gain, real and average image", loc="left")
     figure.suptitle("F11. Phase 7 Stage 7C (post hoc): recipes and controls")
+    return figure
+
+
+def f12_phase7_stage7e(results: Results) -> Figure:
+    """Draws F12: Stage 7E CLIP ViT-L/14 transfer, ablations, and retention.
+
+    Works with seed-1-only, `l14-openai`-only, or full 12-arm tracked
+    Stage 7E outputs. Not wired into `FIGURES` until Stage 7E results are
+    tracked under `results/phase7-stage7e/`.
+
+    Args:
+        results: The tracked result reader.
+
+    Returns:
+        Three-panel landscape figure: CountBench-491 (T2), PixMo-Count, and
+        zero-shot retention drops (ImageNet-1k 10k and Flickr30k 1k) against
+        preset drop caps.
+    """
+    prefix = "results/phase7-stage7e"
+    models = results.json(f"{prefix}/controls.json")["models"]
+    group_specs = (
+        ("L/14\ncore", L14_OPENAI, "core", AXIS),
+        ("L/14\nnat", L14_OPENAI, "nat", PLURAL),
+        ("L/14\nno-rep", L14_OPENAI, "norep", KILL),
+        ("DFN\ncore", DFN_L14, "core", CASP),
+    )
+
+    present_groups: list[tuple[str, str, list[str], str]] = []
+    for label, base_name, family, color in group_specs:
+        arms = [
+            arm.run_name
+            for arm in STAGE7E_ARMS
+            if arm.base_name == base_name
+            and arm.arm_family == family
+            and arm.run_name in models
+        ]
+        if arms:
+            present_groups.append((label, base_name, arms, color))
+
+    def _t2_pct(model: Mapping[str, Any]) -> float:
+        return 100.0 * int(model["t2"]["correct"]) / int(model["t2"]["items"])
+
+    def _pixmo_pct(model: Mapping[str, Any]) -> float:
+        rec = model["pixmo_count"]
+        primary = str(rec["primary_wording"])
+        return 100.0 * int(rec["correct"][primary]) / int(rec["items"])
+
+    def _draw_dots(
+        ax: Axes,
+        metric_fn: Callable[[Mapping[str, Any]], float],
+    ) -> list[float]:
+        all_vals: list[float] = []
+        for idx, (_, _, arms, color) in enumerate(present_groups):
+            vals = [metric_fn(models[name]) for name in arms]
+            all_vals.extend(vals)
+            spread = 0.09 * (len(vals) - 1)
+            offsets = [0.18 * i - spread for i in range(len(vals))]
+            ax.scatter(
+                [idx + off for off in offsets],
+                vals,
+                s=28,
+                color=color,
+                zorder=3,
+            )
+            mean = sum(vals) / len(vals)
+            ax.hlines(
+                mean, idx - 0.30, idx + 0.30, color=INK, linewidth=1.2, zorder=2
+            )
+            ax.annotate(
+                f"{mean:.1f}",
+                (idx + 0.33, mean),
+                fontsize=6.5,
+                va="center",
+            )
+        ax.set_xticks(
+            range(len(present_groups)), [g[0] for g in present_groups]
+        )
+        ax.set_xlim(-0.5, max(0.5, len(present_groups) - 0.2))
+        ax.set_ylabel("9-way top-1 accuracy (%)")
+        ax.grid(axis="y", linestyle="--", linewidth=0.5, alpha=0.45)
+        return all_vals
+
+    figure = Figure(figsize=(9.2, 3.2), layout="constrained")
+    ax_t2, ax_px, ax_ret = figure.subplots(1, 3)
+
+    t2_vals = _draw_dots(ax_t2, _t2_pct)
+    if L14_OPENAI in models:
+        l14_t2 = _t2_pct(models[L14_OPENAI])
+        t2_vals.append(l14_t2)
+        ax_t2.axhline(
+            l14_t2,
+            color=MUTED,
+            linestyle=":",
+            linewidth=1.0,
+            label=f"L/14 base ({l14_t2:.1f}%)",
+        )
+        vismin_pct = (
+            100.0
+            * VISMIN_L14_T2_CORRECT
+            / int(models[L14_OPENAI]["t2"]["items"])
+        )
+        t2_vals.append(vismin_pct)
+        ax_t2.axhline(
+            vismin_pct,
+            color=PLURAL,
+            linestyle="--",
+            linewidth=0.9,
+            label=f"vismin-l14 ({vismin_pct:.1f}%)",
+        )
+    if DFN_L14 in models:
+        dfn_t2 = _t2_pct(models[DFN_L14])
+        t2_vals.append(dfn_t2)
+        ax_t2.axhline(
+            dfn_t2,
+            color=CASP,
+            linestyle="-.",
+            linewidth=0.9,
+            label=f"DFN base ({dfn_t2:.1f}%)",
+        )
+    t2_lo = max(0.0, 10.0 * int((min(t2_vals, default=20.0) - 5.0) // 10))
+    t2_hi = min(100.0, 10.0 * int((max(t2_vals, default=80.0) + 14.0) // 10))
+    ax_t2.set_ylim(t2_lo, t2_hi)
+    ax_t2.yaxis.set_major_locator(ticker.MultipleLocator(10))
+    ax_t2.set_title("A. CountBench-491 (T2)", loc="left")
+    ax_t2.legend(fontsize=5.8, loc="lower right")
+
+    px_vals = _draw_dots(ax_px, _pixmo_pct)
+    if L14_OPENAI in models:
+        l14_px = _pixmo_pct(models[L14_OPENAI])
+        px_vals.append(l14_px)
+        ax_px.axhline(
+            l14_px,
+            color=MUTED,
+            linestyle=":",
+            linewidth=1.0,
+            label=f"L/14 base ({l14_px:.1f}%)",
+        )
+    if DFN_L14 in models:
+        dfn_px = _pixmo_pct(models[DFN_L14])
+        px_vals.append(dfn_px)
+        ax_px.axhline(
+            dfn_px,
+            color=CASP,
+            linestyle="-.",
+            linewidth=0.9,
+            label=f"DFN base ({dfn_px:.1f}%)",
+        )
+    px_lo = max(0.0, 10.0 * int((min(px_vals, default=10.0) - 5.0) // 10))
+    px_hi = min(100.0, 10.0 * int((max(px_vals, default=65.0) + 14.0) // 10))
+    ax_px.set_ylim(px_lo, px_hi)
+    ax_px.yaxis.set_major_locator(ticker.MultipleLocator(10))
+    ax_px.set_title("B. PixMo-Count", loc="left")
+    ax_px.legend(fontsize=5.8, loc="lower right")
+
+    base_scores: dict[str, Mapping[str, Any]] = {}
+    for base_name in (L14_OPENAI, DFN_L14):
+        bpath = f"{prefix}/base/{base_name}.json"
+        if bpath in results.tracked:
+            base_scores[base_name] = results.json(bpath)["scores"]
+
+    in_means: list[float] = []
+    fl_means: list[float] = []
+    in_seeds: list[list[float]] = []
+    fl_seeds: list[list[float]] = []
+    ret_labels: list[str] = []
+    for label, base_name, arms, _ in present_groups:
+        if base_name not in base_scores:
+            continue
+        b_in = float(base_scores[base_name]["imagenet_10k"]["top1"])
+        b_fl = float(base_scores[base_name]["flickr_1k"]["r1"])
+        arm_in: list[float] = []
+        arm_fl: list[float] = []
+        for arm_name in arms:
+            epath = f"{prefix}/arms/{arm_name}/eval_merged.json"
+            if epath in results.tracked:
+                sc = results.json(epath)["scores"]
+                arm_in.append(b_in - float(sc["imagenet_10k"]["top1"]))
+                arm_fl.append(b_fl - float(sc["flickr_1k"]["r1"]))
+        if arm_in:
+            ret_labels.append(label)
+            in_means.append(sum(arm_in) / len(arm_in))
+            fl_means.append(sum(arm_fl) / len(arm_fl))
+            in_seeds.append(arm_in)
+            fl_seeds.append(arm_fl)
+
+    x_ret = list(range(len(ret_labels)))
+    ax_ret.bar(
+        [i - 0.19 for i in x_ret],
+        in_means,
+        0.36,
+        color=AXIS,
+        alpha=0.75,
+        label="IN-1k 10k drop",
+        zorder=2,
+    )
+    ax_ret.bar(
+        [i + 0.19 for i in x_ret],
+        fl_means,
+        0.36,
+        color=PLURAL,
+        alpha=0.75,
+        label="Flickr30k 1k drop",
+        zorder=2,
+    )
+    for idx, (s_in, s_fl) in enumerate(zip(in_seeds, fl_seeds, strict=True)):
+        spread = 0.05 * (len(s_in) - 1)
+        offs = [0.10 * j - spread for j in range(len(s_in))]
+        ax_ret.scatter(
+            [idx - 0.19 + off for off in offs],
+            s_in,
+            s=16,
+            color=INK,
+            zorder=4,
+        )
+        ax_ret.scatter(
+            [idx + 0.19 + off for off in offs],
+            s_fl,
+            s=16,
+            color=INK,
+            zorder=4,
+        )
+    ax_ret.axhline(0.0, color=INK, linewidth=0.7, zorder=2)
+    ax_ret.axhline(
+        MAX_IMAGENET_DROP,
+        color=AXIS,
+        linestyle="--",
+        linewidth=0.9,
+        label=f"IN-1k cap ({MAX_IMAGENET_DROP:.1f} pt)",
+    )
+    ax_ret.axhline(
+        MAX_FLICKR_DROP,
+        color=PLURAL,
+        linestyle=":",
+        linewidth=1.0,
+        label=f"Flickr cap ({MAX_FLICKR_DROP:.1f} pts)",
+    )
+    ax_ret.set_xticks(x_ret, ret_labels)
+    ax_ret.set_ylabel("drop vs base (pts, bars=mean, dots=seeds)")
+    ax_ret.grid(axis="y", linestyle="--", linewidth=0.5, alpha=0.45)
+    all_seed_drops = [v for grp in (*in_seeds, *fl_seeds) for v in grp]
+    ret_vals = [*in_means, *fl_means, *all_seed_drops, 0.0, MAX_FLICKR_DROP]
+    r_lo = min(-1.0, float(int(min(ret_vals) - 1.0)))
+    r_hi = max(3.0, float(int(max(ret_vals) + 2.0)))
+    ax_ret.set_ylim(r_lo, r_hi)
+    ax_ret.set_title("C. Zero-shot retention drops", loc="left")
+    ax_ret.legend(fontsize=5.6, loc="upper left")
+
+    figure.suptitle(
+        "F12. Phase 7 Stage 7E (post hoc): CLIP ViT-L/14 transfer and ablations"
+    )
     return figure
 
 
