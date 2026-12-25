@@ -284,7 +284,7 @@ def decide_calibration(
 
     Returns:
         Share of the mean gain reproduced by offsets and verdict:
-        `gain_is_calibration` or `gain_exceeds_calibration`.
+        `gain_is_calibration`, `gain_exceeds_calibration`, or `no_gain`.
 
     Raises:
         ValueError: The number of seeds is not three.
@@ -292,17 +292,19 @@ def decide_calibration(
     _check_seeds(recipe_t2)
     mean = float(np.mean(recipe_t2))
     gain = mean - base_t2_correct
-    close = base_offset_t2 >= mean - CALIBRATION_MARGIN_ITEMS
+    if gain <= 0.0:
+        verdict = "no_gain"
+        share: float | None = None
+    else:
+        close = base_offset_t2 >= mean - CALIBRATION_MARGIN_ITEMS
+        verdict = "gain_is_calibration" if close else "gain_exceeds_calibration"
+        share = (base_offset_t2 - base_t2_correct) / gain
     return {
         "base_t2_correct": base_t2_correct,
         "base_offset_t2": base_offset_t2,
         "recipe_mean_t2": mean,
-        "share_explained": (
-            (base_offset_t2 - base_t2_correct) / gain if gain > 0.0 else None
-        ),
-        "verdict": (
-            "gain_is_calibration" if close else "gain_exceeds_calibration"
-        ),
+        "share_explained": share,
+        "verdict": verdict,
     }
 
 
@@ -343,7 +345,8 @@ def decide_balance_ablation(
         Co-primary tests, secondary tests, natural-arm cap checks, share of
         mean T2 gain lost without balance, and overall `verdict`:
         `balance_helps_beyond_prior`, `balance_label_shift_only`,
-        `balance_hurts`, `equivalent`, or `unresolved`.
+        `balance_helps_raw_only_unresolved`, `mixed`, `balance_hurts`,
+        `equivalent`, or `unresolved`.
 
     Raises:
         ValueError: Either arm does not have three seeds.
@@ -417,8 +420,14 @@ def decide_balance_ablation(
     v_cv = t2_cv["verdict"]
     if v_raw == "balance_helps" and v_cv == "balance_helps":
         overall = "balance_helps_beyond_prior"
-    elif v_raw == "balance_helps":
+    elif v_raw == "balance_helps" and v_cv == "equivalent":
         overall = "balance_label_shift_only"
+    elif v_raw == "balance_helps" and v_cv == "unresolved":
+        overall = "balance_helps_raw_only_unresolved"
+    elif (v_raw == "balance_helps" and v_cv == "balance_hurts") or (
+        v_raw == "balance_hurts" and v_cv == "balance_helps"
+    ):
+        overall = "mixed"
     elif (v_raw == "balance_hurts" and v_cv != "balance_helps") or (
         v_cv == "balance_hurts" and v_raw != "balance_helps"
     ):

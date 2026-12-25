@@ -180,6 +180,12 @@ def test_calibration_checks_whether_offsets_explain_gain() -> None:
     cal = rules.decide_calibration(262, [270, 275, 268], base_t2_correct=155)
     assert cal["verdict"] == "gain_is_calibration"
 
+    no_gain = rules.decide_calibration(
+        330, [300, 305, 302], base_t2_correct=309
+    )
+    assert no_gain["verdict"] == "no_gain"
+    assert no_gain["share_explained"] is None
+
 
 def test_balance_ablation_distinguishes_true_gain_from_label_shift() -> None:
     base = _base()
@@ -206,6 +212,28 @@ def test_balance_ablation_distinguishes_true_gain_from_label_shift() -> None:
     assert shift["verdict"] == "balance_label_shift_only"
     assert shift["co_primary"]["t2_raw"]["verdict"] == "balance_helps"
     assert shift["co_primary"]["t2_with_cv_offsets"]["verdict"] == "equivalent"
+
+    nat_cv_unresolved = [
+        _seed(240, t2_cv=245, pixmo=399, pixmo_cv=399),
+        _seed(242, t2_cv=262, pixmo=400, pixmo_cv=400),
+        _seed(244, t2_cv=273, pixmo=401, pixmo_cv=401),
+    ]
+    unres = rules.decide_balance_ablation(core, nat_cv_unresolved, base=base)
+    assert unres["co_primary"]["t2_raw"]["verdict"] == "balance_helps"
+    assert unres["co_primary"]["t2_with_cv_offsets"]["verdict"] == "unresolved"
+    assert unres["verdict"] == "balance_helps_raw_only_unresolved"
+
+    nat_cv_hurts = [
+        _seed(240, t2_cv=300, pixmo=398, pixmo_cv=398),
+        _seed(242, t2_cv=302, pixmo=400, pixmo_cv=400),
+        _seed(244, t2_cv=304, pixmo=402, pixmo_cv=402),
+    ]
+    mixed = rules.decide_balance_ablation(core, nat_cv_hurts, base=base)
+    assert mixed["co_primary"]["t2_raw"]["verdict"] == "balance_helps"
+    assert (
+        mixed["co_primary"]["t2_with_cv_offsets"]["verdict"] == "balance_hurts"
+    )
+    assert mixed["verdict"] == "mixed"
 
 
 def test_balance_ablation_never_marks_pixmo_equivalent_and_handles_hurts() -> (
