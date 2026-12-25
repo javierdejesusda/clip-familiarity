@@ -249,8 +249,11 @@ def test_train_stage7e_loop_saves_step_adapters_resumes_and_selects(
     tmp_path: pathlib.Path,
 ) -> None:
     torch.manual_seed(23)
-    model = _TinyNativeClip(width=8, n_vis=1, n_txt=1)
-    handle = lora7e.apply_native_clip_lora(model, rank=2, alpha=4.0, seed=1)
+    base = _TinyNativeClip(width=8, n_vis=1, n_txt=1)
+    model_part1 = copy.deepcopy(base)
+    handle1 = lora7e.apply_native_clip_lora(
+        model_part1, rank=2, alpha=4.0, seed=1
+    )
     batch = _make_batch()
     calls = {"eval": 0}
 
@@ -270,12 +273,12 @@ def test_train_stage7e_loop_saves_step_adapters_resumes_and_selects(
             d_ret_items=100,
         )
 
-    arm = lora7e.Stage7EArmSpec(
+    arm_2 = lora7e.Stage7EArmSpec(
         run_name="p7e-smoke",
         base_name="l14-openai",
         arm_family="core",
         seed=1,
-        steps=4,
+        steps=2,
         lr_schedule_steps=12,
         eval_every=2,
         save_every=2,
@@ -284,19 +287,41 @@ def test_train_stage7e_loop_saves_step_adapters_resumes_and_selects(
         alpha_vis_grid=(0.5, 1.0),
         alpha_text_grid=(0.5, 1.0),
     )
-    summary = lora7e.train_stage7e_loop(
-        model=model,
-        handle=handle,
+    summary_part1 = lora7e.train_stage7e_loop(
+        model=model_part1,
+        handle=handle1,
         batch_for_step=lambda _s: batch,
         eval_dev=eval_dev,
         eval_dev_reuse_images=eval_dev,
-        arm=arm,
+        arm=arm_2,
         out_dir=tmp_path,
         base_d_ret=70.0,
         device=torch.device("cpu"),
     )
-    assert summary["final_step"] == 4
+    assert summary_part1["resumed_from_step"] == 0
+    assert summary_part1["final_step"] == 2
+    assert (tmp_path / "checkpoint-step-00002.pt").is_file()
     assert (tmp_path / "adapter-step-00002.pt").is_file()
+
+    # Resume into a fresh model instance from step 2 to step 4.
+    model_part2 = copy.deepcopy(base)
+    handle2 = lora7e.apply_native_clip_lora(
+        model_part2, rank=2, alpha=4.0, seed=1
+    )
+    arm_4 = dataclasses.replace(arm_2, steps=4)
+    summary = lora7e.train_stage7e_loop(
+        model=model_part2,
+        handle=handle2,
+        batch_for_step=lambda _s: batch,
+        eval_dev=eval_dev,
+        eval_dev_reuse_images=eval_dev,
+        arm=arm_4,
+        out_dir=tmp_path,
+        base_d_ret=70.0,
+        device=torch.device("cpu"),
+    )
+    assert summary["resumed_from_step"] == 2
+    assert summary["final_step"] == 4
     assert (tmp_path / "adapter-step-00004.pt").is_file()
     assert (tmp_path / "selected_inference.pt").is_file()
     assert (tmp_path / "wise_ft.json").is_file()
@@ -311,10 +336,11 @@ def test_train_stage7e_loop_saves_step_adapters_resumes_and_selects(
 
 
 def test_real_open_clip_class_accepts_native_lora_and_grad_checkpoint() -> None:
-    """Verifies real `open_clip.model.CLIP` class with grad checkpointing."""
+    """Verifies real `open_clip.model.CLIP` grad-cache and merge parity."""
     import open_clip.model as oc_model
 
-    model = oc_model.CLIP(
+    torch.manual_seed(31)
+    base = oc_model.CLIP(
         embed_dim=32,
         vision_cfg={
             "image_size": 32,
@@ -331,38 +357,73 @@ def test_real_open_clip_class_accepts_native_lora_and_grad_checkpoint() -> None:
             "layers": 2,
         },
     )
-    model.set_grad_checkpointing(True)
-    handle = lora7e.apply_native_clip_lora(model, rank=4, alpha=8.0, seed=0)
+    m_full = copy.deepcopy(base)
+    m_cache = copy.deepcopy(base)
+    m_cache.set_grad_checkpointing(True)
+    lora7e.apply_native_clip_lora(m_full, rank=4, alpha=8.0, seed=0)
+    handle = lora7e.apply_native_clip_lora(m_cache, rank=4, alpha=8.0, seed=0)
     assert handle.vision_blocks == 2
     assert handle.text_blocks == 2
-    counts = lora7e.count_native_clip_parameters(model, handle)
+    counts = lora7e.count_native_clip_parameters(m_cache, handle)
     assert counts["vision_lora"] > 0
     assert counts["text_lora"] > 0
 
+    gen = torch.Generator().manual_seed(91)
     batch = lora7e.NativeClipBatch(
-        count_images=torch.randn(4, 3, 32, 32),
-        count_tokens=torch.randint(1, 60, (4, 9, 8)),
+        count_images=torch.randn(4, 3, 32, 32, generator=gen),
+        count_tokens=torch.randint(1, 60, (4, 9, 8), generator=gen),
         count_target=torch.tensor([0, 1, 2, 3], dtype=torch.long),
-        replay_images=torch.randn(4, 3, 32, 32),
-        replay_tokens=torch.randint(1, 60, (4, 8)),
+        replay_images=torch.randn(4, 3, 32, 32, generator=gen),
+        replay_tokens=torch.randint(1, 60, (4, 8), generator=gen),
     )
-    parts = lora7e.native_std_lora_gradient_cache_backward(
-        model,
+    p_full = lora7e.native_std_lora_full_backward(m_full, batch, lambda_rep=1.0)
+    p_cache = lora7e.native_std_lora_gradient_cache_backward(
+        m_cache,
         batch,
         lambda_rep=1.0,
         settings=casp.CaspTrainSettings(
             micro_count=2, micro_replay=2, device=torch.device("cpu")
         ),
     )
-    assert torch.isfinite(parts.total)
-    assert any(
-        p.grad is not None and p.grad.abs().sum() > 0
-        for p in model.parameters()
-        if p.requires_grad
-    )
+    assert torch.isfinite(p_cache.total)
+    assert torch.allclose(p_full.total, p_cache.total, atol=1e-5)
+    vis_nonzero = 0
+    txt_nonzero = 0
+    for (n1, p1), (n2, p2) in zip(
+        m_full.named_parameters(), m_cache.named_parameters(), strict=True
+    ):
+        assert n1 == n2
+        if p1.requires_grad:
+            assert p1.grad is not None
+            assert p2.grad is not None
+            assert torch.allclose(p1.grad, p2.grad, atol=1e-5), n1
+            if float(p2.grad.abs().sum()) > 0.0:
+                if n1.startswith("visual."):
+                    vis_nonzero += 1
+                else:
+                    txt_nonzero += 1
+    assert vis_nonzero > 0
+    assert txt_nonzero > 0
 
-    state = lora7e.native_clip_state_dict(model, handle)
+    # Make LoRA B non-zero and verify unmerged vs merged output parity.
+    with torch.no_grad():
+        for name, mod in m_cache.named_modules():
+            if isinstance(mod, casp.CaspLoraDelta):
+                mod.lora_b.fill_(0.05 if name.startswith("visual.") else -0.04)
+    state = lora7e.native_clip_state_dict(m_cache, handle)
+    m_cache.eval()
+    lora7e.apply_native_wise_ft(
+        m_cache, handle, state, alpha_vis=0.9, alpha_text=0.75
+    )
+    with torch.no_grad():
+        unmerged_im = m_cache.encode_image(batch.count_images)
+        unmerged_tx = m_cache.encode_text(batch.replay_tokens)
     removed = lora7e.merge_native_clip_lora(
-        model, handle, state, alpha_vis=0.9, alpha_text=1.0
+        m_cache, handle, state, alpha_vis=0.9, alpha_text=0.75
     )
     assert removed == (2 + 2) * 4
+    with torch.no_grad():
+        merged_im = m_cache.encode_image(batch.count_images)
+        merged_tx = m_cache.encode_text(batch.replay_tokens)
+    assert torch.allclose(unmerged_im, merged_im, atol=1e-5)
+    assert torch.allclose(unmerged_tx, merged_tx, atol=1e-5)

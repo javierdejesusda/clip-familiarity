@@ -15,9 +15,11 @@ import torch
 from clipfam import models
 from clipfam import phase5_replay
 from clipfam import phase5_run
+from clipfam import phase5_step_b_run as p5_b
 from clipfam import phase6_data as data6
 from clipfam import phase6_t4 as t4
 from clipfam import phase6_train_run as p6_train
+from clipfam import phase7_run as run7
 from clipfam import phase7c_run as run7c
 from clipfam import phase7e_lora as lora7e
 from clipfam import phase7e_run as run7e
@@ -370,3 +372,220 @@ def test_strip_t4_predictions_never_leaks_per_item_t4_array() -> None:
     assert "predictions" not in cleaned["t4"]
     assert cleaned["t4"]["correct"] == 140
     assert cleaned["t2"]["predictions"] == [2, 3]
+
+
+def test_run_train_arm_enforces_passing_seed1_gate_for_follow_on_arms(
+    tmp_path: pathlib.Path,
+) -> None:
+    with pytest.raises(RuntimeError, match="requires"):
+        run7e.run_train_arm("p7e-l14-core-seed2", out_dir=tmp_path)
+
+    run7c._write_json(
+        tmp_path / run7e.GATE_FILE,
+        {"advice": "stop", "check": {"go_on": False}},
+    )
+    with pytest.raises(RuntimeError, match="did not pass"):
+        run7e.run_train_arm("p7e-l14-core-seed2", out_dir=tmp_path)
+
+
+def test_run_eval_arm_reuses_cache_for_non_50k_arm(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    arm_name = "p7e-l14-core-seed2"
+    arm_dir = tmp_path / "arms" / arm_name
+    arm_dir.mkdir(parents=True)
+    inf_path = arm_dir / "selected_inference.pt"
+    inf_path.write_bytes(b"fake-checkpoint-bytes")
+    inf_sha = run7._file_sha256(inf_path)
+
+    run7c._write_json(
+        tmp_path / "base" / f"{rules_e.L14_OPENAI}.json",
+        {
+            "base_name": rules_e.L14_OPENAI,
+            "scores": {
+                "imagenet_10k": {"top1": 75.8},
+                "imagenet_50k": {"top1": 75.54},
+                "flickr_1k": {"r1": 65.0},
+            },
+        },
+    )
+
+    calls = {"load": 0}
+
+    def _fake_load(*_a: Any, **_kw: Any) -> tuple[Any, dict[str, Any], int]:
+        calls["load"] += 1
+        return object(), {"inf_ckpt_sha256": inf_sha}, 77
+
+    def _fake_score(*_a: Any, **_kw: Any) -> dict[str, Any]:
+        return {
+            "t2": {"correct": 270, "items": rules_e.T2_ITEMS},
+            "t4": {
+                "correct": 120,
+                "items": 450,
+                "predictions": [2] * 450,
+            },
+            "t1_stats": {"rho_wc": 0.4},
+            "paired_tests": {},
+            "imagenet_10k": {"top1": 75.4},
+            "imagenet_50k": None,
+            "flickr_1k": {"r1": 64.5},
+        }
+
+    monkeypatch.setattr(run7e, "load_merged_stage7e_encoder", _fake_load)
+    monkeypatch.setattr(run7, "_score_endpoints_fast", _fake_score)
+
+    first = run7e.run_eval_arm(
+        arm_name, out_dir=tmp_path, p5_step_a_dir=tmp_path / "no-p5a"
+    )
+    second = run7e.run_eval_arm(
+        arm_name, out_dir=tmp_path, p5_step_a_dir=tmp_path / "no-p5a"
+    )
+    assert calls["load"] == 1
+    assert first["retention_guards"] is None
+    assert first["retention_guards_10k"]["passes_10k_and_flickr"] is True
+    assert "predictions" not in first["scores"]["t4"]
+    assert second == first
+
+
+def test_run_summary_end_to_end_writes_controls_and_decision(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    out_dir = tmp_path / "p7e"
+    s7c_dir = tmp_path / "p7c"
+    t1_truth = np.tile(np.arange(2, 11, dtype=np.int64), 3)
+    t1_img = tuple(f"im_{i}" for i in range(t1_truth.size))
+    t1_cat = ("dog",) * t1_truth.size
+    fake_scoring = p5_b.ScoringSet(
+        name=phase5_run.T1_SET,
+        image_ids=t1_img,
+        image_sha256=t1_img,
+        category=t1_cat,
+        count=tuple(int(c) for c in t1_truth),
+        image=t1_img,
+        quotas={"dog": 3},
+        plurals={"dog": "dogs"},
+        read=lambda _id: b"",
+    )
+    monkeypatch.setattr(
+        run7c,
+        "ranking_sets",
+        lambda _m, _d: {phase5_run.T1_SET: fake_scoring},
+    )
+
+    def _add_t1(model: str, boost: float) -> None:
+        path = out_dir / "scores" / f"{model}.npz"
+        arrs = run7c._read_arrays(path)
+        rng = np.random.default_rng(abs(hash(model)) % (2**31))
+        for wording in ctl.template_grids([]):
+            grid = rng.normal(0.0, 0.01, size=(t1_truth.size, 9))
+            grid[np.arange(t1_truth.size), t1_truth - 2] += boost
+            arrs[f"{phase5_run.T1_SET}.{wording}"] = grid
+        arrs[f"{phase5_run.T1_SET}.truth"] = t1_truth
+        run7c._write_arrays(path, arrs)
+
+    _write_fake_model_artifacts(
+        out_dir,
+        s7c_dir,
+        model=rules_e.L14_OPENAI,
+        base_name=rules_e.L14_OPENAI,
+        t2_ok=155,
+        px_ok=220,
+        in10k=75.8,
+        flickr=65.0,
+        in50k=75.54,
+    )
+    _add_t1(rules_e.L14_OPENAI, boost=0.01)
+
+    _write_fake_model_artifacts(
+        out_dir,
+        s7c_dir,
+        model=rules_e.DFN_L14,
+        base_name=rules_e.DFN_L14,
+        t2_ok=309,
+        px_ok=350,
+        in10k=81.4,
+        flickr=75.0,
+        in50k=81.41,
+    )
+    _add_t1(rules_e.DFN_L14, boost=0.01)
+
+    for s, t2_ok in ((1, 274), (2, 276), (3, 278)):
+        m = f"p7e-l14-core-seed{s}"
+        _write_fake_model_artifacts(
+            out_dir,
+            s7c_dir,
+            model=m,
+            base_name=rules_e.L14_OPENAI,
+            t2_ok=t2_ok,
+            px_ok=440 + s,
+            in10k=75.5,
+            flickr=64.5,
+            in50k=75.2 if s == 1 else None,
+        )
+        _add_t1(m, boost=0.25)
+
+    for s, t2_ok in ((1, 240), (2, 242), (3, 244)):
+        m = f"p7e-l14-nat-seed{s}"
+        _write_fake_model_artifacts(
+            out_dir,
+            s7c_dir,
+            model=m,
+            base_name=rules_e.L14_OPENAI,
+            t2_ok=t2_ok,
+            px_ok=380 + s,
+            in10k=75.4,
+            flickr=64.4,
+            in50k=None,
+        )
+        _add_t1(m, boost=0.20)
+
+    for s, t2_ok in ((1, 273), (2, 275), (3, 277)):
+        m = f"p7e-l14-norep-seed{s}"
+        _write_fake_model_artifacts(
+            out_dir,
+            s7c_dir,
+            model=m,
+            base_name=rules_e.L14_OPENAI,
+            t2_ok=t2_ok,
+            px_ok=438 + s,
+            in10k=73.0,
+            flickr=60.0,
+            in50k=72.9 if s == 1 else None,
+        )
+        _add_t1(m, boost=0.22)
+
+    for s, t2_ok in ((1, 360), (2, 364), (3, 362)):
+        m = f"p7e-dfn-core-seed{s}"
+        _write_fake_model_artifacts(
+            out_dir,
+            s7c_dir,
+            model=m,
+            base_name=rules_e.DFN_L14,
+            t2_ok=t2_ok,
+            px_ok=510 + s,
+            in10k=81.1,
+            flickr=74.4,
+            in50k=81.0 if s == 1 else None,
+        )
+        _add_t1(m, boost=0.25)
+
+    decision = run7e.run_summary(
+        out_dir=out_dir,
+        stage7c_dir=s7c_dir,
+        replicates=20,
+        workers=1,
+        cv_folds=2,
+    )
+    assert (out_dir / run7e.CONTROLS_FILE).is_file()
+    assert (out_dir / run7e.DECISION_FILE).is_file()
+    assert decision["rules_commit"] == run7e.RULES_COMMIT
+    assert decision["seed1_gate"]["advice"] == "go"
+    assert decision["l14_openai"]["transfer_gain"]["verdict"] == (
+        "gain_within_caps"
+    )
+    assert decision["l14_openai_replay"]["verdict"] == (
+        "replay_protects_retention"
+    )
+    assert decision["dfn_l14"]["transfer_gain"]["verdict"] == (
+        "gain_within_caps"
+    )

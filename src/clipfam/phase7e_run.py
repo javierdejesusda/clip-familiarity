@@ -73,8 +73,10 @@ CACHE7E_DIR = pathlib.Path("cache/phase7e")
 GATE_FILE = "gate.json"
 CONTROLS_FILE = run7c.CONTROLS_FILE
 DECISION_FILE = run7c.DECISION_FILE
-RULES_COMMIT = "6b1e709"
-"""Commit of `phase7e_decision.py`, recorded before any Stage 7E run code."""
+RULES_COMMIT = "aa99c22"
+"""Commit of `phase7e_decision.py`, recorded before any Stage 7E run."""
+SEED1_ARM = "p7e-l14-core-seed1"
+"""Representative seed-1 arm that gates all follow-on Stage 7E arms."""
 SUPPORTED_BASES = lora7e.SUPPORTED_BASES
 ALL_MODELS: tuple[str, ...] = (
     *SUPPORTED_BASES,
@@ -602,6 +604,10 @@ def run_train_arm(
 
     Returns:
         Training summary written to `arms/<arm_name>/train_summary.json`.
+
+    Raises:
+        RuntimeError: A follow-on arm is launched without a passing `gate.json`.
+        FileNotFoundError: Frozen-base Dev record is missing for the backbone.
     """
     arm = lora7e.ARMS_BY_NAME[arm_name]
     arm_dir = out_dir / "arms" / arm.run_name
@@ -610,6 +616,20 @@ def run_train_arm(
     ).is_file():
         _LOG.info("Keeping completed Stage 7E arm %s", arm.run_name)
         return run7c._read_json(arm_dir / "train_summary.json")
+
+    if arm.run_name != SEED1_ARM:
+        gate_path = out_dir / GATE_FILE
+        if not gate_path.is_file():
+            raise RuntimeError(
+                f"follow-on arm {arm.run_name} requires {gate_path} from "
+                f"{SEED1_ARM}"
+            )
+        gate_doc = run7c._read_json(gate_path)
+        if not bool(gate_doc.get("check", {}).get("go_on", False)):
+            raise RuntimeError(
+                f"seed-1 gate in {gate_path} did not pass (advice="
+                f"{gate_doc.get('advice')!r}); refusing to train {arm.run_name}"
+            )
 
     dev_candidates = (
         out_dir / "base" / f"{arm.base_name}-dev.json",
@@ -799,7 +819,7 @@ def run_train_arm(
     return result
 
 
-def _retention_guards_against_base(
+def _retention_guards_10k(
     base_scores: Mapping[str, Any],
     arm_scores: Mapping[str, Any],
 ) -> dict[str, Any]:
@@ -811,7 +831,7 @@ def _retention_guards_against_base(
     fl_drop = base_fl - arm_fl
     pass_10k = in10k_drop <= guards.IMAGENET_MAX_DROP + 1e-12
     pass_fl = fl_drop <= guards.FLICKR_MAX_DROP + 1e-12
-    out: dict[str, Any] = {
+    return {
         "base_in10k_top1": base_in10k,
         "arm_in10k_top1": arm_in10k,
         "in10k_drop": in10k_drop,
@@ -824,19 +844,23 @@ def _retention_guards_against_base(
         "passes_flickr_guard": pass_fl,
         "passes_10k_and_flickr": pass_10k and pass_fl,
     }
+
+
+def _retention_guards_50k(
+    base_scores: Mapping[str, Any],
+    arm_scores: Mapping[str, Any],
+) -> dict[str, Any] | None:
     if (
-        base_scores.get("imagenet_50k") is not None
-        and arm_scores.get("imagenet_50k") is not None
+        base_scores.get("imagenet_50k") is None
+        or arm_scores.get("imagenet_50k") is None
     ):
-        out.update(
-            run7.compute_retention_guard_verdicts(
-                base_in50k_top1=float(base_scores["imagenet_50k"]["top1"]),
-                base_flickr_r1=base_fl,
-                arm_in50k_top1=float(arm_scores["imagenet_50k"]["top1"]),
-                arm_flickr_r1=arm_fl,
-            )
-        )
-    return out
+        return None
+    return run7.compute_retention_guard_verdicts(
+        base_in50k_top1=float(base_scores["imagenet_50k"]["top1"]),
+        base_flickr_r1=float(base_scores["flickr_1k"]["r1"]),
+        arm_in50k_top1=float(arm_scores["imagenet_50k"]["top1"]),
+        arm_flickr_r1=float(arm_scores["flickr_1k"]["r1"]),
+    )
 
 
 def run_eval_arm(
@@ -909,19 +933,19 @@ def run_eval_arm(
         p5_step_a_dir=p5_step_a_dir,
     )
     base_path = out_dir / "base" / f"{arm.base_name}.json"
-    retention_guards = (
-        _retention_guards_against_base(
-            run7c._read_json(base_path)["scores"], scores
-        )
-        if base_path.is_file()
-        else None
-    )
+    retention_guards: dict[str, Any] | None = None
+    retention_guards_10k: dict[str, Any] | None = None
+    if base_path.is_file():
+        base_scores = run7c._read_json(base_path)["scores"]
+        retention_guards_10k = _retention_guards_10k(base_scores, scores)
+        retention_guards = _retention_guards_50k(base_scores, scores)
     record = {
         "post_hoc": True,
         "arm": arm.as_dict(),
         "meta": meta,
         "scores": _strip_t4_predictions(scores),
         "retention_guards": retention_guards,
+        "retention_guards_10k": retention_guards_10k,
     }
     run7c._write_json(eval_path, record)
     del loaded
@@ -1397,6 +1421,55 @@ def _ranking_controls_for_base(
     return out
 
 
+def _base_anchors_from_table(
+    base_name: str,
+    base_scores: Mapping[str, Any],
+    table: Mapping[str, Any],
+) -> rules_e.BaseAnchors:
+    return rules_e.BaseAnchors(
+        base_name=base_name,
+        t2_correct=int(base_scores["t2"]["correct"]),
+        in10k_pct=float(base_scores["imagenet_10k"]["top1"]),
+        in50k_pct=float(base_scores["imagenet_50k"]["top1"]),
+        flickr_pct=float(base_scores["flickr_1k"]["r1"]),
+        pixmo_correct=int(
+            table["pixmo_count"]["correct"][ctl.PRIMARY_TEMPLATE]
+        ),
+        t4_correct=int(base_scores["t4"]["correct"]),
+    )
+
+
+def _seed_endpoints_from_table(
+    arm_name: str,
+    eval_scores: Mapping[str, Any],
+    table: Mapping[str, Any],
+) -> tuple[rules_e.SeedEndpoints, float | None]:
+    if table["t2"]["items"] != rules_e.T2_ITEMS:
+        raise ValueError(
+            f"{arm_name}: {table['t2']['items']} T2 items, not "
+            f"{rules_e.T2_ITEMS}"
+        )
+    if table["pixmo_count"]["items"] != rules_e.PIXMO_ITEMS:
+        raise ValueError(
+            f"{arm_name}: {table['pixmo_count']['items']} PixMo items, not "
+            f"{rules_e.PIXMO_ITEMS}"
+        )
+    endpoints = rules_e.SeedEndpoints(
+        t2_correct=int(eval_scores["t2"]["correct"]),
+        t2_with_dev_offsets=int(table["t2"]["with_dev_offsets"]),
+        t2_with_cv_offsets=int(table["t2"]["with_cv_offsets"]),
+        pixmo_correct=int(
+            table["pixmo_count"]["correct"][ctl.PRIMARY_TEMPLATE]
+        ),
+        pixmo_with_cv_offsets=int(table["pixmo_count"]["with_cv_offsets"]),
+        in10k_pct=float(eval_scores["imagenet_10k"]["top1"]),
+        flickr_pct=float(eval_scores["flickr_1k"]["r1"]),
+    )
+    in50k_rec = eval_scores.get("imagenet_50k")
+    in50k_pct = float(in50k_rec["top1"]) if in50k_rec is not None else None
+    return endpoints, in50k_pct
+
+
 def run_summary(
     *,
     out_dir: pathlib.Path = STAGE7E_DIR,
@@ -1405,6 +1478,7 @@ def run_summary(
     phase4_data_dir: pathlib.Path = pathlib.Path("data/phase4"),
     replicates: int = ps.BOOTSTRAP,
     workers: int = 1,
+    cv_folds: int = CV_FOLDS,
 ) -> dict[str, Any]:
     """Writes Stage 7E `controls.json` and `decision.json` on CPU.
 
@@ -1415,6 +1489,7 @@ def run_summary(
         phase4_data_dir: Phase 4 image store (no images decoded).
         replicates: Image-bootstrap replicates.
         workers: Worker processes for ranking bootstrap.
+        cv_folds: Stratified CV folds for out-of-fold number-offset control.
 
     Returns:
         Decision dictionary written to `decision.json`.
@@ -1468,7 +1543,9 @@ def run_summary(
             "base_name": records[name]["base_name"],
             "adapter": records[name]["adapter"],
             "image_blind": records[name]["image_blind"],
-            **counting_controls_7e(arrays[name], scales[name], removed),
+            **counting_controls_7e(
+                arrays[name], scales[name], removed, cv_folds=cv_folds
+            ),
         }
         if name in ranking_by_model:
             entry["ranking"] = ranking_by_model[name]
@@ -1481,12 +1558,12 @@ def run_summary(
 
     bases: dict[str, rules_e.BaseAnchors | None] = {}
     for base_name in SUPPORTED_BASES:
-        if (
-            base_name in present
-            and (out_dir / "base" / f"{base_name}.json").is_file()
-        ):
-            bases[base_name] = load_base_anchors(
-                base_name, out_dir=out_dir, stage7c_dir=stage7c_dir
+        base_file = out_dir / "base" / f"{base_name}.json"
+        if base_name in present and base_file.is_file():
+            bases[base_name] = _base_anchors_from_table(
+                base_name,
+                run7c._read_json(base_file)["scores"],
+                table[base_name],
             )
         else:
             bases[base_name] = None
@@ -1495,12 +1572,12 @@ def run_summary(
     in50k_by_arm: dict[str, float | None] = {}
     for arm in lora7e.STAGE7E_ARMS:
         name = arm.run_name
-        if (
-            name in present
-            and (out_dir / "arms" / name / "eval_merged.json").is_file()
-        ):
-            ep, _, in50k = load_seed_endpoints(
-                name, out_dir=out_dir, stage7c_dir=stage7c_dir
+        eval_file = out_dir / "arms" / name / "eval_merged.json"
+        if name in present and eval_file.is_file():
+            ep, in50k = _seed_endpoints_from_table(
+                name,
+                run7c._read_json(eval_file)["scores"],
+                table[name],
             )
             endpoints_by_arm[name] = ep
             in50k_by_arm[name] = in50k
