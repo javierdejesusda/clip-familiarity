@@ -18,9 +18,10 @@ Executable via `python -m clipfam.phase7e_run --stage <stage>`:
     within-1, count bins, Dev offsets, and 10-fold CV offsets) and
     `decision.json` on CPU.
 
-Stage 7E is post hoc; its rules live in `analysis/phase7e_decision.py`,
-committed at `RULES_COMMIT` before this runner existed. Sealed T4 yields
-aggregates only: no T4 prediction array or cosine table is ever saved.
+Stage 7E is post hoc; its rules live in `analysis/phase7e_decision.py`, first
+committed at `6b1e709` before this runner existed and amended pre-launch at
+`RULES_COMMIT` before any GPU run. Sealed T4 yields aggregates only: no T4
+prediction array or cosine table is ever saved.
 """
 
 import argparse
@@ -73,8 +74,8 @@ CACHE7E_DIR = pathlib.Path("cache/phase7e")
 GATE_FILE = "gate.json"
 CONTROLS_FILE = run7c.CONTROLS_FILE
 DECISION_FILE = run7c.DECISION_FILE
-RULES_COMMIT = "aa99c22"
-"""Commit of `phase7e_decision.py`, recorded before any Stage 7E run."""
+RULES_COMMIT = "feb5898"
+"""Pre-launch commit of `phase7e_decision.py`, recorded before any run."""
 SEED1_ARM = "p7e-l14-core-seed1"
 """Representative seed-1 arm that gates all follow-on Stage 7E arms."""
 SUPPORTED_BASES = lora7e.SUPPORTED_BASES

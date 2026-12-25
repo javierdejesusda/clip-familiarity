@@ -583,9 +583,24 @@ def test_run_summary_end_to_end_writes_controls_and_decision(
     assert decision["l14_openai"]["transfer_gain"]["verdict"] == (
         "gain_within_caps"
     )
+    assert decision["l14_openai"]["calibration_dev_offsets"]["verdict"] == (
+        "gain_exceeds_calibration"
+    )
+    assert decision["l14_openai"]["calibration_cv_offsets"]["verdict"] == (
+        "gain_exceeds_calibration"
+    )
+    assert decision["l14_openai_balance"]["verdict"] == (
+        "balance_helps_beyond_prior"
+    )
     assert decision["l14_openai_replay"]["verdict"] == (
         "replay_protects_retention"
     )
     assert decision["dfn_l14"]["transfer_gain"]["verdict"] == (
         "gain_within_caps"
+    )
+    assert decision["dfn_l14"]["calibration_dev_offsets"]["verdict"] == (
+        "gain_exceeds_calibration"
+    )
+    assert decision["dfn_l14"]["calibration_cv_offsets"]["verdict"] == (
+        "gain_exceeds_calibration"
     )
