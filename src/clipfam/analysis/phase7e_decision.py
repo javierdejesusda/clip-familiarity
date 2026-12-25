@@ -7,8 +7,9 @@ SigLIP 2 (1.9B) to standard single-vector CLIP ViT-L/14 (428M, native
 `open_clip.CLIP`), and to ablate balanced counts and replay where the frozen
 base sits well below ceiling (`l14-openai`: 155/491 on CountBench-491).
 
-These rules are committed before any Stage 7E training or evaluation code
-exists. The training seed is the unit of every claim about a recipe. One
+These rules were first committed at `6b1e709` before any Stage 7E training
+or evaluation code existed and amended pre-launch before any GPU run. The
+training seed is the unit of every claim about a recipe. One
 representative seed (`p7e-l14-core-seed1` on `l14-openai`) runs first inside
 the approved 85-unit Colab L4 budget; follow-on arms start only if seed 1
 strictly exceeds the public VisMin ViT-L/14 fine-tune (201/491 on T2) and
@@ -276,6 +277,10 @@ def decide_calibration(
 ) -> dict[str, Any]:
     """Decides whether number offsets on the frozen base explain the T2 gain.
 
+    Offsets explain the gain (`gain_is_calibration`) only when they strictly
+    improve T2 above `base_t2_correct` and reach within
+    `CALIBRATION_MARGIN_ITEMS` of the recipe mean.
+
     Args:
         base_offset_t2: T2 items the base gets right after nine per-number
             offsets are added.
@@ -296,7 +301,10 @@ def decide_calibration(
         verdict = "no_gain"
         share: float | None = None
     else:
-        close = base_offset_t2 >= mean - CALIBRATION_MARGIN_ITEMS
+        close = (
+            base_offset_t2 > base_t2_correct
+            and base_offset_t2 >= mean - CALIBRATION_MARGIN_ITEMS
+        )
         verdict = "gain_is_calibration" if close else "gain_exceeds_calibration"
         share = (base_offset_t2 - base_t2_correct) / gain
     return {

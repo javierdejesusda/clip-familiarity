@@ -186,6 +186,18 @@ def test_calibration_checks_whether_offsets_explain_gain() -> None:
     assert no_gain["verdict"] == "no_gain"
     assert no_gain["share_explained"] is None
 
+    hurt_offsets = rules.decide_calibration(
+        306, [315, 315, 315], base_t2_correct=309
+    )
+    assert hurt_offsets["verdict"] == "gain_exceeds_calibration"
+    assert hurt_offsets["share_explained"] == pytest.approx(-0.5, abs=1e-6)
+
+    flat_offsets = rules.decide_calibration(
+        309, [315, 315, 315], base_t2_correct=309
+    )
+    assert flat_offsets["verdict"] == "gain_exceeds_calibration"
+    assert flat_offsets["share_explained"] == pytest.approx(0.0, abs=1e-6)
+
 
 def test_balance_ablation_distinguishes_true_gain_from_label_shift() -> None:
     base = _base()
