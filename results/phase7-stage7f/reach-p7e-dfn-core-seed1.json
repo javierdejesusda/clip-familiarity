@@ -1,0 +1,10 @@
+{
+ "advice": "go",
+ "best_safe_pair": [
+  0.4,
+  0.25
+ ],
+ "best_safe_pixmo_gain": 68,
+ "pairs": 54,
+ "pairs_within_test_limits": 9
+}

@@ -1,0 +1,23 @@
+{
+ "activation": "gelu",
+ "correct": {
+  "gelu": {
+   "countbench": 226,
+   "flickr_test": 3878,
+   "imagenet_test": 6882,
+   "pixmo_count": 294
+  },
+  "quickgelu": {
+   "countbench": 201,
+   "flickr_test": 3966,
+   "imagenet_test": 7317,
+   "pixmo_count": 241
+  }
+ },
+ "imagenet_top1": {
+  "gelu": 68.82,
+  "quickgelu": 73.17
+ },
+ "post_hoc": true,
+ "published_top1": 68.2
+}
