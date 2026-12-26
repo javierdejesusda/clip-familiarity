@@ -246,6 +246,18 @@ def test_sweep_refuses_an_adapter_of_another_step(saved: pathlib.Path) -> None:
         run7f.run_sweep(ARM, other, tasks=[], stage7e_dir=saved, device="cpu")
 
 
+@pytest.mark.parametrize(
+    "change", [{"run_name": "p7f-dfn-norep-seed1"}, {"checkpoint_step": 200}]
+)
+def test_sweep_refuses_an_adapter_with_other_contents(
+    saved: pathlib.Path, change: dict[str, Any]
+) -> None:
+    path = saved / "adapter-step-00400.pt"
+    torch.save({**torch.load(path, weights_only=True), **change}, path)
+    with pytest.raises(ValueError, match="is not step 400"):
+        run7f.run_sweep(ARM, path, tasks=[], stage7e_dir=saved, device="cpu")
+
+
 def test_sweep_of_a_new_arm_checks_only_the_frozen_model(
     saved: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -256,6 +268,9 @@ def test_sweep_of_a_new_arm_checks_only_the_frozen_model(
     )
     wise["selected_checkpoint_step"] = 200
     _write_json(folder / "wise_ft.json", wise)
+    adapter = folder / "adapter-step-00400.pt"
+    state = torch.load(saved / "adapter-step-00400.pt", weights_only=True)
+    torch.save({**state, "run_name": new}, adapter)
     asked: list[str] = []
 
     def recorded(model: str, _dir: Any) -> dict[str, int]:
@@ -265,7 +280,7 @@ def test_sweep_of_a_new_arm_checks_only_the_frozen_model(
     monkeypatch.setattr(run7f, "recorded_counts", recorded)
     record = run7f.run_sweep(
         new,
-        saved / "adapter-step-00400.pt",
+        adapter,
         tasks=[_task(rules.PIXMO)],
         out_dir=saved / "out",
         stage7e_dir=saved,

@@ -506,7 +506,11 @@ def run_sweep(
     selected_step = int(wise["selected_checkpoint_step"])
     step = selected_step if step is None else step
     state = torch.load(adapter, map_location="cpu", weights_only=True)
-    if f"{step:05d}" not in adapter.name:
+    if (
+        f"{step:05d}" not in adapter.name
+        or state["run_name"] != arm_name
+        or int(state["checkpoint_step"]) != step
+    ):
         raise ValueError(f"{adapter} is not step {step} of {arm_name}")
     base_name = lora7e.ARMS_BY_NAME[arm_name].base_name
     loaded, _ = run7e.load_stage7e_base(

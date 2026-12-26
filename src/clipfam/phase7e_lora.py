@@ -45,6 +45,8 @@ from clipfam.analysis import phase7e_decision as rules_e
 
 _LOG = logging.getLogger(__name__)
 
+RECIPE_STEPS = 400
+"""Training steps of the recipe; also spaces the replay parts of the seeds."""
 SAMPLING_BALANCED = "balanced"
 SAMPLING_NATURAL = "natural"
 _CANDIDATES = 9
@@ -107,7 +109,7 @@ class Stage7EArmSpec:
     count_sampling: str = SAMPLING_BALANCED
     lambda_rep: float = 1.0
     lambda_count: float = 1.0
-    steps: int = 400
+    steps: int = RECIPE_STEPS
     lr_schedule_steps: int = 1200
     eval_every: int = 200
     save_every: int = 200
@@ -908,8 +910,14 @@ def sampling_record(
 
 
 def replay_start(arm: Stage7EArmSpec, step: int, n_replay: int) -> int:
-    """Returns the first CC3M replay index for `step`."""
-    offset = arm.seed * arm.steps * arm.replay_batch if arm.seeded_replay else 0
+    """Returns the first CC3M replay index for `step`.
+
+    The offset of a seed does not depend on `arm.steps`, so a longer run reads
+    the pairs of the recipe first and then the ones that follow.
+    """
+    offset = (
+        arm.seed * RECIPE_STEPS * arm.replay_batch if arm.seeded_replay else 0
+    )
     return (offset + step * arm.replay_batch) % n_replay
 
 
@@ -1090,6 +1098,8 @@ def train_stage7e_loop(
         if saved_cfg is not None:
             saved_compat = dict(saved_cfg)
             saved_compat.pop("steps", None)
+            saved_compat.setdefault("lambda_count", 1.0)
+            saved_compat.setdefault("adapt_vision", True)
             if saved_compat != expected_cfg:
                 raise ValueError(
                     f"Checkpoint {latest} has incompatible arm_config for "

@@ -145,6 +145,17 @@ def test_stage7f_arms_change_one_setting_of_the_recipe() -> None:
         assert diff == want
 
 
+@pytest.mark.parametrize("seed", [1, 2, 3])
+def test_long_arm_continues_the_replay_stream_of_the_recipe(seed: int) -> None:
+    core = lora7e.ARMS_BY_NAME[f"p7e-l14-core-seed{seed}"]
+    long = lora7e.ARMS_BY_NAME[f"p7f-l14-long-seed{seed}"]
+    starts = [lora7e.replay_start(core, step, 200_000) for step in range(400)]
+    assert starts[0] == seed * 51_200
+    assert starts == [
+        lora7e.replay_start(long, step, 200_000) for step in range(400)
+    ]
+
+
 def test_apply_wise_ft_and_merge_preserve_exact_outputs_and_zero_overhead() -> (
     None
 ):
@@ -356,7 +367,12 @@ def test_train_stage7e_loop_saves_step_adapters_resumes_and_selects(
     assert (tmp_path / "checkpoint-step-00002.pt").is_file()
     assert (tmp_path / "adapter-step-00002.pt").is_file()
 
-    # Resume into a fresh model instance from step 2 to step 4.
+    # Resume into a fresh model instance from step 2 to step 4, from a
+    # checkpoint written before the fields of the Stage 7F arms existed.
+    ckpt = tmp_path / "checkpoint-step-00002.pt"
+    saved = torch.load(ckpt, map_location="cpu", weights_only=False)
+    del saved["arm_config"]["lambda_count"], saved["arm_config"]["adapt_vision"]
+    torch.save(saved, ckpt)
     model_part2 = copy.deepcopy(base)
     handle2 = lora7e.apply_native_clip_lora(
         model_part2, rank=2, alpha=4.0, seed=1
