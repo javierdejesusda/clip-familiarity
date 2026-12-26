@@ -1,0 +1,579 @@
+{
+  "post_hoc": true,
+  "towers": {
+    "core": {
+      "T2": {
+        "per_seed": [
+          10.0,
+          15.0,
+          16.0
+        ],
+        "difference": 13.666666666666666,
+        "ci95": [
+          5.6812811552225435,
+          21.65205217811079
+        ]
+      },
+      "PixMo-Count": {
+        "per_seed": [
+          108.0,
+          160.0,
+          138.0
+        ],
+        "difference": 135.33333333333334,
+        "ci95": [
+          70.4914700313952,
+          200.1751966352715
+        ]
+      }
+    },
+    "l14-core": {
+      "T2": {
+        "per_seed": [
+          24.0,
+          -4.0,
+          11.0
+        ],
+        "difference": 10.333333333333334,
+        "ci95": [
+          -24.47415513626546,
+          45.14082180293213
+        ]
+      },
+      "PixMo-Count": {
+        "per_seed": [
+          94.0,
+          76.0,
+          69.0
+        ],
+        "difference": 79.66666666666667,
+        "ci95": [
+          47.62867284006998,
+          111.70466049326336
+        ]
+      }
+    },
+    "l14-nat": {
+      "T2": {
+        "per_seed": [
+          10.0,
+          1.0,
+          21.0
+        ],
+        "difference": 10.666666666666666,
+        "ci95": [
+          -14.216078301503478,
+          35.54941163483681
+        ]
+      },
+      "PixMo-Count": {
+        "per_seed": [
+          47.0,
+          35.0,
+          31.0
+        ],
+        "difference": 37.666666666666664,
+        "ci95": [
+          16.98208661649761,
+          58.35124671683572
+        ]
+      }
+    },
+    "l14-norep": {
+      "T2": {
+        "per_seed": [
+          30.0,
+          24.0,
+          21.0
+        ],
+        "difference": 25.0,
+        "ci95": [
+          13.61625089920972,
+          36.38374910079028
+        ]
+      },
+      "PixMo-Count": {
+        "per_seed": [
+          127.0,
+          133.0,
+          108.0
+        ],
+        "difference": 122.66666666666667,
+        "ci95": [
+          90.24573501569759,
+          155.08759831763575
+        ]
+      }
+    },
+    "dfn-core": {
+      "T2": {
+        "per_seed": [
+          30.0,
+          39.0,
+          12.0
+        ],
+        "difference": 27.0,
+        "ci95": [
+          -7.151247302370834,
+          61.151247302370834
+        ]
+      },
+      "PixMo-Count": {
+        "per_seed": [
+          94.0,
+          76.0,
+          74.0
+        ],
+        "difference": 81.33333333333333,
+        "ci95": [
+          53.970205940055706,
+          108.69646072661095
+        ]
+      }
+    }
+  },
+  "offset_interaction": {
+    "T2": {
+      "cross_validated": {
+        "recovered_first": [
+          26.0,
+          17.0,
+          7.0
+        ],
+        "recovered_second": [
+          3.0,
+          -2.0,
+          6.0
+        ],
+        "difference": 14.333333333333334,
+        "ci95": [
+          -5.891830426523152,
+          34.55849709318982
+        ],
+        "p": 0.10509983126835958
+      },
+      "development": {
+        "recovered_first": [
+          -17.0,
+          -8.0,
+          -2.0
+        ],
+        "recovered_second": [
+          0.0,
+          -4.0,
+          -14.0
+        ],
+        "difference": -3.0,
+        "ci95": [
+          -19.749513682504006,
+          13.749513682504006
+        ],
+        "p": 0.6448646665006664
+      }
+    },
+    "PixMo-Count": {
+      "cross_validated": {
+        "recovered_first": [
+          20.0,
+          12.0,
+          6.0
+        ],
+        "recovered_second": [
+          -4.0,
+          0.0,
+          -5.0
+        ],
+        "difference": 15.666666666666666,
+        "ci95": [
+          0.4181470950082673,
+          30.915186238325063
+        ],
+        "p": 0.047087576762188305
+      },
+      "development": {
+        "recovered_first": [
+          -30.0,
+          -21.0,
+          -5.0
+        ],
+        "recovered_second": [
+          -10.0,
+          -3.0,
+          0.0
+        ],
+        "difference": -14.333333333333336,
+        "ci95": [
+          -41.49101543691374,
+          12.824348770247074
+        ],
+        "p": 0.1792153732019338
+      }
+    }
+  },
+  "balance_unscaled": {
+    "T2": {
+      "difference": 36.33333333333334,
+      "ci95": [
+        28.571350260104246,
+        44.09531640656244
+      ],
+      "p": 0.0003275386445431065
+    },
+    "PixMo-Count": {
+      "difference": 36.0,
+      "ci95": [
+        3.9854079551865453,
+        68.01459204481345
+      ],
+      "p": 0.03594668727558854
+    }
+  },
+  "without_image": {
+    "core": {
+      "frozen": {
+        "seen": 118,
+        "mean_image": 53,
+        "wrong_image": 51.787,
+        "items": 450,
+        "threshold": 62
+      },
+      "per_seed": [
+        {
+          "seen": 162,
+          "mean_image": 78,
+          "wrong_image": 55.841,
+          "items": 450,
+          "threshold": 62
+        },
+        {
+          "seen": 165,
+          "mean_image": 67,
+          "wrong_image": 56.42,
+          "items": 450,
+          "threshold": 62
+        },
+        {
+          "seen": 171,
+          "mean_image": 66,
+          "wrong_image": 55.64,
+          "items": 450,
+          "threshold": 62
+        }
+      ],
+      "kept": [
+        {
+          "gain": 44,
+          "mean_image": 25,
+          "wrong_image": 4.054000000000002
+        },
+        {
+          "gain": 47,
+          "mean_image": 14,
+          "wrong_image": 4.633000000000003
+        },
+        {
+          "gain": 53,
+          "mean_image": 13,
+          "wrong_image": 3.8530000000000015
+        }
+      ]
+    },
+    "one_wrong_number": {
+      "frozen": {
+        "seen": 118,
+        "mean_image": 53,
+        "wrong_image": 51.787,
+        "items": 450,
+        "threshold": 62
+      },
+      "per_seed": [
+        {
+          "seen": 145,
+          "mean_image": 74,
+          "wrong_image": 54.835,
+          "items": 450,
+          "threshold": 62
+        },
+        {
+          "seen": 163,
+          "mean_image": 66,
+          "wrong_image": 53.608,
+          "items": 450,
+          "threshold": 62
+        },
+        {
+          "seen": 156,
+          "mean_image": 63,
+          "wrong_image": 54.661,
+          "items": 450,
+          "threshold": 62
+        }
+      ],
+      "kept": [
+        {
+          "gain": 27,
+          "mean_image": 21,
+          "wrong_image": 3.048000000000002
+        },
+        {
+          "gain": 45,
+          "mean_image": 13,
+          "wrong_image": 1.820999999999998
+        },
+        {
+          "gain": 38,
+          "mean_image": 10,
+          "wrong_image": 2.8740000000000023
+        }
+      ]
+    },
+    "casp": {
+      "frozen": {
+        "seen": 118,
+        "mean_image": 53,
+        "wrong_image": 51.787,
+        "items": 450,
+        "threshold": 62
+      },
+      "per_seed": [
+        {
+          "seen": 152,
+          "mean_image": 70,
+          "wrong_image": 55.263,
+          "items": 450,
+          "threshold": 62
+        }
+      ],
+      "kept": [
+        {
+          "gain": 34,
+          "mean_image": 17,
+          "wrong_image": 3.475999999999999
+        }
+      ]
+    },
+    "l14-core": {
+      "frozen": {
+        "seen": 77,
+        "mean_image": 41,
+        "wrong_image": 49.78,
+        "items": 450,
+        "threshold": 62
+      },
+      "per_seed": [
+        {
+          "seen": 114,
+          "mean_image": 52,
+          "wrong_image": 53.045,
+          "items": 450,
+          "threshold": 62
+        },
+        {
+          "seen": 104,
+          "mean_image": 49,
+          "wrong_image": 49.88,
+          "items": 450,
+          "threshold": 62
+        },
+        {
+          "seen": 111,
+          "mean_image": 56,
+          "wrong_image": 52.902,
+          "items": 450,
+          "threshold": 62
+        }
+      ],
+      "kept": [
+        {
+          "gain": 37,
+          "mean_image": 11,
+          "wrong_image": 3.2650000000000006
+        },
+        {
+          "gain": 27,
+          "mean_image": 8,
+          "wrong_image": 0.10000000000000142
+        },
+        {
+          "gain": 34,
+          "mean_image": 15,
+          "wrong_image": 3.122
+        }
+      ]
+    },
+    "l14-nat": {
+      "frozen": {
+        "seen": 77,
+        "mean_image": 41,
+        "wrong_image": 49.78,
+        "items": 450,
+        "threshold": 62
+      },
+      "per_seed": [
+        {
+          "seen": 86,
+          "mean_image": 51,
+          "wrong_image": 50.967,
+          "items": 450,
+          "threshold": 62
+        },
+        {
+          "seen": 90,
+          "mean_image": 52,
+          "wrong_image": 51.143,
+          "items": 450,
+          "threshold": 62
+        },
+        {
+          "seen": 86,
+          "mean_image": 51,
+          "wrong_image": 50.604,
+          "items": 450,
+          "threshold": 62
+        }
+      ],
+      "kept": [
+        {
+          "gain": 9,
+          "mean_image": 10,
+          "wrong_image": 1.1869999999999976
+        },
+        {
+          "gain": 13,
+          "mean_image": 11,
+          "wrong_image": 1.3629999999999995
+        },
+        {
+          "gain": 9,
+          "mean_image": 10,
+          "wrong_image": 0.8239999999999981
+        }
+      ]
+    },
+    "l14-norep": {
+      "frozen": {
+        "seen": 77,
+        "mean_image": 41,
+        "wrong_image": 49.78,
+        "items": 450,
+        "threshold": 62
+      },
+      "per_seed": [
+        {
+          "seen": 114,
+          "mean_image": 56,
+          "wrong_image": 53.689,
+          "items": 450,
+          "threshold": 62
+        },
+        {
+          "seen": 114,
+          "mean_image": 59,
+          "wrong_image": 51.972,
+          "items": 450,
+          "threshold": 62
+        },
+        {
+          "seen": 97,
+          "mean_image": 58,
+          "wrong_image": 52.174,
+          "items": 450,
+          "threshold": 62
+        }
+      ],
+      "kept": [
+        {
+          "gain": 37,
+          "mean_image": 15,
+          "wrong_image": 3.908999999999999
+        },
+        {
+          "gain": 37,
+          "mean_image": 18,
+          "wrong_image": 2.192
+        },
+        {
+          "gain": 20,
+          "mean_image": 17,
+          "wrong_image": 2.3939999999999984
+        }
+      ]
+    },
+    "dfn-core": {
+      "frozen": {
+        "seen": 90,
+        "mean_image": 43,
+        "wrong_image": 48.862,
+        "items": 450,
+        "threshold": 62
+      },
+      "per_seed": [
+        {
+          "seen": 117,
+          "mean_image": 62,
+          "wrong_image": 52.18,
+          "items": 450,
+          "threshold": 62
+        },
+        {
+          "seen": 130,
+          "mean_image": 60,
+          "wrong_image": 52.453,
+          "items": 450,
+          "threshold": 62
+        },
+        {
+          "seen": 119,
+          "mean_image": 45,
+          "wrong_image": 50.741,
+          "items": 450,
+          "threshold": 62
+        }
+      ],
+      "kept": [
+        {
+          "gain": 27,
+          "mean_image": 19,
+          "wrong_image": 3.317999999999998
+        },
+        {
+          "gain": 40,
+          "mean_image": 17,
+          "wrong_image": 3.591000000000001
+        },
+        {
+          "gain": 29,
+          "mean_image": 2,
+          "wrong_image": 1.8789999999999978
+        }
+      ]
+    }
+  },
+  "gain_seeds_and_items": {
+    "siglip2": {
+      "T2": {
+        "difference": 29.33333333333337,
+        "ci95": [
+          14.666666666666629,
+          44.33333333333337
+        ]
+      },
+      "PixMo-Count": {
+        "difference": 150.33333333333326,
+        "ci95": [
+          121.0,
+          180.0
+        ]
+      }
+    },
+    "l14": {
+      "T2": {
+        "difference": 67.33333333333331,
+        "ci95": [
+          45.666666666666686,
+          89.66666666666666
+        ]
+      }
+    }
+  }
+}
