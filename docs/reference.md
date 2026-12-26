@@ -1066,6 +1066,72 @@ before, 115.02 after), within the owner's budget of 22 L4 hours and about
 sessions, Phase 5 has used about 33.6 of the 45-hour hard cap and about
 89.8 units.
 
+## Phase 7: standard LoRA runs
+
+Two runners train, score and decide the runs of the standard LoRA recipe.
+Stage 7C covers SigLIP 2 (`siglip2-gopt-384`), Stage 7E covers OpenAI CLIP
+ViT-L/14 (`l14-openai`) and DFN-2B ViT-L/14 (`dfn-l14-dfn2b`). Every GPU
+stage takes `--device` (default `cuda`) and `--batch-size` (default 64).
+
+Prepare the data once:
+
+```bash
+uv run python -m clipfam.phase6_train_run --stage prepare
+uv run python -m clipfam.phase7c_run --stage pixmo-overlap
+```
+
+`prepare` builds the counting pools, the replay pool and the development set.
+`pixmo-overlap` lists the PixMo-Count images near a training or development
+image, which are removed for every model.
+
+Stage 7C, here for one arm (`p7c-std-lora-seed1` to `seed3` and
+`p7c-single-neg-seed1` to `seed3`):
+
+```bash
+uv run python -m clipfam.phase7c_run --stage base-dev
+uv run python -m clipfam.phase7c_run --stage controls --model siglip2-gopt-384
+uv run python -m clipfam.phase7_run --stage train-arm --arm p7c-std-lora-seed1
+uv run python -m clipfam.phase7_run --stage eval-arm --arm p7c-std-lora-seed1
+uv run python -m clipfam.phase7c_run --stage controls --model p7c-std-lora-seed1
+uv run python -m clipfam.phase7c_run --stage summary
+```
+
+Stage 7E, here for one arm (`p7e-l14-core-seed*`, `p7e-l14-nat-seed*`,
+`p7e-l14-norep-seed*` and `p7e-dfn-core-seed*`):
+
+```bash
+uv run python -m clipfam.phase7e_run --stage base-eval --base l14-openai
+uv run python -m clipfam.phase7e_run --stage controls --model l14-openai
+uv run python -m clipfam.phase7e_run --stage train-arm --arm p7e-l14-core-seed1
+uv run python -m clipfam.phase7e_run --stage eval-arm --arm p7e-l14-core-seed1
+uv run python -m clipfam.phase7e_run --stage controls --model p7e-l14-core-seed1
+uv run python -m clipfam.phase7e_run --stage gate
+uv run python -m clipfam.phase7e_run --stage summary
+```
+
+`eval-arm` must run before `controls` of the same arm. `gate` applies the
+stop rule to seed 1 and writes `gate.json`; the other arms were started only
+after it said `go`. `summary` runs on a CPU once every arm has its controls,
+and writes the control table and `decision.json`. The rules are in
+`src/clipfam/analysis/phase7c_decision.py` and `phase7e_decision.py`.
+
+Measured time: on one A100 (40 GB), `train-arm` takes 82 to 84 minutes per
+standard LoRA seed on SigLIP 2, including the search over merge weights. The
+12 arms and two bases of Stage 7E, with all evaluations, took 18.8 hours on
+one L4 (24 GB).
+
+Three later analyses read the stored results on a CPU and write to
+`results/phase7-recheck/`:
+
+```bash
+uv run python -m clipfam.analysis.phase7_recheck
+uv run python -m clipfam.analysis.phase7_paper_checks
+uv run python -m clipfam.analysis.phase7_contrasts
+```
+
+They need the item scores of Stage 7C (`results/phase7-stage7c/scores/`),
+which are written by `controls` and are not tracked.
+
 ## Storage and time
 
 The full input set is about 11 GB: 0.4 MB of count and class-list files, 6.1 GB
