@@ -38,6 +38,8 @@ VISMIN_PUBLISHED_TOP1 = 68.2
 """ImageNet top-1 of the tuned CLIP L/14 in Table 6 of the VisMin paper."""
 VISMIN_TOLERANCE = 1.5
 """Largest distance from the published value that validates a loader."""
+RETENTION_LIMIT = 1
+"""Largest mean drop over seeds on a further classification set, in points."""
 CAUSE_MIN_GAP = 1.0
 """Smallest gap in ImageNet loss, in points, that separates the two losses."""
 RECIPE_COUNTBENCH: tuple[int, ...] = (227, 217, 223)
@@ -306,4 +308,54 @@ def arm_difference(
         "difference": sum(arm) / len(arm) - sum(recipe) / len(recipe),
         "ci95": [low, high],
         "verdict": "better" if low > 0 else "worse" if high < 0 else "open",
+    }
+
+
+def retention_verdict(
+    seeds: Sequence[Mapping[str, int]],
+    frozen: Mapping[str, int],
+    items: Mapping[str, int],
+) -> dict[str, object]:
+    """Counts the classification sets on which a recipe keeps its accuracy.
+
+    Args:
+        seeds: Correct images per set, one mapping per training seed.
+        frozen: Correct images of the frozen model per set.
+        items: Images per set.
+
+    Returns:
+        The mean change per set in points, the worst seed, the sets where the
+        mean falls by more than `RETENTION_LIMIT` points, the mean change over
+        sets, and `verdict`: `holds` when no set falls that much, else
+        `partial`, or `fails` when the mean over sets does.
+    """
+    change = {
+        name: [
+            100.0 * (seed[name] - frozen[name]) / items[name] for seed in seeds
+        ]
+        for name in frozen
+    }
+    mean = {name: sum(values) / len(values) for name, values in change.items()}
+    broken = [
+        name
+        for name in frozen
+        if fractions.Fraction(
+            100 * sum(frozen[name] - seed[name] for seed in seeds),
+            items[name] * len(seeds),
+        )
+        > RETENTION_LIMIT
+    ]
+    overall = sum(mean.values()) / len(mean)
+    return {
+        "mean_change": mean,
+        "worst_seed": {name: min(values) for name, values in change.items()},
+        "sets_below_limit": broken,
+        "mean_over_sets": overall,
+        "verdict": (
+            "fails"
+            if overall < -RETENTION_LIMIT
+            else "partial"
+            if broken
+            else "holds"
+        ),
     }
