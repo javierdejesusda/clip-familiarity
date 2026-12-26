@@ -55,7 +55,7 @@ def _cell(table: object, row: list[str], column: str) -> str:
 def test_tracked_results_lists_the_committed_files(data: ModuleType) -> None:
     tracked = data.tracked_results(ROOT)
 
-    assert len(tracked) == 348
+    assert len(tracked) == 349
     assert "results/phase4/decision.json" in tracked
     assert "results/phase5-step-a/decision.json" in tracked
     assert "results/phase5-step-b/decision.json" in tracked
@@ -75,9 +75,12 @@ def test_tracked_results_lists_the_committed_files(data: ModuleType) -> None:
     assert "results/phase7-stage7e/decision.json" in tracked
     assert "results/phase7-stage7e/controls.json" in tracked
     assert "results/phase7-stage7e/gate.json" in tracked
+    assert "results/phase7-stage7f/coco-counts.json" in tracked
     # The per-item cosines stay out of git; none of them comes from T4.
     assert not any("phase7-stage7c/scores" in path for path in tracked)
     assert not any("phase7-stage7e/scores" in path for path in tracked)
+    assert not any("phase7-stage7f/scores" in path for path in tracked)
+    assert not any("phase7-stage7f/vectors" in path for path in tracked)
     assert not any(
         path.startswith("results/phase7-stage7e/") and path.endswith(".npz")
         for path in tracked
