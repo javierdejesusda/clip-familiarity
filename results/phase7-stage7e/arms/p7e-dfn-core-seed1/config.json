@@ -1,0 +1,51 @@
+{
+ "adapt_text": true,
+ "alpha": 32.0,
+ "alpha_text_grid": [
+  0.0,
+  0.25,
+  0.5,
+  0.75,
+  0.9,
+  1.0
+ ],
+ "alpha_vis_grid": [
+  0.0,
+  0.2,
+  0.4,
+  0.5,
+  0.6,
+  0.7,
+  0.8,
+  0.9,
+  1.0
+ ],
+ "arm_family": "core",
+ "base_name": "dfn-l14-dfn2b",
+ "count_sampling": "balanced",
+ "eval_every": 200,
+ "full_imagenet_50k": true,
+ "grad_checkpointing": true,
+ "grad_clip": 1.0,
+ "lambda_rep": 1.0,
+ "lr_lora": 0.0001,
+ "lr_schedule_steps": 1200,
+ "max_ret_drop": 1.0,
+ "micro_count": 9,
+ "micro_replay": 32,
+ "per_count": 4,
+ "rank": 16,
+ "replay_batch": 128,
+ "run_name": "p7e-dfn-core-seed1",
+ "save_every": 200,
+ "seed": 1,
+ "seeded_replay": true,
+ "source_weights": {
+  "coco_grounded": 0.4375,
+  "composite": 0.0,
+  "natural": 0.5625
+ },
+ "steps": 400,
+ "warmup_steps": 100,
+ "weight_decay": 0.01
+}

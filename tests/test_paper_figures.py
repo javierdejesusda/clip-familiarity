@@ -60,6 +60,7 @@ def test_figures_are_written_as_pdf_and_png(tmp_path: pathlib.Path) -> None:
         "f9_casp_dev_wise_ft",
         "f10_phase7_casp_arms",
         "f11_phase7_stage7c",
+        "f12_phase7_stage7e",
     }
     for stem in stems:
         png = out / f"{stem}.png"

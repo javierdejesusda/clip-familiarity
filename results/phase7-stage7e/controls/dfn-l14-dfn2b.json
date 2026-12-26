@@ -1,0 +1,40 @@
+{
+ "adapter": null,
+ "base_name": "dfn-l14-dfn2b",
+ "checkpoint_pin": "dfn-l14-dfn2b:fd806778c27d571b3055889670059144a86fc4ceb901a7b56c57628b56c687ef",
+ "image_blind": {
+  "T2": {
+   "items": 491,
+   "mean_image_correct": 69,
+   "mean_image_text_prior": true,
+   "seen_correct": 309,
+   "shuffle_ci95": [
+    44.0,
+    70.0
+   ],
+   "shuffle_mean_correct": 56.383,
+   "shuffles": 1000,
+   "threshold": 67
+  },
+  "T4": {
+   "items": 450,
+   "mean_image_correct": 43,
+   "mean_image_text_prior": false,
+   "seen_correct": 90,
+   "shuffle_ci95": [
+    38.0,
+    61.0
+   ],
+   "shuffle_mean_correct": 48.862,
+   "shuffles": 1000,
+   "threshold": 62
+  }
+ },
+ "logit_scale": 14.284856796264648,
+ "model": "dfn-l14-dfn2b",
+ "post_hoc": true,
+ "registered_correct": {
+  "T2": 309,
+  "T4": 90
+ }
+}

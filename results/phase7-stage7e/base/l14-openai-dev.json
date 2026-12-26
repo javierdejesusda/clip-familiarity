@@ -1,0 +1,28 @@
+{
+ "base_name": "l14-openai",
+ "checkpoint_pin": "l14-openai:8f3cfd681785654c0ea1c5330148b4201411be3613741f15dfad64d4c74d949f",
+ "dev_suite": {
+  "d_b_items": 1107,
+  "d_b_rho": 0.24299436750020084,
+  "d_b_top1": 0.14363143631436315,
+  "d_nat_correct": 86,
+  "d_nat_items": 450,
+  "d_nat_per_count": {
+   "10": 0.1,
+   "2": 0.64,
+   "3": 0.18,
+   "4": 0.2,
+   "5": 0.08,
+   "6": 0.16,
+   "7": 0.12,
+   "8": 0.12,
+   "9": 0.12
+  },
+  "d_nat_top1": 0.19111111111111112,
+  "d_ret_hits": 615,
+  "d_ret_items": 1000,
+  "d_ret_r1": 61.5
+ },
+ "precision": "bf16",
+ "replay_count": null
+}

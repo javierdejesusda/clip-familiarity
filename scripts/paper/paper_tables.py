@@ -1,4 +1,4 @@
-"""Paper tables T1 to T15 and the derived secondary labels.
+"""Paper tables T1 to T17 and the derived secondary labels.
 
 Each table is formatting of committed numbers. Medians, ranges and counts
 over the 18 checkpoints are arithmetic on committed fields; none is a
@@ -30,6 +30,9 @@ from clipfam.phase4_registry import PIXMO_MIXED
 from clipfam.phase4_registry import PRIMARY_SETS
 from clipfam.phase7_casp import STAGE7B_ARMS
 from clipfam.phase7_casp import STAGE7C_ARMS
+from clipfam.phase7e_lora import STAGE7E_ARMS
+from clipfam.phase7e_lora import SUPPORTED_BASES as STAGE7E_BASES
+from clipfam.phase7e_run import ALL_MODELS as STAGE7E_MODELS
 
 DECIDED_RUNS = (
     "pilot",
@@ -2670,6 +2673,499 @@ def t16_phase7_stage7c(results: Results) -> list[Table]:
     ]
 
 
+_STAGE7E = "results/phase7-stage7e"
+
+
+def _stage7e_caps_cell(ev: Mapping[str, Any]) -> str:
+    rg50 = ev.get("retention_guards")
+    rg10 = ev.get("retention_guards_10k")
+    checks: list[bool] = []
+    if isinstance(rg10, Mapping) and "passes_10k_and_flickr" in rg10:
+        checks.append(bool(rg10["passes_10k_and_flickr"]))
+    if isinstance(rg50, Mapping) and "passes_both_guards" in rg50:
+        checks.append(bool(rg50["passes_both_guards"]))
+    if not checks:
+        return "-"
+    return _yes(all(checks))
+
+
+def _t17a_stage7e_arms(results: Results) -> Table:
+    rows: list[tuple[str, ...]] = []
+    for base_name in STAGE7E_BASES:
+        base_path = f"{_STAGE7E}/base/{base_name}.json"
+        if base_path in results.tracked:
+            rec = results.json(base_path)
+            sc = rec["scores"]
+            in50 = sc.get("imagenet_50k")
+            rows.append(
+                (
+                    base_name,
+                    base_name,
+                    "frozen_base",
+                    "-",
+                    "-",
+                    "-",
+                    "-",
+                    f"{sc['t2']['correct']}/{sc['t2']['items']}",
+                    _pct(float(sc["t2"]["top1"])),
+                    "ref",
+                    f"{sc['t4']['correct']}/{sc['t4']['items']}",
+                    _f4(float(sc["t1_rho_wc"])),
+                    _f4(float(sc["t3_rho_wc"])),
+                    _f4(float(sc["t3_5cat_rho_wc"])),
+                    _f2(float(sc["imagenet_10k"]["top1"])),
+                    "-" if in50 is None else _f3(float(in50["top1"])),
+                    _f2(float(sc["flickr_1k"]["r1"])),
+                    "ref",
+                )
+            )
+        for arm in STAGE7E_ARMS:
+            if arm.base_name != base_name:
+                continue
+            ev_path = f"{_STAGE7E}/arms/{arm.run_name}/eval_merged.json"
+            if ev_path not in results.tracked:
+                continue
+            ev = results.json(ev_path)
+            cfg, meta, sc = ev["arm"], ev["meta"], ev["scores"]
+            paired = sc.get("paired_tests", {})
+            mc = paired.get("t2_mcnemar_vs_base_phase5a") or paired.get(
+                "t2_mcnemar_vs_base"
+            )
+            in50 = sc.get("imagenet_50k")
+            rows.append(
+                (
+                    str(meta["run_name"]),
+                    str(meta["base_name"]),
+                    str(cfg["arm_family"]),
+                    str(int(cfg["seed"])),
+                    str(int(meta["checkpoint_step"])),
+                    _f2(float(meta["alpha_vis"])),
+                    _f2(float(meta["alpha_text"])),
+                    f"{sc['t2']['correct']}/{sc['t2']['items']}",
+                    _pct(float(sc["t2"]["top1"])),
+                    "-" if mc is None else _p(float(mc["p_value"])),
+                    f"{sc['t4']['correct']}/{sc['t4']['items']}",
+                    _f4(float(sc["t1_rho_wc"])),
+                    _f4(float(sc["t3_rho_wc"])),
+                    _f4(float(sc["t3_5cat_rho_wc"])),
+                    _f2(float(sc["imagenet_10k"]["top1"])),
+                    "-" if in50 is None else _f3(float(in50["top1"])),
+                    _f2(float(sc["flickr_1k"]["r1"])),
+                    _stage7e_caps_cell(ev),
+                )
+            )
+    return Table(
+        "t17a_stage7e_arms",
+        "T17a. Phase 7 Stage 7E (post hoc): CLIP ViT-L/14 transfer and "
+        "ablations",
+        (
+            "model",
+            "base",
+            "family",
+            "seed",
+            "ckpt_step",
+            "alpha_vis",
+            "alpha_text",
+            "t2_correct",
+            "t2_pct",
+            "t2_vs_base_p",
+            "t4_correct",
+            "t1_rho_wc",
+            "t3_rho_wc",
+            "t3_5cat_rho_wc",
+            "in1k_10k_pct",
+            "in1k_50k_pct",
+            "flickr_r1_pct",
+            "caps_held",
+        ),
+        tuple(rows),
+        (
+            f"Source: {_STAGE7E}/base/<base>.json and "
+            f"{_STAGE7E}/arms/<arm>/eval_merged.json (merged weights).",
+            "Families: core (balanced counts + CC3M InfoNCE replay), nat "
+            "(natural count frequencies + replay), norep (balanced counts "
+            "without replay). Full 50k ImageNet-1k runs on frozen bases and "
+            "seed 1 of core and norep.",
+        ),
+    )
+
+
+def _t17b_stage7e_controls(models: Mapping[str, Any]) -> Table:
+    rows: list[tuple[str, ...]] = []
+    ordered = [m for m in STAGE7E_MODELS if m in models]
+    for name in ordered:
+        model = models[name]
+        t2, pixmo = model["t2"], model["pixmo_count"]
+        pm = pixmo["primary_metrics"]
+        primary = str(pixmo["primary_wording"])
+        blind2 = model["image_blind"]["T2"]
+        blind4 = model["image_blind"]["T4"]
+        ranking = model.get("ranking", {})
+        t1 = ranking.get("T1")
+        t3 = ranking.get("T3")
+
+        def cell(rec: Mapping[str, Any], key: str) -> str:
+            return str(rec[key]) if key in rec else "-"
+
+        rows.append(
+            (
+                name,
+                str(model["base_name"]),
+                f"{t2['correct']}/{t2['items']}",
+                _f3(float(t2["mae"])),
+                _pct(float(t2["within_1"])),
+                str(t2["with_dev_offsets"]),
+                str(t2["with_cv_offsets"]),
+                cell(t2, "vision_only"),
+                cell(t2, "text_only"),
+                cell(t2, "step200"),
+                cell(t2, "step400"),
+                str(blind2["mean_image_correct"]),
+                f"{pixmo['correct'][primary]}/{pixmo['items']}",
+                _pct(float(pm["top1"])),
+                _f3(float(pm["mae"])),
+                _pct(float(pm["within_1"])),
+                str(pixmo["with_dev_offsets"]),
+                str(pixmo["with_cv_offsets"]),
+                cell(pixmo, "vision_only"),
+                cell(pixmo, "text_only"),
+                cell(pixmo, "step200"),
+                cell(pixmo, "step400"),
+                f"{blind4['seen_correct']}/{blind4['items']}",
+                str(blind4["mean_image_correct"]),
+                "-" if t1 is None else _f4(float(t1["exact_acc"])),
+                "-" if t1 is None else _f4(float(t1["count_aware_mrr"])),
+                "-" if t3 is None else _f4(float(t3["exact_acc"])),
+                "-" if t3 is None else _f4(float(t3["count_aware_mrr"])),
+            )
+        )
+    return Table(
+        "t17b_stage7e_controls",
+        "T17b. Phase 7 Stage 7E (post hoc): controls, MAE, within-1, and "
+        "CV offsets",
+        (
+            "model",
+            "base",
+            "t2_correct",
+            "t2_mae",
+            "t2_within1_pct",
+            "t2_dev_offsets",
+            "t2_cv_offsets",
+            "t2_vision_only",
+            "t2_text_only",
+            "t2_step200",
+            "t2_step400",
+            "t2_mean_image",
+            "pixmo_correct",
+            "pixmo_pct",
+            "pixmo_mae",
+            "pixmo_within1_pct",
+            "pixmo_dev_offsets",
+            "pixmo_cv_offsets",
+            "pixmo_vision_only",
+            "pixmo_text_only",
+            "pixmo_step200",
+            "pixmo_step400",
+            "t4_correct",
+            "t4_mean_image",
+            "t1_exact_acc",
+            "t1_mrr",
+            "t3_exact_acc",
+            "t3_mrr",
+        ),
+        tuple(rows),
+        (
+            f"Source: {_STAGE7E}/controls.json.",
+            "dev_offsets fits nine per-number offsets on D_nat; cv_offsets "
+            "fits 10-fold stratified out-of-fold offsets directly on each "
+            "benchmark. step200 and step400 are unscaled checkpoints.",
+        ),
+    )
+
+
+def _t17c_stage7e_sampling(results: Results) -> Table:
+    nat_records: dict[str, Mapping[str, Any]] = {}
+    fallback_records: dict[str, Mapping[str, Any]] = {}
+    for arm in STAGE7E_ARMS:
+        path = f"{_STAGE7E}/arms/{arm.run_name}/sampling.json"
+        if path not in results.tracked:
+            continue
+        rec = results.json(path)
+        if arm.arm_family == "nat":
+            nat_records[arm.run_name] = rec
+        else:
+            fallback_records[arm.run_name] = rec
+    chosen = nat_records or fallback_records
+    if not chosen:
+        return Table(
+            "t17c_stage7e_sampling",
+            "T17c. Phase 7 Stage 7E (post hoc): counts in training batches",
+            ("count",),
+            (),
+            (f"No {_STAGE7E}/arms/<arm>/sampling.json files tracked yet.",),
+        )
+    first = next(iter(chosen.values()))
+    sources = tuple(sorted(first["pool_items"]))
+    counts = tuple(sorted(first["slots_total"], key=int))
+    rows = tuple(
+        (
+            count,
+            *(str(first["pool_items"][src][count]) for src in sources),
+            *(
+                _pct(int(rec["slots_total"][count]) / int(rec["slots"]))
+                for rec in chosen.values()
+            ),
+        )
+        for count in counts
+    )
+    return Table(
+        "t17c_stage7e_sampling",
+        "T17c. Phase 7 Stage 7E (post hoc): counts in training batches",
+        (
+            "count",
+            *(f"pool_{src}" for src in sources),
+            *(f"drawn_pct_{name}" for name in chosen),
+        ),
+        rows,
+        (
+            f"Source: {_STAGE7E}/arms/<arm>/sampling.json. Each balanced arm "
+            f"draws every count N = 2 to 10 at {_pct(1 / 9)}% "
+            f"({int(first['slots'])} total count slots over "
+            f"{int(first['steps'])} steps).",
+        ),
+    )
+
+
+def _fmt_7e_compare(entry: Mapping[str, Any]) -> str:
+    low90, high90 = entry["ci90_items"]
+    return (
+        f"{_seed_gain(entry)} items; 90% [{float(low90):+.1f}, "
+        f"{float(high90):+.1f}]; Holm p = {_p(float(entry['p_holm']))}"
+    )
+
+
+def _fmt_7e_retention(entry: Mapping[str, Any]) -> str:
+    low, high = entry["ci95_pp"]
+    return (
+        f"{float(entry['mean_difference_pp']):+.2f} pp "
+        f"[{float(low):+.2f}, {float(high):+.2f}]; "
+        f"Holm p = {_p(float(entry['p_holm']))}"
+    )
+
+
+def _append_backbone_decision_rows(
+    rows: list[tuple[str, str, str]],
+    label: str,
+    group: Mapping[str, Any] | None,
+) -> None:
+    if group is None:
+        rows.append((f"{label}: core transfer and controls", "-", "not tested"))
+        return
+    tg = group["transfer_gain"]
+    caps_str = ", ".join(f"{k} {_yes(v)}" for k, v in tg["caps"].items())
+    rows.append(
+        (
+            f"{label}: primary T2 gain over frozen base",
+            f"{_seed_gain(tg)} items (mean {float(tg['mean_t2_correct']):.1f} "
+            f"vs {tg['base_t2_correct']}); caps: {caps_str}",
+            str(tg["verdict"]),
+        )
+    )
+    comp = tg.get("vs_comparator")
+    if isinstance(comp, Mapping):
+        c_low, c_high = comp["ci95_items"]
+        comp_verdict = (
+            "beats_comparator" if comp["beats_comparator"] else "not_above"
+        )
+        rows.append(
+            (
+                f"{label}: margin over VisMin ViT-L/14 "
+                f"({comp['comparator_t2_correct']})",
+                f"{float(comp['mean_margin_items']):+.1f} "
+                f"[{float(c_low):+.1f}, {float(c_high):+.1f}] items",
+                comp_verdict,
+            )
+        )
+    for key, cal_lbl in (
+        ("calibration_dev_offsets", "Dev number offsets on frozen base"),
+        ("calibration_cv_offsets", "10-fold CV offsets on frozen base"),
+    ):
+        cal = group[key]
+        share = cal["share_explained"]
+        rows.append(
+            (
+                f"{label}: {cal_lbl}",
+                f"base+offsets = {cal['base_offset_t2']} vs mean "
+                f"{float(cal['recipe_mean_t2']):.1f}; share = "
+                + ("-" if share is None else f"{_pct(float(share))}%"),
+                str(cal["verdict"]),
+            )
+        )
+    out_set = group["outside_set"]
+    rows.append(
+        (
+            f"{label}: PixMo-Count gain over frozen base",
+            f"{_seed_gain(out_set)} items",
+            str(out_set["verdict"]),
+        )
+    )
+    rows.append(
+        (
+            f"{label}: T4 image-blind headline rule (all seeds)",
+            "-",
+            str(group["t4_headline_shared"]),
+        )
+    )
+    for set_name, verdict in sorted(group["wordings_shared"].items()):
+        rows.append(
+            (
+                f"{label}: {set_name} unseen wordings (all seeds)",
+                "-",
+                str(verdict),
+            )
+        )
+
+
+def _t17d_stage7e_decisions(decision: Mapping[str, Any]) -> Table:
+    rows: list[tuple[str, str, str]] = []
+    gate = decision.get("seed1_gate")
+    if gate is None:
+        rows.append(("seed-1 stop gate on l14-openai", "-", "not tested"))
+    else:
+        caps_str = ", ".join(f"{k} {_yes(v)}" for k, v in gate["caps"].items())
+        rows.append(
+            (
+                "seed-1 stop gate on l14-openai",
+                f"T2 = {gate['seed1_t2_correct']} vs base "
+                f"{gate['base_t2_correct']} (threshold > "
+                f"{gate['min_t2_exclusive']}); caps: {caps_str}",
+                str(gate["advice"]),
+            )
+        )
+
+    _append_backbone_decision_rows(rows, "l14-openai", decision["l14_openai"])
+
+    bal = decision["l14_openai_balance"]
+    if bal is None:
+        rows.append(("l14-openai balance ablation", "-", "not tested"))
+    else:
+        for key, lbl in (
+            ("t2_raw", "co-primary T2 raw (core minus nat)"),
+            ("t2_with_cv_offsets", "co-primary T2 10-fold CV offsets"),
+        ):
+            entry = bal["co_primary"][key]
+            rows.append(
+                (
+                    f"balance: {lbl}",
+                    _fmt_7e_compare(entry),
+                    str(entry["verdict"]),
+                )
+            )
+        for key, lbl in (
+            ("t2_with_dev_offsets", "secondary T2 Dev offsets"),
+            ("pixmo_raw", "secondary PixMo-Count raw"),
+            ("pixmo_with_cv_offsets", "secondary PixMo-Count 10-fold CV"),
+        ):
+            entry = bal["secondary"][key]
+            rows.append(
+                (
+                    f"balance: {lbl}",
+                    _fmt_7e_compare(entry),
+                    str(entry["verdict"]),
+                )
+            )
+        share = bal["share_of_t2_gain"]
+        caps_str = ", ".join(
+            f"{k} {_yes(v)}" for k, v in bal["natural_caps"].items()
+        )
+        rows.append(
+            (
+                "balance: overall verdict",
+                "share of T2 gain = "
+                + ("-" if share is None else f"{_pct(float(share))}%")
+                + f"; natural caps: {caps_str}",
+                str(bal["verdict"]),
+            )
+        )
+
+    rep = decision["l14_openai_replay"]
+    if rep is None:
+        rows.append(("l14-openai replay ablation", "-", "not tested"))
+    else:
+        for key, lbl in (
+            ("in10k", "retention IN-1k 10k (core minus norep)"),
+            ("flickr", "retention Flickr30k 1k (core minus norep)"),
+        ):
+            entry = rep["retention"][key]
+            rows.append(
+                (
+                    f"replay: {lbl}",
+                    _fmt_7e_retention(entry),
+                    str(entry["verdict"]),
+                )
+            )
+        for key, lbl in (
+            ("t2_raw", "counting T2 raw (core minus norep)"),
+            ("pixmo_raw", "counting PixMo-Count raw (core minus norep)"),
+        ):
+            entry = rep["counting"][key]
+            rows.append(
+                (
+                    f"replay: {lbl}",
+                    _fmt_7e_compare(entry),
+                    str(entry["verdict"]),
+                )
+            )
+        core_caps = ", ".join(
+            f"{k} {_yes(v)}" for k, v in rep["core_caps"].items()
+        )
+        norep_caps = ", ".join(
+            f"{k} {_yes(v)}" for k, v in rep["norep_caps"].items()
+        )
+        rows.append(
+            (
+                "replay: overall verdict",
+                f"core caps: {core_caps}; norep caps: {norep_caps}",
+                str(rep["verdict"]),
+            )
+        )
+
+    _append_backbone_decision_rows(rows, "dfn-l14-dfn2b", decision["dfn_l14"])
+    return Table(
+        "t17d_stage7e_decisions",
+        "T17d. Phase 7 Stage 7E (post hoc): pre-launch rules and verdicts",
+        ("rule", "result", "verdict"),
+        tuple(rows),
+        (
+            f"Source: {_STAGE7E}/decision.json. Pre-launch rules commit: "
+            f"{decision['rules_commit']}. Intervals are 95% over training "
+            "seeds unless stated.",
+        ),
+    )
+
+
+def t17_phase7_stage7e(results: Results) -> list[Table]:
+    """Builds T17a to T17d for the post hoc Stage 7E CLIP ViT-L/14 study.
+
+    Works with seed-1-only, `l14-openai`-only, or full 12-arm tracked
+    artifacts under `results/phase7-stage7e/`.
+
+    Args:
+        results: The tracked result reader.
+
+    Returns:
+        The Stage 7E arms, controls, batch sampling, and decision tables.
+    """
+    models = results.json(f"{_STAGE7E}/controls.json")["models"]
+    decision = results.json(f"{_STAGE7E}/decision.json")
+    return [
+        _t17a_stage7e_arms(results),
+        _t17b_stage7e_controls(models),
+        _t17c_stage7e_sampling(results),
+        _t17d_stage7e_decisions(decision),
+    ]
+
+
 def build_tables(root: pathlib.Path) -> list[Table]:
     """Builds every paper table from the tracked result files.
 
@@ -2677,7 +3173,7 @@ def build_tables(root: pathlib.Path) -> list[Table]:
         root: The repository root.
 
     Returns:
-        T1 to T16 (with their sub-tables) and the derived secondary labels.
+        T1 to T17 (with their sub-tables) and the derived secondary labels.
     """
     results = Results(root)
     return [
@@ -2698,6 +3194,7 @@ def build_tables(root: pathlib.Path) -> list[Table]:
         t14_phase7_casp_arms(results),
         *t15_phase7_diagnostics(results),
         *t16_phase7_stage7c(results),
+        *t17_phase7_stage7e(results),
     ]
 
 

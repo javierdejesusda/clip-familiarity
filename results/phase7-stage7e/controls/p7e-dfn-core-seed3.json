@@ -1,0 +1,52 @@
+{
+ "adapter": {
+  "adapt_text": true,
+  "alpha_text": 0.25,
+  "alpha_vis": 1.0,
+  "base_name": "dfn-l14-dfn2b",
+  "base_param_count": 427616513,
+  "checkpoint_step": 400,
+  "context_length": 77,
+  "inf_ckpt_sha256": "7e70222b442d5f1cf79560b14f482ea09258d3b25210517f844fa709dffd47ea",
+  "merged_param_count": 427616513,
+  "removed_parametrizations": 144,
+  "run_name": "p7e-dfn-core-seed3"
+ },
+ "base_name": "dfn-l14-dfn2b",
+ "checkpoint_pin": "p7e-dfn-core-seed3:step400:av1.0:at0.25:7e70222b442d5f1c:merged:av1.0:at0.25",
+ "image_blind": {
+  "T2": {
+   "items": 491,
+   "mean_image_correct": 59,
+   "mean_image_text_prior": false,
+   "seen_correct": 322,
+   "shuffle_ci95": [
+    43.0,
+    69.0
+   ],
+   "shuffle_mean_correct": 56.198,
+   "shuffles": 1000,
+   "threshold": 67
+  },
+  "T4": {
+   "items": 450,
+   "mean_image_correct": 45,
+   "mean_image_text_prior": false,
+   "seen_correct": 119,
+   "shuffle_ci95": [
+    38.0,
+    64.0
+   ],
+   "shuffle_mean_correct": 50.741,
+   "shuffles": 1000,
+   "threshold": 62
+  }
+ },
+ "logit_scale": 14.284856796264648,
+ "model": "p7e-dfn-core-seed3",
+ "post_hoc": true,
+ "registered_correct": {
+  "T2": 322,
+  "T4": 119
+ }
+}

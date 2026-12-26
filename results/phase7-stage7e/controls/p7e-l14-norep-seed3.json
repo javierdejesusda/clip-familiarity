@@ -1,0 +1,52 @@
+{
+ "adapter": {
+  "adapt_text": true,
+  "alpha_text": 0.9,
+  "alpha_vis": 1.0,
+  "base_name": "l14-openai",
+  "base_param_count": 427616513,
+  "checkpoint_step": 200,
+  "context_length": 77,
+  "inf_ckpt_sha256": "36b20ab96d64765369bb9136879949ca4707c639961e3fbf56f5663dc8350d53",
+  "merged_param_count": 427616513,
+  "removed_parametrizations": 144,
+  "run_name": "p7e-l14-norep-seed3"
+ },
+ "base_name": "l14-openai",
+ "checkpoint_pin": "p7e-l14-norep-seed3:step200:av1.0:at0.9:36b20ab96d647653:merged:av1.0:at0.9",
+ "image_blind": {
+  "T2": {
+   "items": 491,
+   "mean_image_correct": 67,
+   "mean_image_text_prior": true,
+   "seen_correct": 209,
+   "shuffle_ci95": [
+    45.0,
+    70.0
+   ],
+   "shuffle_mean_correct": 57.793,
+   "shuffles": 1000,
+   "threshold": 67
+  },
+  "T4": {
+   "items": 450,
+   "mean_image_correct": 58,
+   "mean_image_text_prior": false,
+   "seen_correct": 97,
+   "shuffle_ci95": [
+    40.0,
+    65.0
+   ],
+   "shuffle_mean_correct": 52.174,
+   "shuffles": 1000,
+   "threshold": 62
+  }
+ },
+ "logit_scale": 100.0,
+ "model": "p7e-l14-norep-seed3",
+ "post_hoc": true,
+ "registered_correct": {
+  "T2": 209,
+  "T4": 97
+ }
+}

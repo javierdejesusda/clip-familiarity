@@ -1,0 +1,40 @@
+{
+ "adapter": null,
+ "base_name": "l14-openai",
+ "checkpoint_pin": "l14-openai:8f3cfd681785654c0ea1c5330148b4201411be3613741f15dfad64d4c74d949f",
+ "image_blind": {
+  "T2": {
+   "items": 491,
+   "mean_image_correct": 56,
+   "mean_image_text_prior": false,
+   "seen_correct": 155,
+   "shuffle_ci95": [
+    44.0,
+    71.0
+   ],
+   "shuffle_mean_correct": 56.866,
+   "shuffles": 1000,
+   "threshold": 67
+  },
+  "T4": {
+   "items": 450,
+   "mean_image_correct": 41,
+   "mean_image_text_prior": false,
+   "seen_correct": 77,
+   "shuffle_ci95": [
+    38.0,
+    62.0
+   ],
+   "shuffle_mean_correct": 49.78,
+   "shuffles": 1000,
+   "threshold": 62
+  }
+ },
+ "logit_scale": 100.0,
+ "model": "l14-openai",
+ "post_hoc": true,
+ "registered_correct": {
+  "T2": 155,
+  "T4": 77
+ }
+}
