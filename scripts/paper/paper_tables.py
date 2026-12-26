@@ -1,4 +1,4 @@
-"""Paper tables T1 to T15 and the derived secondary labels.
+"""Paper tables T1 to T17 and the derived secondary labels.
 
 Each table is formatting of committed numbers. Medians, ranges and counts
 over the 18 checkpoints are arithmetic on committed fields; none is a
@@ -3148,8 +3148,7 @@ def t17_phase7_stage7e(results: Results) -> list[Table]:
     """Builds T17a to T17d for the post hoc Stage 7E CLIP ViT-L/14 study.
 
     Works with seed-1-only, `l14-openai`-only, or full 12-arm tracked
-    artifacts. Not wired into `build_tables` until Stage 7E results are
-    tracked under `results/phase7-stage7e/`.
+    artifacts under `results/phase7-stage7e/`.
 
     Args:
         results: The tracked result reader.
@@ -3174,7 +3173,7 @@ def build_tables(root: pathlib.Path) -> list[Table]:
         root: The repository root.
 
     Returns:
-        T1 to T16 (with their sub-tables) and the derived secondary labels.
+        T1 to T17 (with their sub-tables) and the derived secondary labels.
     """
     results = Results(root)
     return [
@@ -3195,6 +3194,7 @@ def build_tables(root: pathlib.Path) -> list[Table]:
         t14_phase7_casp_arms(results),
         *t15_phase7_diagnostics(results),
         *t16_phase7_stage7c(results),
+        *t17_phase7_stage7e(results),
     ]
 
 

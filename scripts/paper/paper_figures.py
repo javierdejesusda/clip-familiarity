@@ -1,4 +1,4 @@
-"""Paper figures F1 to F5 and Phase 5/6/7 figures F7 to F11.
+"""Paper figures F1 to F5 and Phase 5/6/7 figures F7 to F12.
 
 F6 (context across phases) is left out until the owner asks for it
 (plan section 11, R9). Each figure is written as PDF and PNG.
@@ -8,6 +8,7 @@ from collections import Counter
 from collections.abc import Callable
 from collections.abc import Mapping
 from collections.abc import Sequence
+import math
 import pathlib
 from typing import Any
 
@@ -1251,8 +1252,7 @@ def f12_phase7_stage7e(results: Results) -> Figure:
     """Draws F12: Stage 7E CLIP ViT-L/14 transfer, ablations, and retention.
 
     Works with seed-1-only, `l14-openai`-only, or full 12-arm tracked
-    Stage 7E outputs. Not wired into `FIGURES` until Stage 7E results are
-    tracked under `results/phase7-stage7e/`.
+    Stage 7E outputs under `results/phase7-stage7e/`.
 
     Args:
         results: The tracked result reader.
@@ -1314,9 +1314,12 @@ def f12_phase7_stage7e(results: Results) -> Figure:
             )
             ax.annotate(
                 f"{mean:.1f}",
-                (idx + 0.33, mean),
+                (idx, max(vals)),
+                xytext=(0, 5),
+                textcoords="offset points",
                 fontsize=6.5,
-                va="center",
+                ha="center",
+                va="bottom",
             )
         ax.set_xticks(
             range(len(present_groups)), [g[0] for g in present_groups]
@@ -1485,9 +1488,12 @@ def f12_phase7_stage7e(results: Results) -> Figure:
     ax_ret.grid(axis="y", linestyle="--", linewidth=0.5, alpha=0.45)
     all_seed_drops = [v for grp in (*in_seeds, *fl_seeds) for v in grp]
     ret_vals = [*in_means, *fl_means, *all_seed_drops, 0.0, MAX_FLICKR_DROP]
-    r_lo = min(-1.0, float(int(min(ret_vals) - 1.0)))
+    r_lo = min(-1.0, float(math.floor(min(ret_vals) - 1.0)))
     r_hi = max(3.0, float(int(max(ret_vals) + 2.0)))
+    ret_span = r_hi - r_lo
+    ret_step = 5 if ret_span > 12.0 else (2 if ret_span > 6.0 else 1)
     ax_ret.set_ylim(r_lo, r_hi)
+    ax_ret.yaxis.set_major_locator(ticker.MultipleLocator(ret_step))
     ax_ret.set_title("C. Zero-shot retention drops", loc="left")
     ax_ret.legend(fontsize=5.6, loc="upper left")
 
@@ -1508,11 +1514,12 @@ FIGURES: tuple[tuple[str, Callable[[Results], Figure]], ...] = (
     ("f9_casp_dev_wise_ft", f9_casp_dev_wise_ft),
     ("f10_phase7_casp_arms", f10_phase7_casp_arms),
     ("f11_phase7_stage7c", f11_phase7_stage7c),
+    ("f12_phase7_stage7e", f12_phase7_stage7e),
 )
 
 
 def write_figures(root: pathlib.Path, out: pathlib.Path) -> list[pathlib.Path]:
-    """Draws F1 to F5 and writes each as PDF and PNG.
+    """Draws F1 to F5 and F7 to F12 and writes each as PDF and PNG.
 
     Args:
         root: The repository root.

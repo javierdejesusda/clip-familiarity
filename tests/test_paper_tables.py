@@ -94,7 +94,7 @@ def test_loader_refuses_an_untracked_path(data: ModuleType) -> None:
         source.text("pyproject.toml")
 
 
-def test_build_tables_returns_t1_to_t16_and_the_labels(
+def test_build_tables_returns_t1_to_t17_and_the_labels(
     built: dict[str, object],
 ) -> None:
     assert set(built) == {
@@ -127,6 +127,10 @@ def test_build_tables_returns_t1_to_t16_and_the_labels(
         "t16c_stage7c_wordings",
         "t16d_stage7c_decisions",
         "t16e_stage7c_added_encoder",
+        "t17a_stage7e_arms",
+        "t17b_stage7e_controls",
+        "t17c_stage7e_sampling",
+        "t17d_stage7e_decisions",
         "secondary_labels",
     }
 

@@ -23,7 +23,7 @@ approximate number axis: does a direction built only from captions such as
 | Phase 5 step A | Across 26 public dual encoders, does any reach the published CountBench figure, which base should step B adapt, and does a frozen token readout beat the linear ones by enough to justify the token arms? | kill rule not fired; base `siglip2-b16-webli`; S2 not passed | `results/phase5-step-a/`, `results/phase5-s2/` |
 | Phase 5 step B | Does LoRA training of the base on counting cells, vision only (B4a) or vision and text (B4b), beat the frozen base on CountBench and rank counts better while keeping ImageNet-1k and Flickr30k performance? | Tier C (no arm passes: H1 and both guards fail for both arms) | `results/phase5-step-b/` |
 | Phase 6 | Does any newer frozen dual encoder pass the registered CountBench bound (411 of 491, set from the CLIP ViT-B/32 model of Paiss et al.), and does counting-aware fine-tuning of the best one (CASP) improve counting on CountBench, two balanced benchmarks and a sealed test set while keeping ImageNet-1k and Flickr30k performance? | no frozen encoder passes the bound; CASP passes 9 of 9 criteria | `results/phase6-audit/`, `results/phase6-casp/` |
-| Phase 7 | Do six more 2025 and 2026 frozen encoders change the picture, which CASP components matter, and does the result repeat with new training seeds, on a second backbone, with a standard LoRA recipe and on another test set? | no audited encoder beats CASP; no single component shown necessary; seeds 1 and 2 and the second backbone repeat the gain; standard LoRA gains as well over three seeds, with no difference from CASP shown | `results/phase7-audit/`, `results/phase7-casp/`, `results/phase7-diagnostics/`, `results/phase7-stage7c/` |
+| Phase 7 | Do six more 2025 and 2026 frozen encoders change the picture, which CASP components matter, does the result repeat with new training seeds, on a second backbone, with a standard LoRA recipe and on another test set, does that recipe transfer to CLIP ViT-L/14, and what do balanced counts and CC3M replay contribute? | no audited encoder beats CASP; no single component shown necessary; seeds 1 and 2 and the second backbone repeat the gain; standard LoRA gains as well over three seeds, with no difference from CASP shown; it transfers to OpenAI CLIP ViT-L/14 within the caps, but on DFN-2B ViT-L/14 it shows no T2 gain and breaks every retention cap; balanced counts give 48.5% of the raw T2 gain (unresolved after calibration); without replay the ImageNet caps fail | `results/phase7-audit/`, `results/phase7-casp/`, `results/phase7-diagnostics/`, `results/phase7-stage7c/`, `results/phase7-stage7e/` |
 
 What the numbers support:
 
@@ -169,6 +169,47 @@ What the numbers support:
     frozen base.
   - Seeds 2 and 3 and the second loss started only after a check of seed 1
     whose limits were fixed before the run (`gate.json`).
+- **Phase 7, Stage 7E (post hoc, rules committed at `feb5898` before the
+  run).** The same standard LoRA recipe (balanced counts, CC3M InfoNCE
+  replay, decoupled WiSE-FT merge; 12 arms across 3 seeds per group) is
+  tested on OpenAI CLIP ViT-L/14 (`l14-openai`) and DFN-2B CLIP ViT-L/14
+  (`dfn-l14-dfn2b`), with ablations removing count balancing (`nat`) and
+  removing CC3M replay (`norep`) on `l14-openai`:
+  - **OpenAI CLIP ViT-L/14 core (`gain_within_caps`).** Over three seeds,
+    T2 rises from 155 to 227, 217 and 223 of 491 (mean 222.3, +67.3 items,
+    95% CI [54.8, 79.8]; MAE 1.631 to 0.952; within-1 59.9% to 77.1%),
+    beating the `vismin-l14` comparator (201) by +21.3 items [8.8, 33.8].
+    PixMo-Count rises from 274 to 349, 338 and 351 of 962 (mean 346.0,
+    +72.0 [54.6, 89.4]; MAE 1.805 to 1.338). T4 rises from 77 to 114, 104
+    and 111 of 450 (mean 109.7) with blind gains of 11/37, 8/27 and 15/34
+    (`t4_stays`), and unseen T1/T3 wordings hold (`robust`). All retention
+    caps hold (IN-10k 75.60% to 76.01% vs 75.96%; IN-50k seed 1 75.326% vs
+    75.546%; Flickr30k 73.30% to 73.58% vs 64.92%). Ten-fold CV per-number
+    offsets on the frozen base explain only 7.4% of the T2 gain (160 vs
+    222.3).
+  - **Count-balance ablation (`balance_helps_raw_only_unresolved`).**
+    Replacing balanced batches with natural count frequencies (`nat`, T2
+    196, 191, 182; mean 189.7; all caps held) cuts raw T2 by 32.7 items
+    [18.1, 47.2] (Holm p = 0.0082, 48.5% of the total gain). Under 10-fold
+    CV per-number offsets, `nat` rises to 206.3 vs 224.7 for `core` (+18.3,
+    95% CI [-16.0, 52.7], Holm p = 0.187, unresolved).
+  - **Replay ablation (`replay_protects_retention`).** Dropping CC3M
+    InfoNCE replay (`norep`, T2 216, 220, 209; mean 215.0) leaves counting
+    unresolved (+7.3 items, Holm p = 0.167) but breaks ImageNet retention:
+    `core` stays higher by +2.28 pp on IN-10k (Holm p = 0.0028) and
+    +6.85 pp on Flickr30k (Holm p = 0.0015), while `norep` fails both the
+    IN-10k and IN-50k drop caps. It still passes the Flickr30k cap.
+  - **DFN-2B CLIP ViT-L/14 boundary condition (`no_gain_shown`).** On
+    `dfn-l14-dfn2b`, PixMo-Count still gains +71.0 items (317 to 390, 369,
+    405; `transfers`), but T2 does not show a reliable gain (309 to 306,
+    319, 322; mean +6.7 [-14.5, 27.8]) and all three retention caps fail
+    (IN-10k 74.58% to 78.17% vs 82.12%; IN-50k seed 1 74.41% vs 81.41%;
+    Flickr30k 67.60% to 71.44% vs 75.34%), even though CC3M `D_ret` rises
+    from 67.7% to between 72.5% and 75.2%, so the development guard does
+    not see the losses. T4 also fails the image-blind rule
+    (`t4_leaves_abstract`: seed 1 keeps 19 of 27 gained items without the
+    image). A mismatch between CC3M replay and the DFN-2B pretraining data
+    is one possible cause; no arm isolates it.
 
 Every result before Phase 3 uses one stimulus seed, null bands of 100
 samples and a single real-image benchmark. The diagnostics in

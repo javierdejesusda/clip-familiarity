@@ -707,3 +707,112 @@ def test_stage7e_handles_l14_only_fallbacks_and_outlier_seed_cap() -> None:
         ys = [float(y) for _, y in core_in_dots.get_offsets()]
         assert max(ys) > 1.0
         assert fig.axes[2].get_ylim()[1] >= max(ys)
+
+
+def test_t17_and_f12_on_tracked_stage7e_results() -> None:
+    data_mod = _paper_module("paper_data")
+    tables_mod = _paper_module("paper_tables")
+    figures_mod = _paper_module("paper_figures")
+    results = data_mod.Results(ROOT)
+
+    built = {t.name: t for t in tables_mod.t17_phase7_stage7e(results)}
+    t17a = built["t17a_stage7e_arms"]
+    assert len(t17a.rows) == 14
+    by_model = {r[0]: r for r in t17a.rows}
+    assert by_model["l14-openai"][t17a.columns.index("t2_correct")] == "155/491"
+    assert (
+        by_model["p7e-l14-core-seed1"][t17a.columns.index("t2_correct")]
+        == "227/491"
+    )
+    assert by_model["p7e-l14-core-seed1"][-1] == "yes"
+    assert by_model["p7e-l14-norep-seed1"][-1] == "no"
+    assert by_model["dfn-l14-dfn2b"][t17a.columns.index("t2_correct")] == (
+        "309/491"
+    )
+    assert by_model["p7e-dfn-core-seed1"][-1] == "no"
+
+    t17b = built["t17b_stage7e_controls"]
+    assert len(t17b.rows) == 14
+    t17b_by_model = {r[0]: r for r in t17b.rows}
+    assert (
+        t17b_by_model["l14-openai"][t17b.columns.index("t2_cv_offsets")]
+        == "160"
+    )
+    assert (
+        t17b_by_model["p7e-l14-core-seed1"][t17b.columns.index("pixmo_correct")]
+        == "349/962"
+    )
+
+    t17c = built["t17c_stage7e_sampling"]
+    assert [r[0] for r in t17c.rows] == [str(n) for n in range(2, 11)]
+    assert "drawn_pct_p7e-l14-nat-seed1" in t17c.columns
+
+    t17d = built["t17d_stage7e_decisions"]
+    by_rule = {r[0]: r[2] for r in t17d.rows}
+    assert by_rule["seed-1 stop gate on l14-openai"] == "go"
+    assert (
+        by_rule["l14-openai: primary T2 gain over frozen base"]
+        == "gain_within_caps"
+    )
+    assert (
+        by_rule["l14-openai: margin over VisMin ViT-L/14 (201)"]
+        == "beats_comparator"
+    )
+    assert by_rule["l14-openai: PixMo-Count gain over frozen base"] == (
+        "transfers"
+    )
+    assert by_rule["l14-openai: T4 image-blind headline rule (all seeds)"] == (
+        "t4_stays"
+    )
+    assert (
+        by_rule["balance: overall verdict"]
+        == "balance_helps_raw_only_unresolved"
+    )
+    assert by_rule["replay: overall verdict"] == "replay_protects_retention"
+    assert (
+        by_rule["dfn-l14-dfn2b: primary T2 gain over frozen base"]
+        == "no_gain_shown"
+    )
+    assert (
+        by_rule["dfn-l14-dfn2b: PixMo-Count gain over frozen base"]
+        == "transfers"
+    )
+    for table in built.values():
+        assert "\u2014" not in table.markdown()
+        assert "\u2014" not in table.csv()
+
+    with matplotlib.rc_context(figures_mod.STYLE):
+        fig = figures_mod.f12_phase7_stage7e(results)
+        fig.set_dpi(200)
+        FigureCanvasAgg(fig)
+        fig.canvas.draw()
+        assert len(fig.axes) == 3
+        assert fig.get_figwidth() <= 9.5
+        for ax in fig.axes:
+            ticks = ax.get_yticks()
+            assert all(abs(t - round(t)) < 1e-6 for t in ticks)
+
+
+def test_f12_keeps_mean_labels_and_low_drops_clear() -> None:
+    figures_mod = _paper_module("paper_figures")
+    bundle = _full_12arm_bundle()
+    # A 9.99 pt Flickr30k gain sits next to a whole-number axis limit.
+    seed1 = bundle[f"{PREFIX}/arms/p7e-l14-core-seed1/eval_merged.json"]
+    base = bundle[f"{PREFIX}/base/l14-openai.json"]
+    seed1["scores"]["flickr_1k"]["r1"] = (
+        base["scores"]["flickr_1k"]["r1"] + 9.99
+    )
+
+    with matplotlib.rc_context(figures_mod.STYLE):
+        fig = figures_mod.f12_phase7_stage7e(_StubResults(bundle))
+        fig.set_dpi(200)
+        FigureCanvasAgg(fig)
+        fig.canvas.draw()
+        assert fig.axes[2].get_ylim()[0] <= -10.5
+        for ax in fig.axes[:2]:
+            dots = [c for c in ax.collections if isinstance(c, PathCollection)]
+            assert len(ax.texts) == len(dots)
+            for label, group in zip(ax.texts, dots, strict=True):
+                top = max(float(y) for _, y in group.get_offsets())
+                box = label.get_window_extent()
+                assert box.y0 > ax.transData.transform((0.0, top))[1]
