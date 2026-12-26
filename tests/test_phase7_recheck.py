@@ -6,7 +6,9 @@ import pathlib
 import numpy as np
 import pytest
 
+from clipfam import phase7e_run
 from clipfam.analysis import phase7_recheck as recheck
+from clipfam.analysis import phase7c_controls as ctl
 
 
 def _items(per_count: int) -> np.ndarray:
@@ -84,3 +86,62 @@ def test_the_stored_record_matches_the_stored_arm_scores() -> None:
     seeds = [raw[m]["raw_correct"] for m in recheck.ARMS["core"]]
     assert seeds == [434, 434, 441]
     assert record["balance"]["difference"] == pytest.approx(98 / 3)
+
+
+def test_interval_resamples_the_seeds_of_both_models() -> None:
+    split = np.array([[1.0] * 50, [0.0] * 50])
+    none = np.zeros((1, 50))
+    low, high = recheck.seed_item_interval(split, none, draws=2_000)["ci95"]
+    assert (low, high) == (0.0, 50.0)
+    low, high = recheck.seed_item_interval(none, split, draws=2_000)["ci95"]
+    assert (low, high) == (-50.0, 0.0)
+
+
+def test_interval_pairs_the_items() -> None:
+    model = np.array([1.0] * 50 + [0.0] * 50)
+    result = recheck.seed_item_interval(model, model, draws=500)
+    assert result["ci95"] == [0.0, 0.0]
+
+
+def test_offsets_never_see_the_scored_item() -> None:
+    truth = _items(10)
+    noise = np.random.default_rng(3).normal(size=(truth.size, 9))
+    noise[np.arange(truth.size), truth - 2] += 0.5
+    seeds = (0, 3)
+    correct = recheck.out_of_fold_correct(0.05 * noise, truth, 20.0, seeds)
+    expected = [
+        phase7e_run.cv_offset_correct(0.05 * noise, truth, 20.0, seed=s)
+        for s in seeds
+    ]
+    offsets = ctl.fit_offsets(0.05 * noise, truth, 20.0)
+    in_sample = ctl.correct_count(noise + offsets, truth)
+    assert correct.sum(axis=1).tolist() == expected
+    assert in_sample not in expected
+
+
+def test_calibration_drops_removed_images_and_averages_folds(
+    tmp_path: pathlib.Path,
+) -> None:
+    truth = np.append(_items(10), 2)
+    noise = np.random.default_rng(2).normal(size=(truth.size, 9))
+    noise[np.arange(truth.size), truth - 2] += 1.0
+    hashes = np.array([f"h{i}" for i in range(truth.size)])
+    for folder in ("scores", "controls"):
+        (tmp_path / folder).mkdir()
+    np.savez(
+        tmp_path / "scores" / "m.npz",
+        **{
+            f"PixMo-Count.{ctl.PRIMARY_TEMPLATE}": 0.05 * noise,
+            "PixMo-Count.truth": truth,
+            "PixMo-Count.image_sha256": hashes,
+        },
+    )
+    (tmp_path / "controls" / "m.json").write_text(
+        json.dumps({"logit_scale": 20.0}), encoding="utf-8"
+    )
+    job = (tmp_path, "m", "PixMo-Count", [str(hashes[-1])])
+    _, _, record, by_item = recheck._calibrate(job)
+    expected = recheck.out_of_fold_correct(0.05 * noise[:-1], truth[:-1], 20.0)
+    assert record["items"] == truth.size - 1
+    np.testing.assert_allclose(by_item, expected.mean(axis=0))
+    assert record["calibrated_mean"] == pytest.approx(by_item.sum())
