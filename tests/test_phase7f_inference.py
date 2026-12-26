@@ -85,7 +85,7 @@ def test_retention_task_fills_the_templates_of_the_set(
     tmp_path: pathlib.Path,
 ) -> None:
     _shard(tmp_path / "0.tar", [("a", 1, 5), ("b", 0, 6)])
-    (tmp_path / "names").write_text("cat\ndog\n", encoding="utf-8")
+    (tmp_path / "names").write_text("tabby_cat\ndog\n", encoding="utf-8")
     (tmp_path / "templates").write_text("a {c}.\nthe {c}.\n", encoding="utf-8")
     entry = dataclasses.replace(
         inf.RETENTION_SETS[0], shards=inf.RETENTION_SETS[0].shards[:1]
@@ -104,7 +104,7 @@ def test_retention_task_fills_the_templates_of_the_set(
             return np.array([[1.0, 0.0]] * 2 + [[0.0, 1.0]] * 2)
 
     weights = task.embed_texts(Encoder())  # type: ignore[arg-type]
-    assert seen == ["a cat.", "the cat.", "a dog.", "the dog."]
+    assert seen == ["a tabby cat.", "the tabby cat.", "a dog.", "the dog."]
     assert task.n_images == 2
     assert task.correct(np.eye(2)[[1, 1]], weights).tolist() == [True, False]
 
@@ -115,9 +115,14 @@ def test_recorded_scores_are_those_of_the_paper() -> None:
         for s in (1, 2, 3)
     ] == [434, 434, 441]
     assert inf.recorded_model(inf.GOPT) == {
+        rules.IMAGENET_TEST: 8_546,
+        rules.FLICKR_TEST: 4_204,
         rules.PIXMO: 432,
         rules.COUNTBENCH: 407,
     }
+    seed = inf.recorded_model("p7c-std-lora-seed3")
+    assert seed[rules.IMAGENET_TEST] == 8_510
+    assert seed[rules.FLICKR_TEST] == 4_214
     assert inf.recorded_model("l14-openai")[rules.PIXMO] == 274
     assert inf.recorded_countbench("PE-Core-G14-448") == 206
     for name in inf.FROZEN_ENCODERS:
@@ -234,6 +239,13 @@ def test_retention_verdict_counts_sets_below_the_limit() -> None:
     assert out["sets_below_limit"] == ["a"]
     assert out["worst_seed"] == {"a": -2.0, "b": 0.0}
     assert verdict((850, 495), (850, 495))["verdict"] == "fails"
+    # The mean over sets is exactly -1 here; floats give a little less.
+    exact = rules.retention_verdict(
+        [{"a": 489, "b": 478, "c": 503}],
+        dict.fromkeys("abc", 500),
+        dict.fromkeys("abc", 1_000),
+    )
+    assert exact["verdict"] == "partial"
 
 
 def test_retention_reads_every_recipe(tmp_path: pathlib.Path) -> None:

@@ -424,7 +424,8 @@ def retention_task(
         ValueError: A label has no class name.
     """
     names = fetch(entry.classnames).read_text(encoding="utf-8").splitlines()
-    names = [name.strip() for name in names if name.strip()]
+    # Tokenizers differ in how they read an underscore, so none is left.
+    names = [n.strip().replace("_", " ") for n in names if n.strip()]
     lines = fetch(entry.templates).read_text(encoding="utf-8").splitlines()
     templates = [
         line.strip().replace("{c}", "{}") for line in lines if line.strip()
@@ -656,12 +657,24 @@ def recorded_model(name: str) -> dict[str, int]:
         name: Model name.
 
     Returns:
-        Correct items per test, without the retention tests for SigLIP 2.
+        Correct items per test.
     """
     if name != GOPT and not name.startswith("p7c-"):
         return run7f.recorded_counts(name)
+    if name == GOPT:
+        scores = run7c._read_json(
+            pathlib.Path("results/phase6-audit") / f"{name}.json"
+        )
+        imagenet = scores["parity"]
+    else:
+        scores = run7c._read_json(run7.CASP7_DIR / name / "eval_merged.json")[
+            "scores"
+        ]
+        imagenet = scores["imagenet_10k"]
     table = run7c._read_json(run7c.STAGE7C_DIR / run7c.CONTROLS_FILE)["models"]
     return {
+        rules.IMAGENET_TEST: int(imagenet["n_correct"]),
+        rules.FLICKR_TEST: int(scores["flickr_1k"]["n_hits"]),
         rules.PIXMO: int(table[name]["pixmo_count"]["correct"]["shows"]),
         rules.COUNTBENCH: int(table[name]["t2"]["correct"]),
     }

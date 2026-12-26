@@ -331,31 +331,24 @@ def retention_verdict(
     """
     change = {
         name: [
-            100.0 * (seed[name] - frozen[name]) / items[name] for seed in seeds
+            fractions.Fraction(100 * (seed[name] - frozen[name]), items[name])
+            for seed in seeds
         ]
         for name in frozen
     }
     mean = {name: sum(values) / len(values) for name, values in change.items()}
-    broken = [
-        name
-        for name in frozen
-        if fractions.Fraction(
-            100 * sum(frozen[name] - seed[name] for seed in seeds),
-            items[name] * len(seeds),
-        )
-        > RETENTION_LIMIT
-    ]
+    broken = [name for name in frozen if mean[name] < -RETENTION_LIMIT]
     overall = sum(mean.values()) / len(mean)
+    if overall < -RETENTION_LIMIT:
+        verdict = "fails"
+    else:
+        verdict = "partial" if broken else "holds"
     return {
-        "mean_change": mean,
-        "worst_seed": {name: min(values) for name, values in change.items()},
+        "mean_change": {name: float(value) for name, value in mean.items()},
+        "worst_seed": {
+            name: float(min(values)) for name, values in change.items()
+        },
         "sets_below_limit": broken,
-        "mean_over_sets": overall,
-        "verdict": (
-            "fails"
-            if overall < -RETENTION_LIMIT
-            else "partial"
-            if broken
-            else "holds"
-        ),
+        "mean_over_sets": float(overall),
+        "verdict": verdict,
     }
