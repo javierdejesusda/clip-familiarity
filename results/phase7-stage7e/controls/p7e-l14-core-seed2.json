@@ -1,0 +1,52 @@
+{
+ "adapter": {
+  "adapt_text": true,
+  "alpha_text": 1.0,
+  "alpha_vis": 0.8,
+  "base_name": "l14-openai",
+  "base_param_count": 427616513,
+  "checkpoint_step": 200,
+  "context_length": 77,
+  "inf_ckpt_sha256": "eb0412201a21f7e78e9b1b12e894c106ee7fe60790d7fb59e8f88974fe370090",
+  "merged_param_count": 427616513,
+  "removed_parametrizations": 144,
+  "run_name": "p7e-l14-core-seed2"
+ },
+ "base_name": "l14-openai",
+ "checkpoint_pin": "p7e-l14-core-seed2:step200:av0.8:at1.0:eb0412201a21f7e7:merged:av0.8:at1.0",
+ "image_blind": {
+  "T2": {
+   "items": 491,
+   "mean_image_correct": 65,
+   "mean_image_text_prior": false,
+   "seen_correct": 217,
+   "shuffle_ci95": [
+    46.0,
+    72.0
+   ],
+   "shuffle_mean_correct": 59.164,
+   "shuffles": 1000,
+   "threshold": 67
+  },
+  "T4": {
+   "items": 450,
+   "mean_image_correct": 49,
+   "mean_image_text_prior": false,
+   "seen_correct": 104,
+   "shuffle_ci95": [
+    38.0,
+    63.0
+   ],
+   "shuffle_mean_correct": 49.88,
+   "shuffles": 1000,
+   "threshold": 62
+  }
+ },
+ "logit_scale": 100.0,
+ "model": "p7e-l14-core-seed2",
+ "post_hoc": true,
+ "registered_correct": {
+  "T2": 217,
+  "T4": 104
+ }
+}

@@ -1,0 +1,28 @@
+{
+ "base_name": "dfn-l14-dfn2b",
+ "checkpoint_pin": "dfn-l14-dfn2b:fd806778c27d571b3055889670059144a86fc4ceb901a7b56c57628b56c687ef",
+ "dev_suite": {
+  "d_b_items": 1107,
+  "d_b_rho": 0.31994257813676613,
+  "d_b_top1": 0.15808491418247517,
+  "d_nat_correct": 106,
+  "d_nat_items": 450,
+  "d_nat_per_count": {
+   "10": 0.32,
+   "2": 0.66,
+   "3": 0.34,
+   "4": 0.16,
+   "5": 0.18,
+   "6": 0.08,
+   "7": 0.2,
+   "8": 0.08,
+   "9": 0.1
+  },
+  "d_nat_top1": 0.23555555555555555,
+  "d_ret_hits": 677,
+  "d_ret_items": 1000,
+  "d_ret_r1": 67.7
+ },
+ "precision": "bf16",
+ "replay_count": null
+}

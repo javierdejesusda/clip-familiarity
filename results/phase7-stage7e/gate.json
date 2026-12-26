@@ -1,0 +1,43 @@
+{
+ "advice": "go",
+ "arm": "p7e-l14-core-seed1",
+ "base": {
+  "base_name": "l14-openai",
+  "flickr_pct": 64.92,
+  "in10k_pct": 75.96,
+  "in50k_pct": 75.546,
+  "pixmo_correct": 274,
+  "t2_correct": 155,
+  "t4_correct": 77
+ },
+ "check": {
+  "advice": "go",
+  "base_name": "l14-openai",
+  "base_t2_correct": 155,
+  "beats_threshold": true,
+  "caps": {
+   "flickr": true,
+   "in10k": true,
+   "in50k": true
+  },
+  "go_on": true,
+  "min_t2_exclusive": 201,
+  "reasons": [],
+  "seed1_t2_correct": 227,
+  "t2_gain_over_base": 72,
+  "t2_margin_over_threshold": 26
+ },
+ "post_hoc": true,
+ "rules": "src/clipfam/analysis/phase7e_decision.py",
+ "rules_commit": "feb5898",
+ "seed1": {
+  "flickr_pct": 73.48,
+  "in10k_pct": 75.6,
+  "in50k_pct": 75.326,
+  "pixmo_correct": 349,
+  "pixmo_with_cv_offsets": 345,
+  "t2_correct": 227,
+  "t2_with_cv_offsets": 230,
+  "t2_with_dev_offsets": 227
+ }
+}
