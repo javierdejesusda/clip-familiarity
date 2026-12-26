@@ -74,6 +74,7 @@ class Stage7EArmSpec:
         count_sampling: `balanced` or `natural`.
         lambda_rep: Weight of the symmetric InfoNCE CC3M replay loss (`0.0`
             for `norep`).
+        lambda_count: Weight of the counting loss (`0.0` for `reponly`).
         steps: Optimizer steps to execute.
         lr_schedule_steps: Total cosine decay horizon (matches Stage 7C).
         eval_every: Dev Suite evaluation interval in steps.
@@ -85,6 +86,7 @@ class Stage7EArmSpec:
         rank: LoRA rank.
         alpha: LoRA alpha.
         adapt_text: Whether to attach LoRA to `transformer.resblocks`.
+        adapt_vision: Whether the image adapters are trained.
         lr_lora: Peak AdamW learning rate for LoRA parameters.
         weight_decay: AdamW weight decay on 2D+ parameters.
         warmup_steps: Linear LR warmup steps.
@@ -104,6 +106,7 @@ class Stage7EArmSpec:
     seed: int
     count_sampling: str = SAMPLING_BALANCED
     lambda_rep: float = 1.0
+    lambda_count: float = 1.0
     steps: int = 400
     lr_schedule_steps: int = 1200
     eval_every: int = 200
@@ -115,6 +118,7 @@ class Stage7EArmSpec:
     rank: int = casp.DEFAULT_RANK
     alpha: float = casp.DEFAULT_ALPHA
     adapt_text: bool = True
+    adapt_vision: bool = True
     lr_lora: float = 1e-4
     weight_decay: float = 0.01
     warmup_steps: int = 100
@@ -183,8 +187,53 @@ STAGE7E_ARMS: tuple[Stage7EArmSpec, ...] = (
 )
 """All 12 pre-registered Stage 7E ViT-L/14 training arms."""
 
+STAGE7F_ARMS: tuple[Stage7EArmSpec, ...] = (
+    *(
+        Stage7EArmSpec(
+            run_name=f"p7f-dfn-reponly-seed{seed}",
+            base_name=rules_e.DFN_L14,
+            arm_family="reponly",
+            seed=seed,
+            lambda_count=0.0,
+        )
+        for seed in rules_e.SEEDS
+    ),
+    *(
+        Stage7EArmSpec(
+            run_name=f"p7f-dfn-norep-seed{seed}",
+            base_name=rules_e.DFN_L14,
+            arm_family="norep",
+            seed=seed,
+            lambda_rep=0.0,
+        )
+        for seed in rules_e.SEEDS
+    ),
+    *(
+        Stage7EArmSpec(
+            run_name=f"p7f-l14-long-seed{seed}",
+            base_name=rules_e.L14_OPENAI,
+            arm_family="long",
+            seed=seed,
+            steps=1200,
+        )
+        for seed in rules_e.SEEDS
+    ),
+    *(
+        Stage7EArmSpec(
+            run_name=f"p7f-l14-text-seed{seed}",
+            base_name=rules_e.L14_OPENAI,
+            arm_family="text",
+            seed=seed,
+            adapt_vision=False,
+            alpha_vis_grid=(0.0,),
+        )
+        for seed in rules_e.SEEDS
+    ),
+)
+"""Post hoc Stage 7F arms: one change each from the recipe of Stage 7E."""
+
 ARMS_BY_NAME: MappingProxyType[str, Stage7EArmSpec] = MappingProxyType(
-    {arm.run_name: arm for arm in STAGE7E_ARMS}
+    {arm.run_name: arm for arm in (*STAGE7E_ARMS, *STAGE7F_ARMS)}
 )
 
 
@@ -251,6 +300,7 @@ def apply_native_clip_lora(
     rank: int = casp.DEFAULT_RANK,
     alpha: float = casp.DEFAULT_ALPHA,
     adapt_text: bool = True,
+    adapt_vision: bool = True,
     seed: int = 0,
 ) -> NativeClipLoraHandle:
     """Freezes a native `open_clip.CLIP` model and attaches LoRA to blocks.
@@ -261,6 +311,8 @@ def apply_native_clip_lora(
         rank: LoRA rank.
         alpha: LoRA alpha.
         adapt_text: Whether to adapt `transformer.resblocks`.
+        adapt_vision: Whether the image adapters are trainable. They are
+            attached either way, so saved states always have both towers.
         seed: CPU RNG seed for Kaiming initialization of A matrices.
 
     Returns:
@@ -310,6 +362,8 @@ def apply_native_clip_lora(
     for name, delta in _deltas(model):
         delta.reset(gen)
         lora_towers[name] = "vision" if name.startswith("visual.") else "text"
+        if lora_towers[name] == "vision":
+            delta.requires_grad_(adapt_vision)
 
     return NativeClipLoraHandle(
         rank=rank,
@@ -497,10 +551,8 @@ def count_native_clip_parameters(
     }
 
 
-def _has_trainable_text(model: nn.Module) -> bool:
-    return any(
-        p.requires_grad for p in model.get_submodule("transformer").parameters()
-    )
+def _has_trainable(model: nn.Module, tower: str) -> bool:
+    return any(p.requires_grad for p in model.get_submodule(tower).parameters())
 
 
 def native_std_lora_full_backward(
@@ -508,6 +560,7 @@ def native_std_lora_full_backward(
     batch: NativeClipBatch,
     *,
     lambda_rep: float = 1.0,
+    lambda_count: float = 1.0,
 ) -> casp.CaspLossParts:
     """Reference single-pass standard LoRA backward for native CLIP.
 
@@ -515,6 +568,7 @@ def native_std_lora_full_backward(
         model: LoRA-parametrized native `open_clip.CLIP` model.
         batch: Full batch of count items and optional replay pairs.
         lambda_rep: Weight of the CC3M InfoNCE replay loss.
+        lambda_count: Weight of the counting loss.
 
     Returns:
         Detached loss breakdown matching `native_std_lora_gradient_cache`.
@@ -537,10 +591,10 @@ def native_std_lora_full_backward(
             None,
             p5_reg.INFONCE,
         )
-        total = l_ce + float(lambda_rep) * l_rep
+        total = float(lambda_count) * l_ce + float(lambda_rep) * l_rep
     else:
         l_rep = zero
-        total = l_ce
+        total = float(lambda_count) * l_ce
 
     torch.autograd.backward(total)
     return casp.CaspLossParts(
@@ -558,6 +612,7 @@ def native_std_lora_gradient_cache_backward(
     batch: NativeClipBatch,
     *,
     lambda_rep: float = 1.0,
+    lambda_count: float = 1.0,
     settings: casp.CaspTrainSettings,
 ) -> casp.CaspLossParts:
     """Exact full-batch gradient-cached backward for native CLIP LoRA.
@@ -570,6 +625,7 @@ def native_std_lora_gradient_cache_backward(
         model: LoRA-parametrized native `open_clip.CLIP` model.
         batch: Full batch of count items and optional replay pairs.
         lambda_rep: Weight of the CC3M InfoNCE replay loss.
+        lambda_count: Weight of the counting loss.
         settings: Micro-batch sizes and device.
 
     Returns:
@@ -636,10 +692,10 @@ def native_std_lora_gradient_cache_backward(
             None,
             p5_reg.INFONCE,
         )
-        total = l_ce + float(lambda_rep) * l_rep
+        total = float(lambda_count) * l_ce + float(lambda_rep) * l_rep
     else:
         l_rep = zero
-        total = l_ce
+        total = float(lambda_count) * l_ce
 
     all_leaves = [*c_im_leaves, *c_tx_leaves, *r_im_leaves, *r_tx_leaves]
     all_grads = list(torch.autograd.grad(total, all_leaves, allow_unused=True))
@@ -650,19 +706,20 @@ def native_std_lora_gradient_cache_backward(
     r_im_grads = all_grads[2 * nc : 2 * nc + nr]
     r_tx_grads = all_grads[2 * nc + nr :]
 
-    text_trainable = _has_trainable_text(model)
+    text_trainable = _has_trainable(model, "transformer")
+    vision_trainable = _has_trainable(model, "visual")
 
-    for sl, state, g_im, g_tx in zip(
-        c_slices, c_states, c_im_grads, c_tx_grads, strict=True
-    ):
+    count_pass = zip(c_slices, c_states, c_im_grads, c_tx_grads, strict=True)
+    for sl, state, g_im, g_tx in count_pass if lambda_count > 0.0 else ():
         p5_train.set_rng_state(dev, state)
         with casp._autocast(dev):
             tensors: list[torch.Tensor] = []
             grads: list[torch.Tensor] = []
-            im_emb = handle.encode_image(batch.count_images[sl])
-            if im_emb.requires_grad and g_im is not None:
-                tensors.append(im_emb)
-                grads.append(g_im.to(im_emb.dtype))
+            if vision_trainable and g_im is not None:
+                im_emb = handle.encode_image(batch.count_images[sl])
+                if im_emb.requires_grad:
+                    tensors.append(im_emb)
+                    grads.append(g_im.to(im_emb.dtype))
             if text_trainable and g_tx is not None:
                 tx_emb = casp._encode_unique_texts(
                     model, batch.count_tokens[sl]
@@ -680,10 +737,11 @@ def native_std_lora_gradient_cache_backward(
         with casp._autocast(dev):
             tensors = []
             grads = []
-            im_emb = handle.encode_image(batch.replay_images[sl])
-            if im_emb.requires_grad and g_im is not None:
-                tensors.append(im_emb)
-                grads.append(g_im.to(im_emb.dtype))
+            if vision_trainable and g_im is not None:
+                im_emb = handle.encode_image(batch.replay_images[sl])
+                if im_emb.requires_grad:
+                    tensors.append(im_emb)
+                    grads.append(g_im.to(im_emb.dtype))
             if text_trainable and g_tx is not None:
                 tx_emb = handle.encode_text(batch.replay_tokens[sl])
                 if tx_emb.requires_grad:
@@ -1086,7 +1144,11 @@ def train_stage7e_loop(
         optimizer.zero_grad(set_to_none=True)
         batch = batch_for_step(step).to(device)
         parts = native_std_lora_gradient_cache_backward(
-            model, batch, lambda_rep=arm.lambda_rep, settings=settings
+            model,
+            batch,
+            lambda_rep=arm.lambda_rep,
+            lambda_count=arm.lambda_count,
+            settings=settings,
         )
         grad_norm = float(
             nn.utils.clip_grad_norm_(all_trainable, arm.grad_clip).item()

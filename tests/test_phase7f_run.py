@@ -246,6 +246,77 @@ def test_sweep_refuses_an_adapter_of_another_step(saved: pathlib.Path) -> None:
         run7f.run_sweep(ARM, other, tasks=[], stage7e_dir=saved, device="cpu")
 
 
+def test_sweep_of_a_new_arm_checks_only_the_frozen_model(
+    saved: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    new = "p7f-dfn-reponly-seed1"
+    folder = saved / "arms" / new
+    wise = json.loads(
+        (saved / "arms" / ARM / "wise_ft.json").read_text(encoding="utf-8")
+    )
+    wise["selected_checkpoint_step"] = 200
+    _write_json(folder / "wise_ft.json", wise)
+    asked: list[str] = []
+
+    def recorded(model: str, _dir: Any) -> dict[str, int]:
+        asked.append(model)
+        return {rules.PIXMO: _merged_correct(saved, 0.0, 0.0)}
+
+    monkeypatch.setattr(run7f, "recorded_counts", recorded)
+    record = run7f.run_sweep(
+        new,
+        saved / "adapter-step-00400.pt",
+        tasks=[_task(rules.PIXMO)],
+        out_dir=saved / "out",
+        stage7e_dir=saved,
+        step=400,
+        device="cpu",
+    )
+    assert asked == ["dfn-l14-dfn2b"]
+    assert (record["checkpoint_step"], record["selected_step"]) == (400, 200)
+    stem = f"{new}-step00400"
+    assert (saved / "out" / "sweeps" / f"{stem}.json").is_file()
+    assert (saved / "out" / "scores" / f"{stem}.npz").is_file()
+
+
+def test_cause_and_arm_read_the_right_pairs(tmp_path: pathlib.Path) -> None:
+    def sweep(stem: str, step: int, full: int, chosen: int) -> None:
+        points = [
+            {
+                "alpha_vis": vis,
+                "alpha_text": 1.0,
+                "correct": {
+                    rules.IMAGENET_TEST: correct,
+                    rules.COUNTBENCH: correct,
+                },
+            }
+            for vis, correct in ((0.5, chosen), (1.0, full))
+        ]
+        _write_json(
+            tmp_path / "sweeps" / f"{stem}.json",
+            {
+                "checkpoint_step": step,
+                "stage7e_selected": [0.5, 1.0],
+                "frozen": {rules.IMAGENET_TEST: 800},
+                "items": {rules.IMAGENET_TEST: 1_000},
+                "points": points,
+            },
+        )
+
+    sweep("p7f-dfn-reponly-seed1", 400, 700, 790)
+    sweep("p7f-dfn-norep-seed1", 200, 795, 795)
+    sweep("p7f-dfn-norep-seed1-step00400", 400, 780, 795)
+    sweep("p7f-l14-long-seed1", 1200, 100, 223)
+    verdict = run7f.run_cause(out_dir=tmp_path)
+    assert verdict["imagenet_loss"] == {
+        "replay_only": 10.0,
+        "counting_only": 2.0,
+    }
+    assert run7f.run_arm("p7f-l14-long-seed1", tmp_path)["advice"] == "go"
+    assert (tmp_path / "cause-seed1.json").is_file()
+    assert (tmp_path / "arm-p7f-l14-long-seed1.json").is_file()
+
+
 def test_recorded_counts_agree_with_the_tables_of_the_paper() -> None:
     assert run7f.recorded_counts("dfn-l14-dfn2b") == {
         rules.IMAGENET_TEST: 8_212,

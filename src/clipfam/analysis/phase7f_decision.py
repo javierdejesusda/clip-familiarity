@@ -4,11 +4,13 @@ Stage 7E chose the merge weights of each adapter with a retention check on
 held-out pairs of the replay corpus, and that check rejected no pair of
 weights on DFN-2B while ImageNet and Flickr30k fell. Stage 7F asks whether
 the same adapters hold a safe pair of weights, and whether a check on images
-outside the replay corpus finds it.
+outside the replay corpus finds it. New runs then train DFN-2B with each loss
+alone, and CLIP L/14 for 1,200 steps or with text adapters only.
 
-The rules were written after the Stage 7E results were known and before any
-Stage 7F run. All counts are images or captions, never percentages, so every
-limit is compared exactly.
+The rules were written after the Stage 7E results were known. Those for the
+merge weights were committed before any Stage 7F run, those for the new
+training runs before the first of these runs. All counts are images or
+captions, never percentages, so every limit is compared exactly.
 """
 
 from collections.abc import Mapping
@@ -36,6 +38,10 @@ VISMIN_PUBLISHED_TOP1 = 68.2
 """ImageNet top-1 of the tuned CLIP L/14 in Table 6 of the VisMin paper."""
 VISMIN_TOLERANCE = 1.5
 """Largest distance from the published value that validates a loader."""
+CAUSE_MIN_GAP = 1.0
+"""Smallest gap in ImageNet loss, in points, that separates the two losses."""
+RECIPE_COUNTBENCH: tuple[int, ...] = (227, 217, 223)
+"""Correct CountBench items of the recipe on CLIP L/14, seeds 1 to 3."""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -219,3 +225,85 @@ def vismin_verdict(top1_by_activation: Mapping[str, float]) -> str | None:
     )
     distance = abs(top1_by_activation[name] - VISMIN_PUBLISHED_TOP1)
     return name if distance <= VISMIN_TOLERANCE else None
+
+
+def cause_verdict(
+    frozen: int, replay_only: int, counting_only: int, items: int
+) -> dict[str, object]:
+    """Applies the stop rule of the two runs with one loss each.
+
+    Both runs are compared at step 400 with unscaled adapters, so that the
+    choice of merge weights cannot hide a difference.
+
+    Args:
+        frozen: Correct ImageNet images of the frozen model.
+        replay_only: Correct images after training with replay only.
+        counting_only: Correct images after training with counting only.
+        items: ImageNet images.
+
+    Returns:
+        Both losses in points, the run that loses more, and `advice`: `go`
+        for two more seeds when the losses differ by more than
+        `CAUSE_MIN_GAP`, else `stop`.
+    """
+    losses = {
+        "replay_only": 100.0 * (frozen - replay_only) / items,
+        "counting_only": 100.0 * (frozen - counting_only) / items,
+    }
+    gap = fractions.Fraction(100 * abs(replay_only - counting_only), items)
+    return {
+        "imagenet_loss": losses,
+        "larger": max(losses, key=lambda name: losses[name]),
+        "advice": (
+            "go" if gap > fractions.Fraction(str(CAUSE_MIN_GAP)) else "stop"
+        ),
+    }
+
+
+def arm_verdict(countbench: int) -> dict[str, object]:
+    """Applies the stop rule of one new CLIP L/14 arm after its first seed.
+
+    Args:
+        countbench: Correct CountBench items at the selected merge weights.
+
+    Returns:
+        The count, the mean of the recipe, and `advice`: `stop` when the
+        count is below that mean, else `go`.
+    """
+    total = sum(RECIPE_COUNTBENCH)
+    n = len(RECIPE_COUNTBENCH)
+    return {
+        "countbench": countbench,
+        "recipe_mean": total / n,
+        "advice": "go" if n * countbench >= total else "stop",
+    }
+
+
+def arm_difference(
+    arm: Sequence[int], recipe: Sequence[int] = RECIPE_COUNTBENCH
+) -> dict[str, object]:
+    """Compares a new arm with the recipe over training seeds.
+
+    Args:
+        arm: Correct items of the new arm, one per seed.
+        recipe: Correct items of the recipe, one per seed.
+
+    Returns:
+        The difference of the means, its 95% Welch interval, and `verdict`:
+        `better`, `worse` or `open`.
+
+    Raises:
+        ValueError: An arm has fewer than two seeds or both have no spread.
+    """
+    if min(len(arm), len(recipe)) < 2:
+        raise ValueError("the interval needs at least two seeds per arm")
+    if len(set(arm)) == 1 and len(set(recipe)) == 1:
+        raise ValueError("the interval needs some spread over seeds")
+    result = stats.ttest_ind(arm, recipe, equal_var=False)
+    interval = result.confidence_interval(0.95)
+    low, high = float(interval.low), float(interval.high)
+    return {
+        "difference": sum(arm) / len(arm) - sum(recipe) / len(recipe),
+        "ci95": [low, high],
+        "verdict": "better" if low > 0 else "worse" if high < 0 else "open",
+    }

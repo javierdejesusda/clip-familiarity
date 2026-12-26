@@ -10,6 +10,10 @@ Executable via `python -m clipfam.phase7f_run --stage <stage>`:
   - `select`: Selects weights with the outside checks for the three seeds of
     one recipe and applies the seed rule.
   - `vismin`: Scores the public VisMin CLIP L/14 with both activations.
+  - `train`: Trains one Stage 7F arm (`--arm`) with the Stage 7E trainer and
+    writes it next to the Stage 7E arms.
+  - `cause`: Applies the stop rule of the two DFN-2B runs with one loss each.
+  - `arm`: Applies the stop rule of one new CLIP L/14 arm.
 
 Stage 7F is post hoc. Its rules live in `analysis/phase7f_decision.py` and
 were committed before any run. TallyQA-VG is never loaded.
@@ -470,33 +474,37 @@ def run_sweep(
     tasks: Sequence[Task],
     out_dir: pathlib.Path = STAGE7F_DIR,
     stage7e_dir: pathlib.Path = run7e.STAGE7E_DIR,
+    step: int | None = None,
     device: str = "cuda",
     batch_size: int = 64,
 ) -> dict[str, Any]:
     """Scores the weight grid of one saved adapter.
 
-    The frozen pair and the pair that Stage 7E selected must reproduce their
-    recorded scores, else nothing is written.
+    The frozen pair, and for a Stage 7E arm the pair that Stage 7E selected,
+    must reproduce their recorded scores, else nothing is written.
 
     Args:
-        arm_name: Stage 7E arm.
-        adapter: The arm's `adapter-step-*.pt` of its selected step.
+        arm_name: Stage 7E or 7F arm.
+        adapter: The arm's `adapter-step-*.pt` of the step to score.
         tasks: The sets to score.
         out_dir: Stage 7F results directory.
         stage7e_dir: Stage 7E results directory.
+        step: Training step; the selected step when None.
         device: Torch device string.
         batch_size: Images per forward pass.
 
     Returns:
-        The record written to `sweeps/<arm_name>.json`. The correct items of
-        every pair go to `scores/<arm_name>.npz`.
+        The record written to `sweeps/<arm_name>.json`, with the step in the
+        name when it is not the selected one. The correct items of every pair
+        go to `scores/` under the same name.
 
     Raises:
         ValueError: The adapter is of another arm or step, or a recorded
             score is not reproduced.
     """
     wise = run7c._read_json(stage7e_dir / "arms" / arm_name / "wise_ft.json")
-    step = int(wise["selected_checkpoint_step"])
+    selected_step = int(wise["selected_checkpoint_step"])
+    step = selected_step if step is None else step
     state = torch.load(adapter, map_location="cpu", weights_only=True)
     if f"{step:05d}" not in adapter.name:
         raise ValueError(f"{adapter} is not step {step} of {arm_name}")
@@ -542,7 +550,10 @@ def run_sweep(
     }
     chosen = (wise["selected"]["alpha_vis"], wise["selected"]["alpha_text"])
     names = {t.name for t in tasks}
-    for pair, model_name in (((0.0, 0.0), base_name), (chosen, arm_name)):
+    known = [((0.0, 0.0), base_name)]
+    if step == selected_step and arm_name in run7e.ALL_MODELS:
+        known.append((chosen, arm_name))
+    for pair, model_name in known:
         recorded = recorded_counts(model_name, stage7e_dir)
         check_replay(
             counts[pair],
@@ -554,6 +565,7 @@ def run_sweep(
         "arm": arm_name,
         "base_name": base_name,
         "checkpoint_step": step,
+        "selected_step": selected_step,
         "stage7e_selected": list(chosen),
         "items": {
             name: int(right.size) for name, right in scored[0.0, 0.0].items()
@@ -573,8 +585,9 @@ def run_sweep(
         ],
     }
     pairs = sorted(scored)
+    name = sweep_name(arm_name, None if step == selected_step else step)
     run7c._write_arrays(
-        out_dir / "scores" / f"{arm_name}.npz",
+        out_dir / "scores" / f"{name}.npz",
         {
             "pairs": np.array(pairs),
             **{
@@ -583,8 +596,80 @@ def run_sweep(
             },
         },
     )
-    run7c._write_json(out_dir / "sweeps" / f"{arm_name}.json", record)
+    run7c._write_json(out_dir / "sweeps" / f"{name}.json", record)
     return record
+
+
+def sweep_name(arm_name: str, step: int | None = None) -> str:
+    """Returns the file stem of a sweep; `step` None is the selected step."""
+    return arm_name if step is None else f"{arm_name}-step{step:05d}"
+
+
+def _correct_at(
+    record: Mapping[str, Any], pair: Sequence[float], name: str
+) -> int:
+    return next(
+        int(point["correct"][name])
+        for point in record["points"]
+        if [point["alpha_vis"], point["alpha_text"]] == list(pair)
+    )
+
+
+def run_cause(
+    seed: int = 1, step: int = 400, out_dir: pathlib.Path = STAGE7F_DIR
+) -> dict[str, object]:
+    """Applies the stop rule of the two DFN-2B runs with one loss each.
+
+    Args:
+        seed: Training seed.
+        step: Training step, scored with unscaled adapters.
+        out_dir: Stage 7F results directory.
+
+    Returns:
+        The verdict written to `cause-seed<seed>.json`.
+    """
+    correct: dict[str, int] = {}
+    record: dict[str, Any] = {}
+    for family in ("reponly", "norep"):
+        arm = f"p7f-dfn-{family}-seed{seed}"
+        paths = [
+            out_dir / "sweeps" / f"{sweep_name(arm, s)}.json"
+            for s in (None, step)
+        ]
+        record = next(
+            r
+            for r in (run7c._read_json(p) for p in paths if p.is_file())
+            if r["checkpoint_step"] == step
+        )
+        correct[family] = _correct_at(record, (1.0, 1.0), rules.IMAGENET_TEST)
+    verdict = rules.cause_verdict(
+        record["frozen"][rules.IMAGENET_TEST],
+        correct["reponly"],
+        correct["norep"],
+        record["items"][rules.IMAGENET_TEST],
+    )
+    run7c._write_json(out_dir / f"cause-seed{seed}.json", verdict)
+    return verdict
+
+
+def run_arm(
+    arm_name: str, out_dir: pathlib.Path = STAGE7F_DIR
+) -> dict[str, object]:
+    """Applies the stop rule of one new CLIP L/14 arm.
+
+    Args:
+        arm_name: Stage 7F arm with a finished sweep.
+        out_dir: Stage 7F results directory.
+
+    Returns:
+        The verdict written to `arm-<arm_name>.json`.
+    """
+    record = run7c._read_json(out_dir / "sweeps" / f"{arm_name}.json")
+    verdict = rules.arm_verdict(
+        _correct_at(record, record["stage7e_selected"], rules.COUNTBENCH)
+    )
+    run7c._write_json(out_dir / f"arm-{arm_name}.json", verdict)
+    return verdict
 
 
 def _points(record: Mapping[str, Any]) -> list[rules.WeightPoint]:
@@ -710,7 +795,15 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--stage",
-        choices=("sweep", "reach", "select", "vismin"),
+        choices=(
+            "sweep",
+            "reach",
+            "select",
+            "vismin",
+            "train",
+            "cause",
+            "arm",
+        ),
         required=True,
     )
     parser.add_argument("--arm", action="append", default=[])
@@ -719,6 +812,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--adapters", type=pathlib.Path, default=pathlib.Path("adapters")
     )
     parser.add_argument("--dev", action="store_true")
+    parser.add_argument("--step", type=int, default=None)
+    parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--device", default="cuda")
     parser.add_argument("--batch-size", type=int, default=64)
     return parser
@@ -736,7 +831,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO)
     parser = build_parser()
     args = parser.parse_args(argv)
-    if args.stage in ("sweep", "reach") and not args.arm:
+    if args.stage in ("sweep", "reach", "train", "arm") and not args.arm:
         parser.error(f"--stage {args.stage} needs --arm")
     if args.stage == "sweep":
         tasks = paper_tasks() + (dev_tasks() if args.dev else [])
@@ -744,11 +839,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             wise = run7c._read_json(
                 run7e.STAGE7E_DIR / "arms" / arm / "wise_ft.json"
             )
-            step = int(wise["selected_checkpoint_step"])
+            step = int(args.step or wise["selected_checkpoint_step"])
             run_sweep(
                 arm,
                 args.adapters / arm / f"adapter-step-{step:05d}.pt",
                 tasks=tasks,
+                step=step,
                 device=args.device,
                 batch_size=args.batch_size,
             )
@@ -757,6 +853,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     elif args.stage == "reach":
         for arm in args.arm:
             _LOG.info("reach %s: %s", arm, json.dumps(run_reach(arm)))
+    elif args.stage == "train":
+        for arm in args.arm:
+            run7e.run_train_arm(
+                arm, device=args.device, eval_batch_size=args.batch_size
+            )
+    elif args.stage == "cause":
+        _LOG.info("cause: %s", json.dumps(run_cause(args.seed)))
+    elif args.stage == "arm":
+        for arm in args.arm:
+            _LOG.info("arm %s: %s", arm, json.dumps(run_arm(arm)))
     elif args.stage == "select":
         _LOG.info("select: %s", json.dumps(run_select(args.recipe)))
     else:

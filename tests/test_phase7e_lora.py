@@ -124,6 +124,27 @@ def test_stage7e_arms_registry_covers_all_12_arms() -> None:
     assert lora7e.ARMS_BY_NAME["p7e-dfn-core-seed1"].full_imagenet_50k is True
 
 
+def test_stage7f_arms_change_one_setting_of_the_recipe() -> None:
+    changed = {
+        "p7f-dfn-reponly-seed2": {"lambda_count": 0.0},
+        "p7f-dfn-norep-seed2": {"lambda_rep": 0.0},
+        "p7f-l14-long-seed2": {"steps": 1200},
+        "p7f-l14-text-seed2": {
+            "adapt_vision": False,
+            "alpha_vis_grid": [0.0],
+        },
+    }
+    assert len(lora7e.STAGE7F_ARMS) == 3 * len(changed)
+    for name, want in changed.items():
+        arm = lora7e.ARMS_BY_NAME[name].as_dict()
+        recipe = "p7e-dfn-core-seed2" if "dfn" in name else "p7e-l14-core-seed2"
+        core = lora7e.ARMS_BY_NAME[recipe].as_dict()
+        diff = {k: v for k, v in arm.items() if v != core[k]}
+        for key in ("run_name", "arm_family"):
+            diff.pop(key)
+        assert diff == want
+
+
 def test_apply_wise_ft_and_merge_preserve_exact_outputs_and_zero_overhead() -> (
     None
 ):
@@ -181,25 +202,33 @@ def test_apply_wise_ft_and_merge_preserve_exact_outputs_and_zero_overhead() -> (
         assert torch.allclose(model.encode_text(toks), unmerged_tx, atol=1e-6)
 
 
-@pytest.mark.parametrize("lambda_rep", [1.0, 0.0])
+@pytest.mark.parametrize(
+    ("lambda_rep", "lambda_count", "adapt_vision"),
+    [(1.0, 1.0, True), (0.0, 1.0, True), (1.0, 0.0, True), (1.0, 1.0, False)],
+)
 def test_native_gradient_cache_matches_full_backward(
-    lambda_rep: float,
+    lambda_rep: float, lambda_count: float, adapt_vision: bool
 ) -> None:
     torch.manual_seed(17)
     base = _TinyNativeClip(width=8, n_vis=2, n_txt=2)
     m_full = copy.deepcopy(base)
     m_cache = copy.deepcopy(base)
-    lora7e.apply_native_clip_lora(m_full, rank=2, alpha=4.0, seed=0)
-    lora7e.apply_native_clip_lora(m_cache, rank=2, alpha=4.0, seed=0)
+    lora7e.apply_native_clip_lora(
+        m_full, rank=2, alpha=4.0, adapt_vision=adapt_vision, seed=0
+    )
+    lora7e.apply_native_clip_lora(
+        m_cache, rank=2, alpha=4.0, adapt_vision=adapt_vision, seed=0
+    )
     batch = _make_batch()
 
     p_full = lora7e.native_std_lora_full_backward(
-        m_full, batch, lambda_rep=lambda_rep
+        m_full, batch, lambda_rep=lambda_rep, lambda_count=lambda_count
     )
     p_cache = lora7e.native_std_lora_gradient_cache_backward(
         m_cache,
         batch,
         lambda_rep=lambda_rep,
+        lambda_count=lambda_count,
         settings=casp.CaspTrainSettings(
             micro_count=2, micro_replay=3, device=torch.device("cpu")
         ),
@@ -216,6 +245,30 @@ def test_native_gradient_cache_matches_full_backward(
             assert p1.grad is not None
             assert p2.grad is not None
             assert torch.allclose(p1.grad, p2.grad, atol=1e-5), n1
+    trained = {
+        n.split(".")[0]
+        for n, p in m_cache.named_parameters()
+        if p.requires_grad and p.grad is not None and bool(p.grad.any())
+    }
+    assert trained == (
+        {"visual", "transformer"} if adapt_vision else {"transformer"}
+    )
+    if lambda_count == 0.0:
+        swapped = dataclasses.replace(
+            batch, count_target=batch.count_target.flip(0)
+        )
+        m_other = copy.deepcopy(base)
+        lora7e.apply_native_clip_lora(m_other, rank=2, alpha=4.0, seed=0)
+        lora7e.native_std_lora_full_backward(
+            m_other, swapped, lambda_rep=lambda_rep, lambda_count=0.0
+        )
+        for p1, p2 in zip(
+            m_cache.parameters(), m_other.parameters(), strict=True
+        ):
+            if p1.requires_grad:
+                assert p1.grad is not None
+                assert p2.grad is not None
+                assert torch.allclose(p1.grad, p2.grad, atol=1e-5)
 
 
 def test_natural_count_sampler_follows_pool_frequency_and_records() -> None:

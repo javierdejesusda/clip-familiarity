@@ -657,6 +657,7 @@ def run_train_arm(
         rank=arm.rank,
         alpha=arm.alpha,
         adapt_text=arm.adapt_text,
+        adapt_vision=arm.adapt_vision,
         seed=arm.seed,
     )
 

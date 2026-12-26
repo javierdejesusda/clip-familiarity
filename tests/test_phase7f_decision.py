@@ -2,6 +2,7 @@
 
 import pytest
 
+from clipfam import phase7f_run as run7f
 from clipfam.analysis import phase7f_decision as rules
 
 ITEMS = {
@@ -108,3 +109,45 @@ def test_seeds_verdict_separates_safe_gain_no_gain_and_unsafe() -> None:
 def test_vismin_activation_must_reproduce_the_published_value() -> None:
     assert rules.vismin_verdict({"gelu": 68.9, "quickgelu": 61.0}) == "gelu"
     assert rules.vismin_verdict({"gelu": 70.1, "quickgelu": 66.0}) is None
+
+
+@pytest.mark.parametrize(
+    ("replay_only", "advice"), [(7_900, "stop"), (7_899, "go"), (8_101, "go")]
+)
+def test_cause_needs_more_than_one_point_between_the_losses(
+    replay_only: int, advice: str
+) -> None:
+    out = rules.cause_verdict(8_200, replay_only, 8_000, 10_000)
+    assert out["advice"] == advice
+    assert out["larger"] == (
+        "replay_only" if replay_only < 8_000 else "counting_only"
+    )
+
+
+@pytest.mark.parametrize(("countbench", "advice"), [(222, "stop"), (223, "go")])
+def test_arm_stops_below_the_mean_of_the_recipe(
+    countbench: int, advice: str
+) -> None:
+    assert rules.arm_verdict(countbench)["advice"] == advice
+
+
+def test_recipe_scores_are_the_recorded_ones() -> None:
+    assert (
+        tuple(
+            run7f.recorded_counts(f"p7e-l14-core-seed{seed}")[rules.COUNTBENCH]
+            for seed in (1, 2, 3)
+        )
+        == rules.RECIPE_COUNTBENCH
+    )
+
+
+def test_arm_difference_uses_the_welch_interval() -> None:
+    out = rules.arm_difference([10, 12, 14], [1, 2, 3])
+    # Standard error sqrt(4/3 + 1/3), 2.94 degrees of freedom, t = 3.2205.
+    assert out["difference"] == pytest.approx(10.0)
+    assert out["ci95"] == pytest.approx([5.842, 14.158], abs=0.01)
+    assert out["verdict"] == "better"
+    assert rules.arm_difference([1, 9, 2], [3, 4, 6])["verdict"] == "open"
+    assert rules.arm_difference([1, 2, 3], [10, 12, 14])["verdict"] == "worse"
+    with pytest.raises(ValueError, match="two seeds"):
+        rules.arm_difference([5], [1, 2])
