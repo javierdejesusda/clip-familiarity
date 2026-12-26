@@ -1,0 +1,368 @@
+{
+  "post_hoc": true,
+  "draws": 10000,
+  "cv_offsets": {
+    "folds": 10,
+    "fold_seeds": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+    ],
+    "models": {
+      "T2": {
+        "siglip2-gopt-384": {
+          "items": 491,
+          "raw_correct": 407,
+          "calibrated_mean": 415.4,
+          "calibrated_range": [
+            413,
+            418
+          ]
+        },
+        "p7c-std-lora-seed1": {
+          "items": 491,
+          "raw_correct": 434,
+          "calibrated_mean": 437.8,
+          "calibrated_range": [
+            436,
+            439
+          ]
+        },
+        "p7c-std-lora-seed2": {
+          "items": 491,
+          "raw_correct": 434,
+          "calibrated_mean": 438.5,
+          "calibrated_range": [
+            436,
+            441
+          ]
+        },
+        "p7c-std-lora-seed3": {
+          "items": 491,
+          "raw_correct": 441,
+          "calibrated_mean": 443.8,
+          "calibrated_range": [
+            442,
+            445
+          ]
+        },
+        "p7c-single-neg-seed1": {
+          "items": 491,
+          "raw_correct": 426,
+          "calibrated_mean": 427.7,
+          "calibrated_range": [
+            425,
+            431
+          ]
+        },
+        "p7c-single-neg-seed2": {
+          "items": 491,
+          "raw_correct": 441,
+          "calibrated_mean": 445.4,
+          "calibrated_range": [
+            444,
+            448
+          ]
+        },
+        "p7c-single-neg-seed3": {
+          "items": 491,
+          "raw_correct": 442,
+          "calibrated_mean": 444.8,
+          "calibrated_range": [
+            442,
+            446
+          ]
+        }
+      },
+      "PixMo-Count": {
+        "siglip2-gopt-384": {
+          "items": 962,
+          "raw_correct": 432,
+          "calibrated_mean": 433.4,
+          "calibrated_range": [
+            430,
+            436
+          ]
+        },
+        "p7c-std-lora-seed1": {
+          "items": 962,
+          "raw_correct": 567,
+          "calibrated_mean": 579.6,
+          "calibrated_range": [
+            577,
+            582
+          ]
+        },
+        "p7c-std-lora-seed2": {
+          "items": 962,
+          "raw_correct": 593,
+          "calibrated_mean": 605.0,
+          "calibrated_range": [
+            603,
+            608
+          ]
+        },
+        "p7c-std-lora-seed3": {
+          "items": 962,
+          "raw_correct": 587,
+          "calibrated_mean": 591.1,
+          "calibrated_range": [
+            587,
+            596
+          ]
+        },
+        "p7c-single-neg-seed1": {
+          "items": 962,
+          "raw_correct": 507,
+          "calibrated_mean": 505.3,
+          "calibrated_range": [
+            504,
+            507
+          ]
+        },
+        "p7c-single-neg-seed2": {
+          "items": 962,
+          "raw_correct": 558,
+          "calibrated_mean": 578.9,
+          "calibrated_range": [
+            577,
+            581
+          ]
+        },
+        "p7c-single-neg-seed3": {
+          "items": 962,
+          "raw_correct": 528,
+          "calibrated_mean": 552.9,
+          "calibrated_range": [
+            551,
+            557
+          ]
+        }
+      }
+    },
+    "calibrated_gain": {
+      "T2": {
+        "core": {
+          "difference": 24.633333333333326,
+          "ci95": [
+            11.300000000000011,
+            37.99999999999994
+          ]
+        },
+        "one_wrong_number": {
+          "difference": 23.900000000000034,
+          "ci95": [
+            8.93249999999995,
+            39.0
+          ]
+        }
+      },
+      "PixMo-Count": {
+        "core": {
+          "difference": 158.5000000000001,
+          "ci95": [
+            128.0000000000001,
+            188.8341666666667
+          ]
+        },
+        "one_wrong_number": {
+          "difference": 112.30000000000007,
+          "ci95": [
+            68.53333333333342,
+            154.87
+          ]
+        }
+      }
+    }
+  },
+  "vismin": {
+    "per_seed": [
+      {
+        "won": 91,
+        "lost": 65,
+        "p": 0.044980164189043735
+      },
+      {
+        "won": 85,
+        "lost": 69,
+        "p": 0.22665066200791278
+      },
+      {
+        "won": 84,
+        "lost": 62,
+        "p": 0.08186174437673081
+      }
+    ],
+    "difference": 21.333333333333314,
+    "ci95": [
+      -1.333333333333315,
+      43.99999999999997
+    ]
+  },
+  "balance": {
+    "difference": 32.66666666666666,
+    "ci95": [
+      14.0,
+      51.99999999999997
+    ],
+    "share": 0.48514851485148514,
+    "share_ci95": [
+      0.24276580837274483,
+      0.7014301155732933
+    ]
+  },
+  "scale": {
+    "encoders": 35,
+    "spearman": 0.6827304084439181,
+    "p": 6.2330121870315525e-06,
+    "values": {
+      "PE-Core-G14-448": [
+        2419267841,
+        206
+      ],
+      "PE-Core-L14-336": [
+        671138817,
+        192
+      ],
+      "b16-laion400m-e32": [
+        149620737,
+        210
+      ],
+      "b16-openai": [
+        149620737,
+        144
+      ],
+      "b32-400m-13b": [
+        151277313,
+        220
+      ],
+      "b32-400m-34b": [
+        151277313,
+        189
+      ],
+      "b32-400m-3b": [
+        151277313,
+        166
+      ],
+      "b32-laion400m-e32": [
+        151277313,
+        183
+      ],
+      "b32-openai": [
+        151277313,
+        148
+      ],
+      "c-radiov4-h-siglip2g": [
+        1412426160,
+        314
+      ],
+      "dfn-b16-dfn2b": [
+        149620737,
+        211
+      ],
+      "dfn-l14-dfn2b": [
+        427616513,
+        309
+      ],
+      "dfn5b-h14-378": [
+        986714881,
+        361
+      ],
+      "eva02-b16-merged2b": [
+        149691137,
+        201
+      ],
+      "eva02-l14-merged2b": [
+        427755457,
+        215
+      ],
+      "fg-clip2-so400m": [
+        1154017410,
+        383
+      ],
+      "l14-laion400m-e32": [
+        427616513,
+        264
+      ],
+      "l14-openai": [
+        427616513,
+        155
+      ],
+      "metaclip-b16-fullcc": [
+        149620737,
+        159
+      ],
+      "metaclip-l14-fullcc": [
+        427616513,
+        216
+      ],
+      "metaclip2-h14-worldwide": [
+        1858783745,
+        261
+      ],
+      "mobileclip2-s4": [
+        445435137,
+        311
+      ],
+      "siglip-b16-webli": [
+        203155970,
+        272
+      ],
+      "siglip2-b16-webli": [
+        375187970,
+        287
+      ],
+      "siglip2-gopt-384": [
+        1871885426,
+        407
+      ],
+      "siglip2-l16-256-webli": [
+        881526786,
+        365
+      ],
+      "siglip2-so400m-14-378": [
+        1136008498,
+        377
+      ],
+      "siglip2-so400m-224": [
+        1135463602,
+        365
+      ],
+      "siglip2-so400m-384": [
+        1136039602,
+        378
+      ],
+      "siglip2-so400m-512": [
+        1136555698,
+        376
+      ],
+      "siglip2-so400m-naflex": [
+        1135670962,
+        378
+      ],
+      "tipsv2-g14": [
+        1525085696,
+        214
+      ],
+      "tipsv2-so400m14": [
+        861726816,
+        236
+      ],
+      "tulip-g16-384": [
+        1703544818,
+        407
+      ],
+      "tulip-so400m-14-384": [
+        967667890,
+        247
+      ]
+    }
+  }
+}
