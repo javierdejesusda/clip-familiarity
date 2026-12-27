@@ -807,7 +807,9 @@ encoders, outside every selection, have no parity result.
   378 of 491 (`siglip2-so400m-384`), below the 394 threshold.
 - **C\*: `siglip2-so400m-384`** (T2 378), the highest T2 among the 24
   G-checked encoders. The G-tuned encoders, reported apart, reach 201
-  (`vismin-l14`) and 167 (`b32-laion2b-countercurate`).
+  (`vismin-l14`) and 167 (`b32-laion2b-countercurate`). The 201 come from
+  a loader with the wrong activation; with the one of the model card the
+  weights reach 226 (`results/phase7-stage7f/vismin.json`).
 - **Base: `siglip2-b16-webli`.** The rule takes the highest D probe
   `rho_wc` and, within 0.01 of it, the smaller vision tower:
 

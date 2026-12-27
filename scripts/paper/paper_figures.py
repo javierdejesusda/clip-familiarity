@@ -1354,7 +1354,7 @@ def f12_phase7_stage7e(results: Results) -> Figure:
             color=PLURAL,
             linestyle="--",
             linewidth=0.9,
-            label=f"vismin-l14 ({vismin_pct:.1f}%)",
+            label=f"VisMin, preset score ({vismin_pct:.1f}%)",
         )
     if DFN_L14 in models:
         dfn_t2 = _t2_pct(models[DFN_L14])

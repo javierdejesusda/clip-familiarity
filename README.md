@@ -178,7 +178,10 @@ What the numbers support:
   - **OpenAI CLIP ViT-L/14 core (`gain_within_caps`).** Over three seeds,
     T2 rises from 155 to 227, 217 and 223 of 491 (mean 222.3, +67.3 items,
     95% CI [54.8, 79.8]; MAE 1.631 to 0.952; within-1 59.9% to 77.1%),
-    beating the `vismin-l14` comparator (201) by +21.3 items [8.8, 33.8].
+    beating the preset `vismin-l14` comparator (201) by +21.3 items
+    [8.8, 33.8]. That score came from a loader with the wrong activation:
+    with the one of the model card the same weights reach 226
+    (`results/phase7-stage7f/vismin.json`), so there is no advantage on T2.
     PixMo-Count rises from 274 to 349, 338 and 351 of 962 (mean 346.0,
     +72.0 [54.6, 89.4]; MAE 1.805 to 1.338). T4 rises from 77 to 114, 104
     and 111 of 450 (mean 109.7) with blind gains of 11/37, 8/27 and 15/34
